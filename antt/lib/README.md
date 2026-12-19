@@ -78,7 +78,7 @@ Modules, in dependency order. Those that follow Lean's core library keep its nam
   80). The rest is not attributed.
 - `HubSpoke` — how a higher inductive type is made a set (`docs/kernel/hits.md`, "Set quotients and set truncation, inside the schema"): by `hub : (S¹ → T) → T` and `spoke : (s : S¹) (f : S¹ → T) → hub f ≡ f s`.
   Proved once, for any `T` with such data: `hub_spoke→set`, and the cases that an eliminator owes, into a family of sets (`set_hub`, `set_spoke`), of propositions (`prop_spoke`), or one set (`rec_hub`, `rec_spoke`).
-- `SetTrunc` — `∥ A ∥₂` with its eliminators, and `set_trunc_iso`: a set is its own truncation. Not yet: `∥∥₂_elim` and `∥∥₂_elim_prop` of two arguments.
+- `SetTrunc` — `∥ A ∥₂` with its eliminators (one- and two-argument, into families of sets or propositions), and `set_trunc_iso`: a set is its own truncation.
 - `M`, `W` — the M-type of a container, with its operations sealed (`M.Indexed` is the indexed one), and the indexed W-type.
 - `Former`, `Mu`, `Sorted` — type formers with finitely many children, their initial algebras, and the same over many sorts.
 - `Quot` — the set quotient `Quot R`, written `A / R` with its carrier, under Lean's names: `mk`, and `eq` or
