@@ -22,8 +22,7 @@ A definition is abstract unless it is marked. For a client, what this page says 
 Modules, in dependency order. Those that follow Lean's core library keep its names, in the style above (`port/collections/README.md` says how Lean is rendered), and cite Lean's files in their comments. `std` accepts no axiom.
 
 - `Path` — the path type and its vocabulary: `◌≡◌`, `Path`, `PathP`, `refl`, `sym`, `◌∙◌`, chains `x ≡⟨ p ⟩ y ∎`, `ap`, `fun_ext`, `Σ_path`, `subst`, `transport`.
-  Also the connection squares (`conn`, `conn_and`), path induction `path_j`, dependent paths against paths in the end type (`from_path_p`, `to_path_p`) and the groupoid laws.
-  Not yet: `sym (sym p) ≡ p`, and `ap` and `sym` over `∙`.
+  Also the connection squares (`conn`, `conn_and`), path induction `path_j`, dependent paths against paths in the end type (`from_path_p`, `to_path_p`) and the groupoid laws, including `sym-sym`, `ap-∙`, and `sym-∙`.
   `transport` and `transport⁻¹` compute under an `unfolding` line.
 - `Identity` — the prelude's identity family `Id` against paths: both maps, both round trips, `id_ap` and `id_subst` (they compute at `Prim.refl`), and `id_fun_ext`.
 - `HLevel` — propositions and sets: closure under Π, × and Σ, dependent paths and squares in families of propositions, `Discrete`, `Stable`, and Hedberg's theorem `hedberg : Discrete A → IsSet A`.
