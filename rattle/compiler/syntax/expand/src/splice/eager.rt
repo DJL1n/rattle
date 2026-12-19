@@ -258,7 +258,7 @@ fn shown(literal: Literal<'_>, spelling: &str, is_in_concat: bool) -> Option<Str
         Literal::String(escaped) => unescaped(escaped),
         Literal::RawString(text) => unescaped(&text.replace("\\", "\\\\")),
         _ if !is_in_concat => None,
-        Literal::Char(escaped) => unescaped(escaped).filter(|it| it.chars().count() == 1),
+        Literal::Char(escaped) => escapes::character(escaped.as_bytes()).map(|it| it.to_string()),
         Literal::Bool(value) => Some(format!("{value}")),
         Literal::Integer { value, suffix } if is_integer_suffix(suffix) => Some(format!("{value}")),
         // Syntax reads `007f32` as an integer. Like other floats it keeps its leading zeros.
