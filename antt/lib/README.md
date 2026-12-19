@@ -102,11 +102,12 @@ Modules, in dependency order. Those that follow Lean's core library keep its nam
   binders' types, `λ (x : A). …`, or give the function a signature of its own, as `Quot.Int` does
   with `add`. `ind`, `ind₂` and `ind₃` read their motive off the type expected; where AnTT asks for a part of it,
   name it, `ind {β = …}`, `ind₂ {δ = …}`, as `kernel_map-injective` does.
-- `Quot.Lemmas` — `ind₂`, `ind₃`; `lift₂`, which asks that each relation be respected with the other argument
-  held; `map`, `map₂` between quotients, and `map_on S x …` with the element before the functions. For an
-  equivalence relation (`Logic`'s `Equivalence`) valued in propositions: `effective : mk a ≡ mk b → R a b`,
-  `effective_equiv`, and `discrete`, decidable equality from a decidable R. After
-  agda/cubical's `Cubical.HITs.SetQuotients` and mathlib's `Data/Quot.lean`.
+- `Quot.Lemmas` — `ind₂`, `ind₃`; `rec₂`, recursion on two quotients into a family of sets, with a dependent
+  path along each relation while the other argument is held at a class; `lift₂`, which asks that each relation be
+  respected with the other argument held; `map`, `map₂` between quotients, and `map_on S x …` with the element
+  before the functions. For an equivalence relation (`Logic`'s `Equivalence`) valued in propositions:
+  `effective : mk a ≡ mk b → R a b`, `effective_equiv`, and `discrete`, decidable equality from a decidable R.
+  After agda/cubical's `Cubical.HITs.SetQuotients` and mathlib's `Data/Quot.lean`.
   **Split quotients**: a `Normalizer R` is a function `nf` with `R a (nf a)` and `R a b → nf a ≡ nf b`.
   Over a set it gives what a quotient as such has not, a function back, `representative : A / R → A`,
   which on a class computes to `nf`, with `mk-representative`; and `split_iso`,
@@ -116,7 +117,7 @@ Modules, in dependency order. Those that follow Lean's core library keep its nam
   `kernel_lift f f' g g' h` takes a function `g` down to the quotients from one lemma
   `h : f' (g a) ≡ g' (f a)`, with no proof that `g` respects the relations; `kernel_lift₂` does so for an
   operation of two arguments; `kernel_map-lift` and `kernel_map-lift₂` say what `kernel_map` sees of them.
-  Not yet: the universal property as an equivalence; quotients of quotients; `rec` of two arguments;
+  Not yet: the universal property as an equivalence; quotients of quotients;
   effectiveness up to truncation for a relation not valued in propositions (cubical's
   `isEquivRel→TruncIso`), and with it `discrete` for such a relation.
 - `Quot.Int` — the integers as differences of naturals (HoTT Book §6.10; cubical Agda's
