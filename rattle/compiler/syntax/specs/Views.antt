@@ -13,6 +13,7 @@ from Rattle.syntax.specs.Internal.Subtree use children_of, root_of, subtrees, tr
 from Rattle.syntax.specs.Internal.Tree use
     Of, Shape, ast_in, form_in, input_in, kind_in, list_in, text_in
 from Rattle.syntax.specs.Literals use Value, from_raw
+from Rattle.syntax.specs.Tokens use unraw
 from Rattle.syntax.types use
     And, AndAnd, AndEq, Bang, Caret, CaretEq, Eq, EqEq, Ge, Gt, Le, Lt, Minus, MinusEq, Ne, Or,
     OrEq, OrOr, Percent, PercentEq, Plus, PlusEq, Question, Shl, ShlEq, Shr, ShrEq, Slash, SlashEq,
@@ -55,7 +56,7 @@ from std.Path use ◌≡◌
 -- contracts give the root's syntax, and each method's contract gives a part's from the whole's.
 
 abbrev pub ident_of : IdentView → Text
-ident_of it = text_in (tree_at it.node)
+ident_of it = unraw (text_in (tree_at it.node))
 
 abbrev pub term_of : TermView → Text
 term_of it = text_in (tree_at it.node)

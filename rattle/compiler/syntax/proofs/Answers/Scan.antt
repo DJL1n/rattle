@@ -18,8 +18,9 @@ from Rattle.syntax.specs.Lemmas.Skipping use closes_at-skip, has_forbidden-skip
 from Rattle.syntax.specs.Lemmas.Tokens use edge_is_boundary, quoted_facts, word_end_facts
 from Rattle.syntax.specs.TheConstants use scan-WORD_BYTES as WORD_BYTES
 from Rattle.syntax.specs.Tokens use
-    block_len, decimal_end, first_token, is_closer, is_decimal, is_opener, is_wide, is_word_byte,
-    may_be_raw, number_len, punctuation_token, quoted, starts_raw_name, wide_len, word_end
+    block_len, decimal_end, first_token, is_closer, is_decimal, is_name_somewhere, is_opener,
+    is_wide, is_word_byte, may_be_raw, number_len, punctuation_token, quoted, starts_raw_name,
+    unraw, wide_len, word_end
 from RattleLemmas.Lists use get_or_zero
 from RattleLemmas.Proofs.Rules use common_steps, elements
 from native.Bool use eq_of_all_below, eqb
@@ -337,6 +338,14 @@ scan-is_word-returns known =
 pub scan-may_be_raw-returns : goal.scan-may_be_raw-returns-goal
 unfolding may_be_raw
 scan-may_be_raw-returns known = grind_qf
+
+pub scan-is_name_somewhere-returns : goal.scan-is_name_somewhere-returns-goal
+unfolding is_name_somewhere
+scan-is_name_somewhere-returns known = grind_qf
+
+pub scan-unraw-returns : goal.scan-unraw-returns-goal
+unfolding unraw
+scan-unraw-returns known = grind (usual, elements)
 
 pub scan-next_token-overflow_add-result : goal.scan-next_token-overflow_add-result-goal
 scan-next_token-overflow_add-result known =

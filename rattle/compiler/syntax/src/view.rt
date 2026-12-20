@@ -629,10 +629,11 @@ impl<'a> Ident<'a> {
     }
 
     #[inline]
+    /// `r#a` is spelled `a`, so the two are one name.
     pub fn as_str(self) -> &'a str
         ensures { result.now ≡ ident_of self }
     {
-        self.node().text()
+        crate::scan::unraw(self.node().text())
     }
 
     /// With no `r#`, as a file, a symbol or a printed name has it.

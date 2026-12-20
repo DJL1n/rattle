@@ -219,7 +219,8 @@ quoted text =
     let first = get_or_zero text 1 in
     if quote == 0x22 || first == b'\\' || get_or_zero text (1 + char_len first) == quote
     then quoted_up_to (closing_quote quote false 1 (drop 1 text))
-    else if is_word_byte first then (Lifetime, word_end text 1)
+    else if is_word_byte first
+    then (Lifetime, if starts_raw_name (drop 1 text) then word_end text 3 else word_end text 1)
     else (Unknown, 1)
 
 -- The letter of `b".."` and of `c".."`.
@@ -273,18 +274,32 @@ raw_string text =
 
 -- Raw names, such as `r#type`
 
--- A name has one spelling, so only a word that is a keyword in every file may have the prefix.
+-- As in Rust, any word but `_`, `crate`, `self`, `Self` and `super` may have the prefix.
 unfoldable pub may_be_raw : TokenKind → Bool
-may_be_raw Identifier = false
 may_be_raw Underscore = false
 may_be_raw Crate = false
 may_be_raw SelfType = false
 may_be_raw SelfValue = false
 may_be_raw Super = false
-may_be_raw Ensures = false
-may_be_raw Ghost = false
-may_be_raw Requires = false
 may_be_raw _ = true
+
+-- A word that some file reads as a name.
+unfoldable pub is_name_somewhere : TokenKind → Bool
+is_name_somewhere Identifier = true
+is_name_somewhere Ensures = true
+is_name_somewhere Ghost = true
+is_name_somewhere Requires = true
+is_name_somewhere _ = false
+
+-- A name has one spelling: `r#a` is `a`. A word that is a keyword in every file keeps its prefix,
+-- since it is no name without it.
+unfoldable pub unraw : Text → Text
+unraw text =
+    elim (ltb 2 (length text)
+        && get_or_zero text 0 == b'r'
+        && is_hash (get_or_zero text 1)
+        && is_name_somewhere (word_token (drop 2 text)))
+    [ true ↦ drop 2 text | false ↦ text ]
 
 abbrev pub has_raw_prefix : Text → Bool
 has_raw_prefix text =

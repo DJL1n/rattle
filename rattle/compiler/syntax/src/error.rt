@@ -44,7 +44,7 @@ pub enum Feature {
     Ellipsis,
     /// A reserved keyword, like `yield`.
     Keyword,
-    /// `r#` before a word that needs none, or that can't be a name.
+    /// `r#` before a word that can't be a raw name: `_`, `crate`, `self`, `Self` or `super`.
     RawName,
 }
 

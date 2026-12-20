@@ -132,10 +132,30 @@ fn may_be_raw(kind: TokenKind) -> bool
     ensures { result ≡ may_be_raw kind }
 {
     use TokenKind::*;
-    !matches!(
-        kind,
-        Identifier | Underscore | Crate | SelfType | SelfValue | Super | Ensures | Ghost | Requires
-    )
+    !matches!(kind, Underscore | Crate | SelfType | SelfValue | Super)
+}
+
+fn is_name_somewhere(kind: TokenKind) -> bool
+    ensures { result ≡ is_name_somewhere kind }
+{
+    use TokenKind::*;
+    matches!(kind, Identifier | Ensures | Ghost | Requires)
+}
+
+/// A name's one spelling: `r#a` is `a`, and `r#type` keeps its prefix.
+pub(crate) fn unraw(text: &str) -> &str
+    ensures { result.now ≡ unraw text.now }
+{
+    let bytes = text.as_bytes();
+    if bytes.len() > 2
+        && bytes[0] == b'r'
+        && bytes[1] == b'#'
+        && is_name_somewhere(word_kind(&bytes[2..]))
+    {
+        &text[2..]
+    } else {
+        text
+    }
 }
 
 /// A number's digits, fraction and exponent, and then the rest of its last word.
@@ -197,7 +217,12 @@ fn quoted(text: &[u8]) -> (TokenKind, usize)
         };
     }
     if is_word(first) {
-        (TokenKind::Lifetime, word_end(text, 1))
+        // A raw lifetime, such as `'r#a`.
+        if starts_raw_name(&text[1..]) {
+            (TokenKind::Lifetime, word_end(text, 3))
+        } else {
+            (TokenKind::Lifetime, word_end(text, 1))
+        }
     } else {
         (TokenKind::Unknown, 1)
     }
