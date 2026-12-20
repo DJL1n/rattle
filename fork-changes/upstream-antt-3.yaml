@@ -1,0 +1,5 @@
+# Copyright 2026 Open Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+
+files:
+  - {"path": "antt/crates/antt-text/src/wire.rs", "change": "edited", "why": "antt-text: keep shared wire values alive while writing (anthropics/rattle#1460)"}
