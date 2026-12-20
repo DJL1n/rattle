@@ -75,6 +75,9 @@ def item_end(text: str, at: int, is_item: bool) -> int:
             depth -= 1
             if depth == 0 and c == "}":
                 rest = re.compile(r"[ \t]*([,;\n])").match(text, j + 1)
+                # A braced use, const or macro_rules item ends in a ';' that is part of the item.
+                if rest and rest[1] == ";":
+                    return rest.end()
                 if is_item or (rest and rest[1] == "\n"):
                     return j + 1
                 if rest:
