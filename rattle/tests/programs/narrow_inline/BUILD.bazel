@@ -1,0 +1,15 @@
+# Copyright 2026 Anthropic PBC
+# SPDX-License-Identifier: Apache-2.0
+
+load("//tests:defs.bzl", "program_test")
+
+# Regression reproducer for https://github.com/anthropics/rattle/issues/281.
+# Expected to FAIL with the current quick-specializer until the compiler is fixed.
+program_test(
+    name = "narrow_inline",
+    deps = ["//library/std"],
+    proved = False,
+    const_eval = True,
+    interpret = False,
+    output = "expected.out",
+)
