@@ -39,7 +39,11 @@ for c in "${cases[@]}"; do [[ -e "${target[$c]}" ]] || { echo "missing: ${target
 ulimit -s unlimited 2>/dev/null || true
 trap 'exit 130' INT
 tmp=$(mktemp)
-[[ -s "$OUT" ]] || printf 'system\tcase\trep\twall_s\tuser_s\tsys_s\tmaxrss_kb\texit\tload1\tdetail\n' > "$OUT"
+# Fail before any benchmark runs if the rows have nowhere to go: a typo'd OUT otherwise
+# discards the whole run and still prints "wrote $OUT".
+: >>"$OUT" || { echo "cannot write $OUT" >&2; exit 2; }
+[[ -s "$OUT" ]] || printf 'system\tcase\trep\twall_s\tuser_s\tsys_s\tmaxrss_kb\texit\tload1\tdetail\n' > "$OUT" \
+  || { echo "cannot write $OUT" >&2; exit 2; }
 for rep in $(seq 1 "$REPS"); do
   for c in "${cases[@]}"; do
     log=$(mktemp); load1=$(cut -d' ' -f1 /proc/loadavg)
