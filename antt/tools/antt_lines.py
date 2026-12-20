@@ -110,7 +110,18 @@ def turned(text: str) -> str:
 
 
 def chained(text: str) -> str:
-    """The text with `[ a, b ]` written `(a ∷ b ∷ [])`. It knows lists whose elements hold no operator, comma or list."""
+    """The text with `[ a, b ]` written `(a ∷ b ∷ [])`. It knows lists whose elements hold no operator, comma or list.
+    What is opaque (a quoted text, a comment) is left as it stands: a list written there is not list syntax."""
+    out, at = [], 0
+    for opaque in OPAQUE.finditer(text):
+        out.append(_chained(text[at : opaque.start()]))
+        out.append(opaque[0])
+        at = opaque.end()
+    out.append(_chained(text[at:]))
+    return "".join(out)
+
+
+def _chained(text: str) -> str:
     return re.sub(
         r"\[\s([^\[\]↦=|]+)\s\]",
         lambda it: "(" + " ∷ ".join(re.split(r",\s+", it[1]) + ["[]"]) + ")",
@@ -213,6 +224,9 @@ SAME = [
         "mod _ where\n  open r use\n      a, b",
         "mod _ where\n  open r use a",
     ),
+    ('f = [ a, b ]', "f = (a ∷ b ∷ [])", 'f = "[ a, b ]"'),
+    ('f = "[ a, b ]"', 'f = "[ a, b ]"', "f = \"(a ∷ b ∷ [])\""),
+    ("-- [ a, b ]\nf = g", "-- [ a, b ]\nf = g", "-- (a ∷ b ∷ [])\nf = g"),
 ]
 
 
