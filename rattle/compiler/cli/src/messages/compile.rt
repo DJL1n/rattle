@@ -188,6 +188,8 @@ fn syntax_error(error: syntax::Error) -> String {
         Error::UnclosedBrace => "this brace is never closed",
         Error::UnendedItem => "this item has no `;` or braces at its end",
         Error::UnknownCharacter => "no token starts with this character",
+        Error::NonAsciiCharacter =>
+            "no token starts with this character; identifiers can only use ASCII letters, digits and `_`",
         Error::ForbiddenCharacter => "a source file can't hold this character",
 
         Error::TooLong => "this is too long once its macros are expanded",

@@ -30,8 +30,9 @@ fn mistakes() {
     check("{ let + }", "+", Error::ExpectedPattern);
     check("{ a as 1 }", "1", Error::ExpectedType);
     check("{ a < b == c }", "==", Error::ChainedComparison);
-    check("{ a ≤ b }", "≤", Error::UnknownCharacter);
-    check("{ a ≤é b }", "≤é", Error::UnknownCharacter);
+    check("{ a ≤ b }", "≤", Error::NonAsciiCharacter);
+    check("{ a ≤é b }", "≤é", Error::NonAsciiCharacter);
+    check("{ let π = 1; }", "π", Error::NonAsciiCharacter);
 }
 
 #[test]
