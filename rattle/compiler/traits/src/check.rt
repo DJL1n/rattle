@@ -103,6 +103,12 @@ fn check_header(
         return Err(Error::CyclicSupertraits);
     }
 
+    if let ItemKind::Type(definition) = item.kind() {
+        // A type takes no witnesses for its bounds, so only this solver assumes them.
+        let solver = Solver::for_header(items, impls, inference, item);
+        return check_union_fields(&solver, inference, item, definition);
+    }
+
     let solver = Solver::new(items, impls, inference, id);
     for assumed in solver.assumed() {
         if inference.has_unknown(assumed.bound()) {
@@ -112,9 +118,6 @@ fn check_header(
 
     if let ItemKind::ThreadLocal(ty) = *item.kind() {
         check_thread_local(&solver, inference, item, ty)?;
-    }
-    if let ItemKind::Type(definition) = item.kind() {
-        check_union_fields(&solver, inference, item, definition)?;
     }
 
     check_constrained(impls, item)?;

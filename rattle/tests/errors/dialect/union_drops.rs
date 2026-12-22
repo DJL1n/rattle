@@ -33,7 +33,7 @@ union Allowed<'a, T> {
 }
 
 union Words<'a> {
-    text: &'a mut str,
+    text: &'a mut [u8],
 }
 
 union Copied<C: Copy> {

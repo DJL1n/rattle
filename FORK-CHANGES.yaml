@@ -810,3 +810,5 @@ files:
   - {"path": "rattle/library/std/proofs/Collections/Sinking.antt", "change": "edited", "why": "A `BinaryHeap` takes an allocator (#238)"}
   - {"path": "rattle/library/third_party/rust/std/src/collections/binary_heap.rt", "change": "edited", "why": "A `BinaryHeap` takes an allocator (#238)"}
   - {"path": "rattle/tests/programs/library_variants.sh", "change": "edited", "why": "A `BinaryHeap` takes an allocator (#238)"}
+  - {"path": "rattle/compiler/driver/src/passes.rt", "change": "edited", "why": "Checks the fields of each union (#228)"}
+  - {"path": "rattle/compiler/traits/proofs/Answers/Check.antt", "change": "edited", "why": "Names the module for a union's fields (#228)"}

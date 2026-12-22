@@ -34,4 +34,10 @@ error: an alignment is a power of two, up to 4096
 23 | #[repr(packed(1, 2))]
    |        ^^^^^^^^^^^^
 
-found 6 errors
+error: not supported yet: a `repr` other than a struct's `C`, `transparent`, `packed` or `align`, or an enum's `C` or integer type of up to 64 bits
+  --> packed.rs:26:8
+   |
+26 | #[repr(packed)]
+   |        ^^^^^^
+
+found 7 errors
