@@ -149,6 +149,23 @@ define("rattle-dial", () => new WebAssembly.Instance(module).exports, {attribute
 | Dispatches each emitted event from itself, bubbling and composed | A page or another app listens as it would to any element |
 | Keeps its app when moved, stops it when removed | A move is a disconnect and a connect in one task |
 
+## The user's languages
+
+`ui_web::languages()` gives the browser's list, `navigator.languages`, with
+the best first. The host hands it over before `ui_start` or `ui_hydrate`, so
+the first frame can already be in the right language:
+
+```rust
+let mut messages = Translations::new(catalog, "en");
+messages.choose_locale(languages().iter().map(String::as_str));
+```
+
+When the user changes the list while the app runs, its root element gets a
+`languagechange` event: listen with `data-on-languagechange` and choose again.
+[The languages example](examples/languages.rs) does both. A page that starts
+from server HTML should keep the locale the server chose, in its snapshot,
+so that both render the same text. The list is empty outside a browser.
+
 ## Run JavaScript and talk to it
 
 A handler runs a snippet of JavaScript with

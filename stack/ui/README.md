@@ -12,9 +12,12 @@ The core of a UI library for Rattle, of our own design. The design is [RFC 0058]
 | `src/markup.rs` | `markup!`: write a tree like HTML, with names checked by the compiler |
 | `src/html.rs` | HTML to `markup!` source, flagging what the markup cannot carry |
 | `src/i18n.rs` | Pure translation catalogs: locale selection, fallback, message-key fallback and value interpolation |
+| `src/i18n/plural.rs` | Plural forms: which of a language's forms goes with a number, and the message for it |
+| `src/i18n/choose.rs` | The catalog's locale for a user's list of languages |
 | `src/format.rs` | Formatter: lays out every `markup!` in a Rust file, leaving what it cannot read as written |
 | `src/lint.rs` | Hook rules and server-only references: reports unsafe hook calls and calls to server-marked functions from unmarked callers |
 | `src/main.rs` | The `ui` command: HTML to `markup!` (default), `ui fmt` (format a Rust file) and `ui lint FILE...` (hook and server-only rules) |
+| `editor/` | Editor extension: `ui fmt` and HTML to `markup!` as commands |
 | `src/a11y.rs` | Accessible output: the accessibility tree (roles, names, states), keyboard focus order and a check for unnamed controls |
 | `src/tests.rs` | The properties below, checked on thousands of generated trees |
 
@@ -40,8 +43,12 @@ The core of a UI library for Rattle, of our own design. The design is [RFC 0058]
 | A catalog selects exact, language and fallback-locale messages | `i18n::catalog_selects_exact_language_and_fallback_locales` |
 | Locale names normalize and a missing message can fall back to its key | `i18n::catalog_normalizes_locale_names_and_replaces_messages` |
 | Placeholders fill in one pass, reorder per locale, keep unknown names and unescape `{{` / `}}` | `i18n::word_order_per_locale`, `i18n::unknown_placeholders_stay`, `i18n::values_are_not_rescanned`, `i18n::braces_escape` |
+| Every language's plural forms agree with another implementation of CLDR's rules, for whole and decimal numbers | `plural::every_language_agrees_with_the_reference_on_every_number` |
+| A count's message has the form of its language, or else that language's `other`, before the fallback locale is asked | `plural::a_catalog_finds_the_form_that_the_language_uses` |
+| A user gets the first of their languages that the catalog has | `plural::a_user_gets_the_first_of_their_languages_that_the_catalog_has` |
 | Unknown tags, bad or repeated attributes, unknown entities, stray and unclosed tags are flagged; the rest is kept | `html::unsupported_parts_are_flagged_and_the_rest_is_kept` |
 | A messy file formats to the frozen expected layout | `format::golden_files_format_to_their_expected_layout` |
+| The editor extension formats and translates with the real `ui` program, and leaves a file alone that changed meanwhile | `editor::the_extension_formats_and_translates_with_the_real_program` |
 | Formatting every example twice changes nothing more and keeps every token | `format::formatting_every_example_twice_changes_nothing_and_keeps_its_tokens` |
 | Markup the formatter cannot read is left byte for byte as written | `format::markup_it_cannot_read_is_left_as_written` |
 | Comments, strings and names beyond ASCII are read whole | `format::text_beyond_ascii_is_read_whole_in_comments_strings_and_names` |
@@ -131,7 +138,7 @@ let sheet = style::Sheet::new("card")?.rule("& > p, a:hover", &[("color", "red")
 Node::new("div")?.attr(style::SCOPE_ATTR, "card")?.child(sheet.attach())?
 ```
 
-A class value computed from a signal is just a new attribute, so the diff changes that one attribute. A sheet's rules only reach inside elements carrying `data-scope="card"` (`&` is that element), and every instance attaches the same head entry, written once. Values and selectors that could end a declaration, a rule or the `<style>` element are refused; style text is written raw only when it holds no `<`.
+A class value computed from a signal is just a new attribute, so the diff changes that one attribute. A sheet's rules only reach inside elements carrying `data-scope="card"` (`&` is that element), and every instance attaches the same head entry, written once. Values and selectors that could end a declaration, a rule or the `<style>` element are refused, as are ones that would run past their own end (an open string, an open bracket, a comment); style text is written raw only when it holds no `<`.
 
 ### Fonts and favicon
 
@@ -334,6 +341,26 @@ still make an unqualified call approximate; this is not a complete Rust parser. 
 does not strip code from a client build; the marker remains the build-time
 mechanism.
 
+### In an editor
+
+[`editor/`](editor/extension.js) is an extension for editors that run
+`vscode` extensions. It adds two commands, each a run of the `ui` program:
+
+| Command | What it does |
+|---|---|
+| Rattle UI: Format markup | `ui fmt` on the open file; replaces only what differs |
+| Rattle UI: Turn HTML into markup | Translates the selected HTML in its place, or the HTML on the clipboard when nothing is selected |
+
+What the program could not carry over is shown as a warning. Unsaved text is
+read as it is on the screen, and nothing is changed if you type while the
+program runs.
+
+Build the program with `STACK_OUT=/tmp/ui stack/test.sh ui`, install the
+`stack/ui/editor` folder with the editor's command "Developer: Install
+Extension from Location...", and set `rattle-ui.program` in your user settings
+to `/tmp/ui/ui` (or put the program in `PATH`). A folder's own settings can't
+name the program, so opening a folder never picks one to run.
+
 ## Translations
 
 `i18n::Catalog` stores messages by locale and key. Lookup tries the requested
@@ -362,11 +389,40 @@ assert_eq!(messages.format("en", "greet", &[("name", "Ada")]), "Hello, Ada");
 kept, not treated as missing. `format` looks up the message as `text` does and
 fills `{name}` placeholders in a single pass: unmatched placeholders stay as
 written, inserted values are not scanned again, and `{{` / `}}` write literal
-`{` and `}`. This slice does not negotiate browser locales or choose plural forms.
-`Catalog` is pure: it does not
+`{` and `}`. `Catalog` is pure: it does not
 subscribe to signals or rerender components. The low-level `Translations`
 signal API and the untested `Scope::reader` → `take_woken` → `Tree::wake`
 integration are described in [ui-state's Translations section](../ui-state/README.md#translations).
+
+### Plural forms and the user's languages
+
+Give each form of a counted message its own key, ending in the form's name:
+`zero`, `one`, `two`, `few`, `many` or `other`. A language needs only the
+forms it uses, and `other` stands in for one that is missing.
+
+```rust
+use ui::i18n::Catalog;
+
+let messages = Catalog::new("en")
+    .with("en", "files.one", "file")
+    .with("en", "files.other", "files")
+    .with("pl", "files.one", "plik")
+    .with("pl", "files.few", "pliki")
+    .with("pl", "files.many", "plików");
+
+assert_eq!(messages.plural("en", "files", 1), Some("file"));
+assert_eq!(messages.plural("pl", "files", 22), Some("pliki"));
+assert_eq!(messages.choose(["de", "pl-PL", "en"]), "pl");
+```
+
+`plural` gives the message as it is written: unlike `format`, it fills no
+placeholders.
+
+A number is read as it is written, so pass `"1.0"` as text if that is what
+the page shows. The forms are for counts, not for "1st, 2nd". `choose` takes
+the user's languages with the best first, as a browser's
+`navigator.languages` has them. In a browser,
+[`ui_web::languages()`](../ui-web/README.md#the-users-languages) gives that list.
 
 ## Local component registry
 

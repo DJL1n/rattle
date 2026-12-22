@@ -38,6 +38,7 @@ CRATES=(
   "ui:ui:"
   "ui-state:ui_state:ui"
   "ui-primitives:ui_primitives:ui"
+  "ui-terminal:ui_terminal:ui,ui_state"
   "http:http:"
   "http2:http2:"
   "compress:compress:"
@@ -46,7 +47,7 @@ CRATES=(
   "csv:csv:"
   "toml:toml:"
   "ui-web:ui_web:ui,ui_state,json"
-  "ui-desktop:ui_desktop:foreign,ui,ui_state,ui_web"
+  "ui-desktop:ui_desktop:foreign,ui,ui_state,json,ui_web,compress"
   "crypto:crypto:foreign"
   "uuid:uuid:crypto"
   "tls:tls:crypto"
@@ -66,7 +67,7 @@ CRATES=(
   "object-store:object_store:crypto,client"
   "log:log:http,json,server,datetime"
   "files:files:http,server,datetime,no_panic"
-  "app:app:http,json,crypto,assets,server,datetime,files"
+  "app:app:http,json,crypto,assets,server,datetime,files,compress"
   "docs:docs:"
   "bindgen:bindgen:"
   "lsp:lsp:json"
@@ -84,6 +85,8 @@ CRATES=(
   "deploy:deploy:"
   "cbindgen:cbindgen:"
   "serverless:serverless:http,json,server,client"
+  "gpu-core:gpu_core:"
+  "gpu:gpu:gpu_core"
 )
 
 # A typo must not report success without running any tests. Check the

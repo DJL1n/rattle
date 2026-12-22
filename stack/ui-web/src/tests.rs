@@ -420,6 +420,23 @@ fn what_a_component_logs_reaches_the_console_frame_once() {
 }
 
 #[test]
+fn the_browsers_languages_are_there_before_the_app_starts_and_go_with_it() {
+    assert_eq!(languages(), Vec::<String>::new());
+    languages::hand_over(b"pl-PL\nen");
+    assert_eq!(languages(), ["pl-PL", "en"]);
+    assert!(start::<Counter>(0) > 0);
+    assert_eq!(languages(), ["pl-PL", "en"]);
+    languages::hand_over(b"de");
+    assert_eq!(languages(), ["de"]);
+    ui_stop();
+    assert_eq!(languages(), Vec::<String>::new());
+    for nothing in [&b""[..], b"\n\n", b"\xff"] {
+        languages::hand_over(nothing);
+        assert_eq!(languages(), Vec::<String>::new());
+    }
+}
+
+#[test]
 fn the_host_script_is_the_text_that_a_server_can_send() {
     assert!(UI.contains("export function mount(host, app,"));
     assert!(UI.contains("export {apply, build, childSpace, inputValue, syncField};"));
@@ -438,4 +455,21 @@ fn a_host_in_the_same_program_fills_and_reads_the_buffer_without_a_pointer() {
     assert_eq!(contents(), br#"[false,false,[["text",[0],"1"]]]"#);
     ui_stop();
     assert!(contents().is_empty());
+}
+
+#[test]
+fn an_app_that_is_set_aside_goes_on_where_it_was() {
+    let click = frame(&[0, 0, 6, 7], &[]);
+    start::<Counter>(5);
+    let first = exchange(Aside::default());
+    assert!(contents().is_empty(), "no app runs");
+    start::<Counter>(0);
+    let second = exchange(first);
+    assert!(fill(&click));
+    ui_event();
+    assert_eq!(contents(), br#"[false,false,[["text",[0],"6"]]]"#);
+    exchange(second);
+    assert!(fill(&click));
+    ui_event();
+    assert_eq!(contents(), br#"[false,false,[["text",[0],"1"]]]"#);
 }

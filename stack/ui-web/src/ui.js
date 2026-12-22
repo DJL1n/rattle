@@ -329,6 +329,21 @@ export function mount(host, app, {hydrate, report, emit, log} = {}) {
         }
     }
 
+    // The user's languages, the best first, one per line for `languages()`.
+    function sendLanguages() {
+        const list = encoder.encode((navigator.languages ?? []).join("\n"));
+        const address = app.ui_languages(list.length);
+        new Uint8Array(app.memory.buffer, address, list.length).set(list);
+    }
+
+    // The browser tells the window. The app hears it on its root element,
+    // as any custom event, once `languages()` has the new list.
+    const view = host.ownerDocument.defaultView;
+    function languagesChanged() {
+        sendLanguages();
+        host.firstElementChild?.dispatchEvent(new CustomEvent("languagechange", {detail: navigator.languages}));
+    }
+
     // An attribute callback can fire before later moves in the same
     // frame. Only dispatch against the completed tree.
     let applying = false;
@@ -551,12 +566,15 @@ export function mount(host, app, {hydrate, report, emit, log} = {}) {
         followAll(host, "removeEventListener");
         clearTimeout(wake);
         listening.clear();
+        view?.removeEventListener("languagechange", languagesChanged);
         release(host);
         app.ui_stop();
         host.replaceChildren(saved);
     }
 
     try {
+        // An app that gets its frames from another program has no such export.
+        if (app.ui_languages) sendLanguages();
         const first = hydrate ? null : frame(app.ui_start());
         const root = hydrate ? null : build(host.ownerDocument, first, childSpace(host));
         if (!hydrate) release(host);
@@ -573,6 +591,7 @@ export function mount(host, app, {hydrate, report, emit, log} = {}) {
         active.set(host, unmount);
         if (root) host.replaceChildren(root);
         for (const type of events) host.addEventListener(type, handle);
+        if (app.ui_languages) view?.addEventListener("languagechange", languagesChanged);
         drain();
         if (first) listen(customNames(first, new Set()));
         else for (const node of host.querySelectorAll("*")) {

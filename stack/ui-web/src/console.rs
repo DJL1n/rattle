@@ -25,6 +25,11 @@ impl Sink for Console {
     }
 }
 
+/// Queues `next` in the place of what is queued now, and gives that back.
+pub(crate) fn exchange(next: Vec<Record>) -> Vec<Record> {
+    QUEUE.replace(next)
+}
+
 /// Every queued record, oldest first, as the frame `ui_log` sends. `None`
 /// when there is nothing to send.
 pub fn take() -> Option<String> {

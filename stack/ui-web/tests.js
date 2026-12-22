@@ -878,3 +878,36 @@ async function fingers_make_gestures(wasm) {
     check(host.childNodes.length === 0, "a stopped app hears no more");
     host.remove();
 }
+
+// The browser's list is there for the first frame, and a change of it
+// reaches the running app. The lists stand in for the browser's setting.
+function the_app_speaks_the_browsers_languages(wasm) {
+    const host = document.createElement("section");
+    document.body.append(host);
+    const speak = list => Object.defineProperty(navigator, "languages", {value: list, configurable: true});
+    const shown = () => host.firstElementChild.lang + " " + host.textContent;
+    try {
+        for (const [list, expected] of [
+            [["fr", "pl-PL", "en"], "pl Dzień dobry"], [["de-AT"], "de Guten Morgen"], [[], "en Good morning"],
+        ]) {
+            speak(list);
+            const stop = mount(host, new WebAssembly.Instance(wasm).exports);
+            check(shown() === expected, "the first frame for " + list + ": " + shown());
+            stop();
+        }
+        speak(["en"]);
+        const stop = mount(host, new WebAssembly.Instance(wasm).exports);
+        const paragraph = host.firstElementChild;
+        speak(["de", "en"]);
+        check(shown() === "en Good morning", "nothing changes before the browser says so: " + shown());
+        window.dispatchEvent(new Event("languagechange"));
+        check(shown() === "de Guten Morgen", "the app followed the change: " + shown());
+        check(host.firstElementChild === paragraph, "the change kept the element");
+        stop();
+        window.dispatchEvent(new Event("languagechange"));
+        check(host.childNodes.length === 0, "a stopped app hears nothing");
+    } finally {
+        delete navigator.languages;
+        host.remove();
+    }
+}

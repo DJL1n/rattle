@@ -7,7 +7,11 @@ use std::io::{self, Cursor, Read, Write};
 use std::path::PathBuf;
 
 use crate::args::{self, Command};
+use crate::doctor::{self, Answer, Ask, State, System};
 use crate::{complete, package, page, run, template, watch};
+
+mod deb;
+mod rpm;
 
 /// A fresh empty folder under the system's temporary folder.
 fn folder(name: &str) -> PathBuf {
@@ -26,6 +30,7 @@ fn parsed(line: &str) -> Result<Command, String> {
 fn a_command_line_means_one_command_or_is_refused() {
     assert_eq!(parsed(""), Ok(Command::Help));
     assert_eq!(parsed("help"), Ok(Command::Help));
+    assert_eq!(parsed("doctor"), Ok(Command::Doctor));
     assert_eq!(parsed("new shop"), Ok(Command::New { name: "shop".into() }));
     assert_eq!(parsed("serve"), Ok(Command::Serve { dir: ".".into(), port: args::DEFAULT_PORT }));
     assert_eq!(parsed("serve shop --port 9000"), Ok(Command::Serve { dir: "shop".into(), port: 9000 }));
@@ -40,6 +45,8 @@ fn a_command_line_means_one_command_or_is_refused() {
         "completions bash zsh",
         "build",
         "help me",
+        "doctor shop",
+        "doctor --fix",
         "new",
         "new --force",
         "new shop extra",
@@ -357,6 +364,7 @@ fn an_apps_settings_are_taken_whole_or_refused_with_the_key_at_fault() {
     let config = package::config(SHOP).unwrap();
     assert_eq!((config.name.as_str(), config.id.as_str(), config.version.as_str()), ("Shop & <Co>", "com.example.shop", "1.4.2"));
     assert_eq!((config.icon, config.resources, config.macos, config.copyright), (None, None, None, None));
+    assert_eq!((config.maintainer, config.description, config.depends, config.camera, config.microphone), (None, None, None, None, None));
     let with = |key: &str, value: &str| {
         let mut fields = vec![("name", "Shop"), ("id", "com.example.shop"), ("version", "1.0")];
         fields.retain(|(k, _)| *k != key);
@@ -366,7 +374,8 @@ fn an_apps_settings_are_taken_whole_or_refused_with_the_key_at_fault() {
     };
     let long = "é".repeat(package::MAX_NAME);
     for (key, good) in [("name", "Shop"), ("name", "Tea & co."), ("name", &long), ("id", "a.b"), ("id", "com.Ex-1.shop2"),
-                        ("version", "0"), ("version", "10.0.9999"), ("macos", "13.3"), ("copyright", "© 2026 A <b>")] {
+                        ("version", "0"), ("version", "10.0.9999"), ("macos", "13.3"), ("copyright", "© 2026 A <b>"), ("maintainer", "Tea é Co. <a.b+c@example.com>"),
+                        ("description", "Sells tea: 3 \\ cup"), ("camera", "To scan a <code>"), ("microphone", "Pour parler à l'équipe"), ("depends", "libc6"), ("depends", "libc6 (>= 2.34), libssl3|libssl1.1 (<< 1:2~rc1)")] {
         let good = good.trim_end_matches('.');
         assert!(with(key, good).is_ok(), "{key} {good:?} was refused");
     }
@@ -374,7 +383,13 @@ fn an_apps_settings_are_taken_whole_or_refused_with_the_key_at_fault() {
     for (key, bad) in [("name", ""), ("name", ".Shop"), ("name", "Shop."), ("name", " Shop"), ("name", "a/b"), ("name", "a:b"), ("name", "a\nb"),
                        ("name", ".."), ("name", &longer), ("id", "shop"), ("id", ""), ("id", "com..shop"), ("id", "com.shop."), ("id", "com.my_shop"),
                        ("id", "com.é"), ("version", ""), ("version", "1.2.3.4"), ("version", "1."), ("version", "v1"), ("version", "01"),
-                       ("version", "1-beta"), ("macos", "11.x"), ("copyright", "a\0"), ("nmae", "Shop")] {
+                       ("version", "1-beta"), ("macos", "11.x"), ("copyright", "a\0"), ("nmae", "Shop"),
+                       ("maintainer", ""), ("maintainer", "Shop"), ("maintainer", "<a@b>"), ("maintainer", "A <a>"), ("maintainer", "A <a@b> c"),
+                       ("maintainer", "A <a@b>, B <a@b>"), ("maintainer", "A\nDepends: x <a@b>"), ("maintainer", "A <a@b@c>"), ("maintainer", "A <a @b>"),
+                       ("camera", ""), ("camera", " "), ("camera", "a\nb"), ("microphone", ""), ("microphone", "a\0"),
+                       ("description", ""), ("description", " a"), ("description", "a\nPriority: required"),
+                       ("depends", ""), ("depends", "libc6,"), ("depends", "Libc6"), ("depends", "libc6 (2.34)"), ("depends", "libc6 (>= 2.34"),
+                       ("depends", "libc6 (~> 2)"), ("depends", "a b"), ("depends", "a\nEssential: yes")] {
         let error = with(key, bad).expect_err(&format!("{key} {bad:?} was taken"));
         assert!(error.contains(key), "{key} {bad:?}: {error}");
     }
@@ -398,6 +413,24 @@ fn the_property_list_names_the_program_and_escapes_what_it_is_given() {
     (config.icon, config.macos, config.copyright) = (Some("i.png".into()), Some("13.3".into()), Some("© A".into()));
     let full = package::info_plist(&config, "shop");
     assert!(has(&full, "CFBundleIconFile", "AppIcon.icns") && has(&full, "LSMinimumSystemVersion", "13.3") && has(&full, "NSHumanReadableCopyright", "© A"), "{full}");
+}
+
+#[test]
+fn a_declared_permission_is_in_the_property_list_and_the_entitlements() {
+    let mut config = package::config(SHOP).unwrap();
+    assert!(!package::info_plist(&config, "shop").contains("UsageDescription"));
+    assert_eq!(package::entitlements(&config), None);
+    config.camera = Some("To scan a <code>".into());
+    let plist = package::info_plist(&config, "shop");
+    assert!(plist.contains("<key>NSCameraUsageDescription</key>\n  <string>To scan a &lt;code&gt;</string>\n"), "{plist}");
+    assert!(!plist.contains("NSMicrophone"), "{plist}");
+    let entitlements = package::entitlements(&config).unwrap();
+    assert!(entitlements.contains("<key>com.apple.security.device.camera</key>\n  <true/>\n"), "{entitlements}");
+    assert!(entitlements.ends_with("</dict>\n</plist>\n") && !entitlements.contains("audio-input"), "{entitlements}");
+    config.microphone = Some("To talk".into());
+    let plist = package::info_plist(&config, "shop");
+    assert!(plist.contains("<key>NSMicrophoneUsageDescription</key>\n  <string>To talk</string>\n"), "{plist}");
+    assert!(package::entitlements(&config).unwrap().contains("<key>com.apple.security.device.audio-input</key>\n  <true/>\n"));
 }
 
 #[test]
@@ -519,27 +552,41 @@ fn signing_and_disk_images_are_refused_away_from_macos() {
 #[test]
 fn the_completions_offer_just_what_the_command_line_takes() {
     let told: Vec<&str> = args::USAGE.lines().map(|line| line.split("app ").nth(1).unwrap()).collect();
-    assert_eq!(told.len(), complete::COMMANDS.len());
-    for (usage, command) in told.iter().zip(complete::COMMANDS) {
-        assert_eq!(usage.split(' ').next(), Some(command.name));
-        assert_eq!(usage.matches("--").count(), command.options.len(), "{usage}");
-        let mut line = command.name.to_string();
-        line.push_str(match command.takes {
-            complete::Value::Nothing => "",
-            complete::Value::Shell => " bash",
-            _ => " shop",
-        });
-        for (option, value, about) in command.options {
-            assert!(usage.contains(option), "{usage}");
-            // A flag stands alone; the others take a value.
-            line.push_str(&format!(" {option}"));
-            if *value != complete::Value::Nothing {
-                line.push_str(" 80");
+    let mut names: Vec<&str> = told.iter().map(|usage| usage.split(' ').next().unwrap()).collect();
+    names.dedup();
+    assert_eq!(names, complete::COMMANDS.iter().map(|command| command.name).collect::<Vec<_>>());
+    for command in complete::COMMANDS {
+        // A command has a line of usage for each way to call it.
+        let mut offered = BTreeSet::new();
+        for usage in told.iter().filter(|usage| usage.split(' ').next() == Some(command.name)) {
+            let mut line = command.name.to_string();
+            line.push_str(match command.takes {
+                complete::Value::Nothing => "",
+                complete::Value::Shell => " bash",
+                _ => " shop",
+            });
+            let mut here = 0;
+            for (option, value, about) in command.options.iter().filter(|(option, _, _)| usage.contains(option)) {
+                here += 1;
+                assert!(!about.contains(['\'', '"', ':', '[', ']']), "{about}");
+                offered.insert(*option);
+                // "--deb|--rpm" takes one of the two.
+                if usage.contains(&format!("|{option}")) {
+                    let other = format!("{} shop {option}", command.name);
+                    assert!(parsed(&other).is_ok(), "{other:?} was refused");
+                    continue;
+                }
+                // A flag stands alone; the others take a value.
+                line.push_str(&format!(" {option}"));
+                if *value != complete::Value::Nothing {
+                    line.push_str(" 80");
+                }
             }
-            assert!(!about.contains(['\'', '"', ':', '[', ']']), "{about}");
+            assert_eq!(usage.matches("--").count(), here, "{usage}");
+            assert!(parsed(&line).is_ok(), "{line:?} was refused");
         }
+        assert_eq!(offered.len(), command.options.len(), "{} has an option its usage lacks", command.name);
         assert!(!command.about.contains(['\'', '"', ':', '[', ']']), "{}", command.about);
-        assert!(parsed(&line).is_ok(), "{line:?} was refused");
         for &(_, shell) in complete::SHELLS {
             let script = complete::script(shell);
             assert!(script.contains(command.name), "{shell:?} lacks {}", command.name);
@@ -567,7 +614,7 @@ fn bash_completes_commands_options_folders_and_shells() {
     fs::write(dir.join("shot.txt"), "").unwrap();
     // The words of the line, the last of which is being typed, and what is offered.
     for (words, offered) in [
-        ("''", "new|serve|bundle|package|completions|help|"),
+        ("''", "new|serve|bundle|package|completions|doctor|help|"),
         ("se", "serve|"),
         ("x", ""),
         ("new sh", ""),
@@ -579,8 +626,8 @@ fn bash_completes_commands_options_folders_and_shells() {
         ("bundle shop --", "--out|"),
         ("bundle --out show", "show room|"),
         ("package sh", "shop|show room|shot.txt|"),
-        ("package shop --", "--config|--out|--sign|--dmg|"),
-        ("package shop --dmg --", "--config|--out|--sign|--dmg|"),
+        ("package shop --", "--config|--out|--sign|--dmg|--deb|--rpm|"),
+        ("package shop --dmg --", "--config|--out|--sign|--dmg|--deb|--rpm|"),
         ("package --dmg sho", "shop|show room|shot.txt|"),
         ("package shop --config shot", "shot.txt|"),
         ("package shop --out show", "show room|"),
@@ -588,6 +635,7 @@ fn bash_completes_commands_options_folders_and_shells() {
         ("package shop --dmg ''", "shop|show room|shot.txt|"),
         ("completions ''", "bash|zsh|fish|"),
         ("completions z", "zsh|"),
+        ("doctor ''", ""),
         ("help ''", ""),
     ] {
         // Outside a completion compopt fails, as it does in the bash that lacks it.
@@ -611,13 +659,14 @@ fn zsh_is_asked_for_the_right_words() {
     let dir = folder("zsh");
     let start = "compdef() { print -r -- compdef $@; }; _describe() { print -r -- $1 ${(P)#2}; }; _arguments() { print -rl -- $words[1] $CURRENT $@; }\n";
     for (words, asked) in [
-        ("''", "command 6\n"),
+        ("''", "command 7\n"),
         ("new ''", "new\n2\n1:name: \n"),
         ("serve ''", "serve\n2\n--port[the port to listen on]:port: \n1:folder:_files -/\n"),
         ("bundle --out ''", "bundle\n3\n--out[the folder to write]:folder:_files -/\n1:folder:_files -/\n"),
-        ("package ''", "package\n2\n--config[the settings file]:file:_files\n--out[the folder to write]:folder:_files -/\n--sign[the identity to sign with]:identity: \n--dmg[also write a disk image]\n1:file:_files\n"),
-        ("package --dmg ''", "package\n3\n--config[the settings file]:file:_files\n--out[the folder to write]:folder:_files -/\n--sign[the identity to sign with]:identity: \n--dmg[also write a disk image]\n1:file:_files\n"),
+        ("package ''", "package\n2\n--config[the settings file]:file:_files\n--out[the folder to write]:folder:_files -/\n--sign[the identity to sign with]:identity: \n--dmg[also write a disk image]\n--deb[make a package for Debian and Ubuntu instead]\n--rpm[make a package for Fedora and openSUSE instead]\n1:file:_files\n"),
+        ("package --dmg ''", "package\n3\n--config[the settings file]:file:_files\n--out[the folder to write]:folder:_files -/\n--sign[the identity to sign with]:identity: \n--dmg[also write a disk image]\n--deb[make a package for Debian and Ubuntu instead]\n--rpm[make a package for Fedora and openSUSE instead]\n1:file:_files\n"),
         ("completions ''", "completions\n2\n1:shell:(bash zsh fish)\n"),
+        ("doctor ''", ""),
         ("help ''", ""),
     ] {
         let script = format!("{start}{}\nwords=(app {words}); CURRENT=${{#words}}; _app", complete::script(complete::Shell::Zsh));
@@ -635,14 +684,14 @@ fn fish_offers_commands_options_folders_and_shells() {
     fs::create_dir(dir.join("show room")).unwrap();
     fs::write(dir.join("shot.txt"), "").unwrap();
     for (line, offered) in [
-        ("", "new|serve|bundle|package|completions|help"),
+        ("", "new|serve|bundle|package|completions|doctor|help"),
         ("se", "serve"),
         ("x", ""),
         ("serve --", "--port"),
         ("bundle --", "--out"),
         ("bundle sh", "shop/|show room/"),
-        ("package --", "--config|--out|--sign|--dmg"),
-        ("package shop --dmg --", "--config|--out|--sign|--dmg"),
+        ("package --", "--config|--out|--sign|--dmg|--deb|--rpm"),
+        ("package shop --dmg --", "--config|--out|--sign|--dmg|--deb|--rpm"),
         ("package sh", "shop/|show room/|shot.txt"),
         ("completions ", "bash|zsh|fish"),
         ("completions z", "zsh"),
@@ -655,4 +704,125 @@ fn fish_offers_commands_options_folders_and_shells() {
         assert_eq!(words, wanted, "app {line}");
     }
     fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A machine with everything, but for what `differs` answers.
+fn machine(system: System, chrome: Option<&str>, differs: impl Fn(&Ask) -> Option<Answer>) -> Vec<doctor::Finding> {
+    doctor::examine(system, chrome, &mut |ask| {
+        differs(ask).unwrap_or_else(|| {
+            Answer::Said(match ask.program {
+                "rustc" if ask.source.is_empty() => "rustc 1.98.0 (88d9e12ae 2026-08-18)\n".into(),
+                "rustc" => String::new(),
+                "python3" => "Python 3.14.2\n".into(),
+                _ => "Chromium 140.0.1\n".into(),
+            })
+        })
+    })
+}
+
+fn finding<'a>(findings: &'a [doctor::Finding], name: &str) -> &'a doctor::Finding {
+    findings.iter().find(|f| f.name == name).unwrap_or_else(|| panic!("no {name} in {findings:?}"))
+}
+
+fn is_missing(finding: &doctor::Finding) -> bool {
+    matches!(&finding.state, State::Missing { fix } if !fix.is_empty())
+}
+
+#[test]
+fn doctor_passes_a_machine_with_every_tool() {
+    for system in [System::Mac, System::Windows, System::Other] {
+        let findings = machine(system, None, |_| None);
+        assert!(doctor::healthy(&findings), "{findings:?}");
+        assert!(findings.iter().all(|f| f.state == State::Ready), "{findings:?}");
+        assert_eq!(findings.iter().any(|f| f.name == "Chrome"), system != System::Windows);
+    }
+    let text = doctor::report(&machine(System::Mac, None, |_| None));
+    assert!(text.starts_with("ok        rustc            rustc 1.98.0 (88d9e12ae 2026-08-18)\n"), "{text}");
+    assert!(text.ends_with("This machine can build an app.\n"), "{text}");
+}
+
+#[test]
+fn doctor_says_how_to_get_what_is_missing() {
+    // No WebAssembly library: the error of the compiler, and the command that installs it.
+    let findings = machine(System::Other, None, |ask| {
+        ask.args.contains(&doctor::WASM).then(|| Answer::Failed("note: hm\nerror[E0463]: can't find crate for `std`\n  |\n".into()))
+    });
+    assert!(!doctor::healthy(&findings));
+    assert_eq!(finding(&findings, "native programs").state, State::Ready);
+    let wasm = finding(&findings, "WebAssembly");
+    assert!(is_missing(wasm) && wasm.detail == "error[E0463]: can't find crate for `std`", "{wasm:?}");
+    let text = doctor::report(&findings);
+    assert!(text.contains("\nmissing   WebAssembly      error[E0463]") && text.contains("rustup target add wasm32-unknown-unknown"), "{text}");
+    assert!(!text.contains("can build an app"), "{text}");
+
+    // No linker: each system has its own way to get one.
+    let fixes = [System::Mac, System::Windows, System::Other].map(|system| {
+        let findings = machine(system, None, |ask| (ask.source.starts_with("fn main")).then(|| Answer::Failed("error: linker `cc` not found".into())));
+        let linker = finding(&findings, "native programs");
+        assert!(is_missing(linker) && !doctor::healthy(&findings));
+        linker.state.clone()
+    });
+    assert!(fixes[0] != fixes[1] && fixes[1] != fixes[2] && fixes[0] != fixes[2]);
+
+    // No rustc: what needs it is not tried, and not called missing.
+    let findings = machine(System::Other, None, |ask| {
+        assert!(ask.program != "rustc" || ask.source.is_empty(), "compiled without a compiler");
+        (ask.program == "rustc").then_some(Answer::Absent)
+    });
+    assert!(is_missing(finding(&findings, "rustc")) && !doctor::healthy(&findings));
+    assert_eq!(finding(&findings, "WebAssembly").state, State::Skipped);
+    assert_eq!(finding(&findings, "native programs").state, State::Skipped);
+}
+
+#[test]
+fn doctor_refuses_a_tool_that_is_too_old_or_has_no_version() {
+    for (said, good) in [
+        ("rustc 1.85.0 (4d91de4e4 2025-02-17)", true),
+        ("rustc 1.84.1 (e71f9a9a9 2025-01-27)", false),
+        ("rustc 1.100.0-nightly (abc 2026-12-01)", true),
+        ("rustc 2.0.0", true),
+        ("rustc 1.9.0", false),
+        ("rustc", false),
+        ("", false),
+    ] {
+        let findings = machine(System::Other, None, |ask| (ask.program == "rustc" && ask.source.is_empty()).then(|| Answer::Said(said.into())));
+        assert_eq!(finding(&findings, "rustc").state == State::Ready, good, "{said:?}");
+        assert_eq!(doctor::healthy(&findings), good, "{said:?}");
+    }
+    // On Windows `python3` may be a stand-in that only names a shop; `python` is the real one.
+    let stand_in = |ask: &Ask| match ask.program {
+        "python3" => Some(Answer::Failed("Python was not found".into())),
+        "python" => Some(Answer::Said("Python 3.12.1".into())),
+        _ => None,
+    };
+    assert_eq!(finding(&machine(System::Windows, None, stand_in), "Python").detail, "Python 3.12.1");
+    let python = machine(System::Other, None, stand_in);
+    assert!(is_missing(finding(&python, "Python")) && finding(&python, "Python").detail.contains("Python was not found"));
+}
+
+#[test]
+fn doctor_can_do_without_chrome_and_takes_the_one_it_is_given() {
+    let findings = machine(System::Mac, None, |ask| (!["rustc", "python3"].contains(&ask.program)).then_some(Answer::Absent));
+    assert!(is_missing(finding(&findings, "Chrome")) && doctor::healthy(&findings));
+    assert!(doctor::report(&findings).contains("\noptional  Chrome "));
+    // CHROME that names nothing is not passed over for another, as in the tests.
+    let findings = machine(System::Mac, Some("/no/chrome"), |ask| (ask.program == "/no/chrome").then_some(Answer::Absent));
+    assert!(is_missing(finding(&findings, "Chrome")));
+    let findings = machine(System::Mac, Some("/my/chrome"), |ask| (ask.program == "/my/chrome").then(|| Answer::Said("Mine 1.0\u{1b}[2J".into())));
+    assert_eq!(finding(&findings, "Chrome").detail, "Mine 1.0[2J", "a control character went to the terminal");
+}
+
+/// This test was compiled here, so rustc is here and links programs.
+#[cfg(panic = "unwind")]
+#[test]
+fn doctor_finds_the_compiler_that_built_this_test() {
+    let findings = run::doctor().unwrap();
+    assert_eq!(finding(&findings, "rustc").state, State::Ready, "{findings:?}");
+    assert_eq!(finding(&findings, "native programs").state, State::Ready, "{findings:?}");
+    let wasm = finding(&findings, "WebAssembly");
+    assert!(wasm.state == State::Ready || wasm.detail.starts_with("error"), "{wasm:?}");
+    // No other test calls run::doctor, so every folder of this process is from the call above.
+    let ours = format!("app-doctor-{}-", std::process::id());
+    let left: Vec<_> = std::fs::read_dir(std::env::temp_dir()).unwrap().map(|entry| entry.unwrap().file_name()).filter(|name| name.to_string_lossy().starts_with(&ours)).collect();
+    assert!(left.is_empty(), "left its folder behind: {left:?}");
 }

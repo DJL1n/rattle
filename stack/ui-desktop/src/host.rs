@@ -4,10 +4,11 @@
 //! the app itself: no window, no socket, no file. Never absorbs a call to the system: `foreign::webview` does
 //! those, and `crate::run` puts the two together.
 
-use crate::Config;
+use crate::{Config, environment};
 use std::cell::Cell;
 use ui_state::router::path_text;
 use ui_state::runtime::App;
+use ui_state::window::Environment;
 
 /// The scheme of the program's own pages.
 pub const SCHEME: &str = "app";
@@ -17,6 +18,10 @@ pub const PAGE: &str = "app://localhost/";
 
 /// The start of every path that belongs to the renderer.
 const OWN: &str = "/__app/";
+
+/// What `picture.js` posts to when the app has drawn itself, and when it can't.
+pub const READY: &str = "app://localhost/__app/picture";
+pub const FAILED: &str = "app://localhost/__app/no-picture";
 
 const HTML: &str = "text/html; charset=utf-8";
 const JAVASCRIPT: &str = "text/javascript; charset=utf-8";
@@ -57,6 +62,11 @@ pub struct Answer {
 }
 
 impl Answer {
+    /// Nothing but a status.
+    pub fn empty(status: u16) -> Self {
+        Self::new(status, TEXT, "")
+    }
+
     fn new(status: u16, content_type: &str, body: impl Into<Vec<u8>>) -> Self {
         Self { status, content_type: content_type.to_owned(), body: body.into() }
     }
@@ -67,8 +77,11 @@ pub struct Host {
     page: String,
     assets: Vec<(String, String, Vec<u8>)>,
     start: Box<dyn Fn() -> usize>,
-    /// Whether the app that runs now is this window's.
-    started: Cell<bool>,
+    /// The app while no request of this window is being answered. Dropped with the window, so what its state
+    /// owns is too.
+    app: Cell<ui_web::Aside>,
+    /// What this window's page last said of its size and the user's preferences.
+    told: Cell<Option<Environment>>,
 }
 
 impl Host {
@@ -78,17 +91,23 @@ impl Host {
             page: page(config),
             assets: config.assets.clone(),
             start: Box::new(move || ui_web::start::<A>(state())),
-            started: Cell::new(false),
+            app: Cell::default(),
+            told: Cell::default(),
         }
     }
 
-    fn start(&self) -> usize {
-        self.started.set(true);
-        (self.start)()
+    /// The answer to one request of the view for `url`. This window's app runs while it is made, with what
+    /// this window last said, and then the one that ran before is back with its own.
+    pub fn answer(&self, method: &str, url: &str, body: &[u8]) -> Answer {
+        let before = ui_web::exchange(self.app.take());
+        let told = environment::exchange(self.told.get());
+        let answer = self.reply(method, url, body);
+        self.app.set(ui_web::exchange(before));
+        self.told.set(environment::exchange(told));
+        answer
     }
 
-    /// The answer to one request of the view for `url`.
-    pub fn answer(&self, method: &str, url: &str, body: &[u8]) -> Answer {
+    fn reply(&self, method: &str, url: &str, body: &[u8]) -> Answer {
         let Some(path) = path(url) else {
             return Answer::new(404, TEXT, "not a page of this program");
         };
@@ -99,13 +118,22 @@ impl Host {
         match (method, path.strip_prefix(OWN)) {
             ("GET", Some("ui.js")) => Answer::new(200, JAVASCRIPT, ui_web::UI),
             ("GET", Some("desktop.js")) => Answer::new(200, JAVASCRIPT, include_str!("desktop.js")),
-            ("POST", Some("start")) => frame(self.start()),
+            ("GET", Some("picture.js")) => Answer::new(200, JAVASCRIPT, include_str!("picture.js")),
+            ("POST", Some("window")) => match environment::read(body) {
+                Some(now) => {
+                    environment::exchange(Some(now));
+                    Answer::new(200, JSON, "")
+                }
+                None => Answer::new(400, TEXT, "not a window's size and preferences"),
+            },
+            ("POST", Some("start")) => frame((self.start)()),
             ("POST", Some("event")) => frame(if ui_web::fill(body) { ui_web::ui_event() } else { 0 }),
             // Nothing logged is an empty answer, not a failure.
             ("POST", Some("log")) if ui_web::ui_log() == 0 => Answer::new(200, JSON, ""),
             ("POST", Some("log")) => Answer::new(200, JSON, ui_web::contents()),
             ("POST", Some("stop")) => {
-                ui_web::ui_stop();
+                // Not `ui_stop`, which also ends the logs of the other windows.
+                drop(ui_web::exchange(ui_web::Aside::default()));
                 Answer::new(200, JSON, "")
             }
             ("GET", None) if path == "/" => Answer::new(200, HTML, self.page.as_str()),
@@ -115,16 +143,6 @@ impl Host {
                 None => Answer::new(404, TEXT, "no such asset"),
             },
             _ => Answer::new(404, TEXT, "no such call"),
-        }
-    }
-}
-
-/// The app stops with its window, so what its state owns is dropped. A window that never opened, because
-/// another one is open, leaves the other's app alone.
-impl Drop for Host {
-    fn drop(&mut self) {
-        if self.started.get() {
-            ui_web::ui_stop();
         }
     }
 }

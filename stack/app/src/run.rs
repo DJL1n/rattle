@@ -4,8 +4,9 @@
 //! The part that touches the disk and the socket: each command, done.
 //!
 //! Every decision comes from the pure modules (`args`, `template`, `page`,
-//! `package`, `watch`); what stays here is making folders, reading and writing
-//! files, listening, and running macOS's own signing and disk image tools.
+//! `package`, `deb`, `rpm`, `watch`, `doctor`); what stays here is making
+//! folders, reading and writing files, listening, running macOS's own signing
+//! and disk image tools, and starting the programs `doctor` asks about.
 
 use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
@@ -20,8 +21,11 @@ use http::response::Response;
 use http::router::Router;
 use server::{Call, Handler};
 
+use crate::deb;
+use crate::doctor;
 use crate::package;
 use crate::page;
+use crate::rpm;
 use crate::template;
 use crate::watch::{self, Snapshot};
 
@@ -316,7 +320,15 @@ pub fn package(ask: &Package) -> Result<Packaged, String> {
         fs::set_permissions(&inside, fs::Permissions::from_mode(0o755)).map_err(|e| shown(&inside, e))?;
     }
     if mac {
-        sign(&new, ask.sign)?;
+        let entitlements = match package::entitlements(&config) {
+            None => None,
+            Some(plist) => {
+                let path = work.0.join("entitlements.plist");
+                put(path.clone(), plist.as_bytes())?;
+                Some(path)
+            }
+        };
+        sign(&new, ask.sign, entitlements.as_deref())?;
         tool("/usr/bin/codesign", &["--verify".as_ref(), "--strict".as_ref(), "--deep".as_ref(), new.as_ref()])?;
     }
     let mut dmg = None;
@@ -325,7 +337,7 @@ pub fn package(ask: &Package) -> Result<Packaged, String> {
         let image = work.0.join(&name);
         disk_image(&work.0, &new, &config.name, &image)?;
         if ask.sign.is_some() {
-            sign(&image, ask.sign)?;
+            sign(&image, ask.sign, None)?;
         }
         dmg = Some((image, ask.out.join(name)));
     }
@@ -343,6 +355,78 @@ pub fn package(ask: &Package) -> Result<Packaged, String> {
         fs::rename(image, place).map_err(|e| shown(place, e))?;
     }
     Ok(Packaged { app, dmg: dmg.map(|(_, place)| place), signed: mac })
+}
+
+/// Makes the `.deb` of `program` in `out`, on any system, and gives its place.
+/// It is written beside its place first, so a failure leaves an earlier one whole.
+pub fn deb(program: &Path, config: &Path, out: &Path) -> Result<PathBuf, String> {
+    linux(program, config, out, |settings, name, bytes, icon, resources| deb::build(settings, name, bytes, icon, resources).map(|made| (made.name, made.bytes)))
+}
+
+/// Makes the `.rpm` of `program`, as `deb` does the `.deb`.
+pub fn rpm(program: &Path, config: &Path, out: &Path) -> Result<PathBuf, String> {
+    linux(program, config, out, |settings, name, bytes, icon, resources| rpm::build(settings, name, bytes, icon, resources).map(|made| (made.name, made.bytes)))
+}
+
+/// Reads what a Linux package is made from, has `build` make its name and its
+/// bytes, and writes them.
+fn linux(
+    program: &Path,
+    config: &Path,
+    out: &Path,
+    build: impl Fn(&package::Config, &str, &[u8], Option<&[u8]>, &[deb::File]) -> Result<(String, Vec<u8>), String>,
+) -> Result<PathBuf, String> {
+    let shown = |path: &Path, e: io::Error| format!("{}: {e}", path.display());
+    let read = |path: &Path| fs::read(path).map_err(|e| shown(path, e));
+    let text = fs::read_to_string(config).map_err(|e| shown(config, e))?;
+    let settings = package::config(&text).map_err(|e| format!("{}: {e}", config.display()))?;
+    let beside_config = config.parent().unwrap_or(Path::new(""));
+    let name = program.file_name().and_then(|n| n.to_str()).ok_or_else(|| format!("{}: its name is not plain text", program.display()))?;
+    let bytes = read(program)?;
+    let icon = settings.icon.as_ref().map(|icon| read(&beside_config.join(icon))).transpose()?;
+    let mut resources = Vec::new();
+    if let Some(folder) = &settings.resources {
+        collect(&beside_config.join(folder), "", &mut resources)?;
+    }
+    let (made, contents) = build(&settings, name, &bytes, icon.as_deref(), &resources)?;
+    fs::create_dir_all(out).map_err(|e| shown(out, e))?;
+    if let Some(folder) = &settings.resources {
+        let whole = |path: &Path| fs::canonicalize(path).map_err(|e| shown(path, e));
+        let folder = beside_config.join(folder);
+        if whole(out)?.starts_with(whole(&folder)?) {
+            return Err(format!("{} would be packed into the next package: write outside it", folder.display()));
+        }
+    }
+    let (place, partial) = (out.join(&made), out.join(format!("{made}.partial")));
+    let written = fs::write(&partial, &contents).and_then(|()| fs::rename(&partial, &place));
+    if let Err(e) = written {
+        let _ = fs::remove_file(&partial);
+        return Err(shown(&place, e));
+    }
+    Ok(place)
+}
+
+/// Reads the files under `folder` into `files`, their paths after `prefix`.
+/// A link is refused, as `copy_folder` does.
+fn collect(folder: &Path, prefix: &str, files: &mut Vec<deb::File>) -> Result<(), String> {
+    let shown = |path: &Path, e: io::Error| format!("{}: {e}", path.display());
+    for entry in fs::read_dir(folder).map_err(|e| shown(folder, e))? {
+        let path = entry.map_err(|e| shown(folder, e))?.path();
+        let name = path.file_name().and_then(|n| n.to_str()).ok_or_else(|| format!("{}: its name is not plain text", path.display()))?;
+        let about = fs::symlink_metadata(&path).map_err(|e| shown(&path, e))?;
+        if about.is_dir() {
+            collect(&path, &format!("{prefix}{name}/"), files)?;
+        } else if !about.is_file() {
+            return Err(format!("{}: only files and folders can go into an app", path.display()));
+        } else if name != ".DS_Store" {
+            #[cfg(unix)]
+            let runs = std::os::unix::fs::PermissionsExt::mode(&about.permissions()) & 0o111 != 0;
+            #[cfg(not(unix))]
+            let runs = false;
+            files.push(deb::File { path: format!("{prefix}{name}"), bytes: fs::read(&path).map_err(|e| shown(&path, e))?, runs });
+        }
+    }
+    Ok(())
 }
 
 /// A folder of `package`'s own, removed with all in it when it is done or fails.
@@ -387,10 +471,14 @@ fn copy_folder(from: &Path, to: &Path) -> Result<(), String> {
 
 /// Signs an app or a disk image. A real identity also gets what Apple asks of
 /// an app before it will notarise it: the hardened runtime and a timestamp.
-fn sign(path: &Path, identity: Option<&str>) -> Result<(), String> {
+/// `entitlements` is the property list of what the app may ask for.
+fn sign(path: &Path, identity: Option<&str>, entitlements: Option<&Path>) -> Result<(), String> {
     let mut args: Vec<&OsStr> = vec!["--force".as_ref(), "--sign".as_ref(), identity.unwrap_or("-").as_ref()];
     if identity.is_some() {
         args.extend(["--options", "runtime", "--timestamp"].map(OsStr::new));
+    }
+    if let Some(entitlements) = entitlements {
+        args.extend([OsStr::new("--entitlements"), entitlements.as_os_str()]);
     }
     args.push(path.as_ref());
     tool("/usr/bin/codesign", &args)
@@ -429,4 +517,60 @@ fn tool(program: &str, args: &[&OsStr]) -> Result<(), String> {
         return Ok(());
     }
     Err(format!("{program}: {}", String::from_utf8_lossy(&done.stderr).trim()))
+}
+
+/// Looks for the tools a build needs, on this machine.
+#[cfg(panic = "unwind")]
+pub fn doctor() -> Result<Vec<doctor::Finding>, String> {
+    let system = if cfg!(target_os = "macos") {
+        doctor::System::Mac
+    } else if cfg!(windows) {
+        doctor::System::Windows
+    } else {
+        doctor::System::Other
+    };
+    // A folder of its own, also for each of two calls at once: `create_dir` fails if someone else made it first.
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static CALLS: AtomicU64 = AtomicU64::new(0);
+    let call = CALLS.fetch_add(1, Ordering::Relaxed);
+    let scratch = std::env::temp_dir().join(format!("app-doctor-{}-{call}", std::process::id()));
+    fs::create_dir(&scratch).map_err(|e| format!("{}: {e}", scratch.display()))?;
+    let chrome = std::env::var("CHROME").ok();
+    let findings = doctor::examine(system, chrome.as_deref(), &mut |ask| start(ask, &scratch));
+    let _ = fs::remove_dir_all(&scratch);
+    Ok(findings)
+}
+
+/// Rattle's standard library, whose panics abort, can't start a program.
+#[cfg(not(panic = "unwind"))]
+pub fn doctor() -> Result<Vec<doctor::Finding>, String> {
+    Err("doctor starts other programs, which an app command built with Rattle can't do yet: build it with rustc".into())
+}
+
+/// Starts one program, and waits for it. What it compiles goes into `scratch`.
+#[cfg(panic = "unwind")]
+fn start(ask: &doctor::Ask, scratch: &Path) -> doctor::Answer {
+    use std::process::{Command, Stdio};
+    let mut command = Command::new(ask.program);
+    command.args(ask.args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    if !ask.source.is_empty() {
+        command.arg("-o").arg(scratch.join("made"));
+    }
+    let mut child = match command.spawn() {
+        Ok(child) => child,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return doctor::Answer::Absent,
+        Err(e) => return doctor::Answer::Failed(e.to_string()),
+    };
+    if let Some(mut input) = child.stdin.take() {
+        // A program that ends without reading its input is judged by how it ends.
+        let _ = input.write_all(ask.source.as_bytes());
+    }
+    match child.wait_with_output() {
+        Ok(done) if done.status.success() => doctor::Answer::Said(String::from_utf8_lossy(&done.stdout).into_owned()),
+        Ok(done) => {
+            let said = if done.stderr.is_empty() { done.stdout } else { done.stderr };
+            doctor::Answer::Failed(String::from_utf8_lossy(&said).into_owned())
+        }
+        Err(e) => doctor::Answer::Failed(e.to_string()),
+    }
 }

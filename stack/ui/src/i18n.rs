@@ -6,11 +6,15 @@
 //! `_` are equivalent; message keys are case-sensitive.
 //!
 //! This is a small pure helper, not a complete internationalization system:
-//! it does not negotiate browser locales or choose plural forms. `translate`
+//! `plural` chooses the plural form that goes with a number, and `choose` the
+//! locale for a user's list of languages. `translate`
 //! reports a missing message; `text` uses the message key as the last resort
 //! so a view can always display something; `format` looks up a message as
 //! `text` does and fills `{name}` placeholders in a single pass. Write `{{`
 //! and `}}` for literal `{` and `}`.
+
+mod choose;
+pub mod plural;
 
 use std::collections::BTreeMap;
 
