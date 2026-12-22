@@ -4,7 +4,7 @@
 load("//tests:defs.bzl", "program_test")
 
 program_test(
-    name = "heap",
+    name = "binary_heap",
     status = 42,
     deps = [
         "//library/arena",
