@@ -687,3 +687,5 @@ files:
   - {"path": "rattle/compiler/syntax/expand/src/built_in.rt", "change": "edited", "why": "Add `has_only_a_path`: what follows `builtin # NAME` may only be a path"}
   - {"path": "rattle/compiler/syntax/expand/src/rules.rt", "change": "edited", "why": "Refuse a rule whose `builtin #` is followed by more than a path, since those tokens count as the caller's own"}
   - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "Take out the front-end bug about `builtin # NAME` in any crate's macro, now limited to a path after the name (test added)"}
+  - {"path": "antt/crates/antt-elab/src/scope/means.rs", "change": "edited", "why": "Preserve `behind_the_terms_of` when jumping through `below_a_mount` behind an applied qualifier (R131)"}
+  - {"path": "antt/crates/antt-elab/src/scope/imports.rs", "change": "edited", "why": "Preserve module-head tracking across `below_a_mount` in `applied_on_the_way` so header lines wait on applied qualifiers without misapplying levels to mounted libraries (R131)"}
