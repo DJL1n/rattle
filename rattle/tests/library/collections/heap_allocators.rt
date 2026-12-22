@@ -1,4 +1,4 @@
-// Copyright 2026 Anthropic PBC
+// Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
 //! A `BinaryHeap` keeps its elements in blocks of its own allocator's, and gives them back to it.
