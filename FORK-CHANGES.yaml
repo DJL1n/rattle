@@ -812,3 +812,7 @@ files:
   - {"path": "rattle/tests/programs/library_variants.sh", "change": "edited", "why": "A `BinaryHeap` takes an allocator (#238)"}
   - {"path": "rattle/compiler/driver/src/passes.rt", "change": "edited", "why": "Checks the fields of each union (#228)"}
   - {"path": "rattle/compiler/traits/proofs/Answers/Check.antt", "change": "edited", "why": "Names the module for a union's fields (#228)"}
+  - {"path": "rattle/compiler/proving/goals/src/shapes.rt", "change": "edited", "why": "A first value's law speaks of the `Global` allocator (#238)"}
+  - {"path": "rattle/compiler/proving/statements/src/names.rt", "change": "edited", "why": "A first value's law speaks of the `Global` allocator (#238)"}
+  - {"path": "rattle/compiler/proving/statements/src/scope.rt", "change": "edited", "why": "A first value's law speaks of the `Global` allocator (#238)"}
+  - {"path": "rattle/compiler/proving/proof-terms/README.md", "change": "edited", "why": "A first value's law speaks of the `Global` allocator (#238)"}
