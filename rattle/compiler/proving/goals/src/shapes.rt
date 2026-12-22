@@ -258,12 +258,9 @@ fn value_of<'a>(
     if let Some(it) = variable {
         return Ok(Term::Local(it));
     }
-    for (name, term) in terms.instantiate(terms.item, at, Selection::Identity)? {
-        if name == slot.name {
-            return Ok(term);
-        }
-    }
-    Err(Error::IllFormed(Flaw::MissingSlot))
+    // Its own invariants can't be written at `Global`, so this asks for no other slot.
+    let found = terms.instantiate_slot(terms.item, at, Selection::Identity, &slot.name)?;
+    found.ok_or(Error::IllFormed(Flaw::MissingSlot))
 }
 
 fn own_name(terms: &Terms<'_>) -> Term {
