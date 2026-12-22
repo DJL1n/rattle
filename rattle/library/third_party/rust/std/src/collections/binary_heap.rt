@@ -56,13 +56,13 @@ unsafe impl<#[may_dangle] T: Drop + Ord, A: Allocator + Drop> Drop for BinaryHea
         }
         spec defaults {
             record {
-                -- Between `T: Drop` and the allocator stand the four bounds that `T: Ord` brings.
-                ends = λ bounds. (λ _ x _. (bounds.0).0 x, bounds.1.1.1.1.1.0, (bounds.1.1.1.1.1.1.0).0);
+                -- `T: Ord` brings five entries, which stand between `T: Drop` and the allocator.
+                ends = λ bounds. (λ _ x _. (bounds.0).0 x, bounds.1.1.1.1.1.1.0, (bounds.1.1.1.1.1.1.1.0).0);
                 panics = λ cause. elim cause [
                     | inl it ↦ inl (inl (it.1, it.3))
                     | inr more ↦ elim more [
-                        | inl it ↦ inr (inr (inr (inr (inr (inl it)))))
-                        | inr it ↦ inr (inr (inr (inr (inr (inr (inl (inl it)))))))
+                        | inl it ↦ inr (inr (inr (inr (inr (inr (inl it))))))
+                        | inr it ↦ inr (inr (inr (inr (inr (inr (inr (inl (inl it))))))))
                     ]
                 ];
             }
