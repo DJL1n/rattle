@@ -568,7 +568,7 @@ files:
   - {"path": "rattle/compiler/backend/abi/tables/listings/line.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
   - {"path": "antt/kernels/judge/src/machine.rs", "change": "edited", "why": "Windows: the heap, stack, code and row tables are committed as the machine reaches them; what Unix runs is unchanged (#16)"}
   - {"path": "antt/kernels/judge/src/raw/tests.rs", "change": "edited", "why": "A Windows test that counts the committed pages; two tests ask for their memory before they write it (#16)"}
-  - {"path": "antt/crates/antt-ide/src/lib.rs", "change": "edited", "why": "Normalize `Span::visible` starts to UTF-8 character boundaries and test the behavior"}
+  - {"path": "antt/crates/antt-ide/src/lib.rs", "change": "edited", "why": "Normalize `Span::visible` starts to UTF-8 character boundaries and keep diagnostics on forbidden trailing whitespace"}
   - {"path": "rattle/library/core/src/slice.rt", "change": "edited", "why": "A failed index check names the length and the index, as Rust does (#125); `mod trimming` for `trim_prefix` and `trim_suffix` (#881)"}
   - {"path": "rattle/library/third_party/rust/core/src/panicking.rt", "change": "edited", "why": "`abort_bounds`: a panic message with two numbers in it, for bounds checks (#125)"}
   - {"path": "rattle/library/third_party/rust/alloc/src/vec/editing.rt", "change": "edited", "why": "`insert`, `remove`, `swap_remove` and `split_off` panic with Rust's words and numbers (#125)"}
@@ -727,6 +727,9 @@ files:
   - {"path": "rattle/reference/mounts/syntax_types/src/Lib.antt", "change": "edited", "why": "The copy of the parser's item parts has `BeforeBound`, as the compiler does (#1061)"}
   - {"path": "rattle/reference/src/Encoding/Lang.antt", "change": "edited", "why": "The system call `getcwd`, which the compiler makes for the line tables of `-g` (#1261)"}
   - {"path": "rattle/reference/mounts/generate.sh", "change": "edited", "why": "Runs with any awk and sed, so CI and a Mac can run its --check"}
+  - {"path": "antt/crates/antt-core/src/files.rs", "change": "edited", "why": "Read a GNU archive that starts with a symbol index (anthropics/rattle#1455)"}
+  - {"path": "antt/crates/antt-core/tests/core/forged.rs", "change": "edited", "why": "Tests for a GNU archive's symbol index, leading or misplaced (anthropics/rattle#1455)"}
+  - {"path": "antt/docs/core-checker.md", "change": "edited", "why": "Say that an archive's leading symbol index is not read (anthropics/rattle#1455)"}
   - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "Volatile reads and writes are supported (#886); statics in `extern` blocks are supported (#886 statics); #228 unions are no longer missing; AsyncFn, AsyncFnMut and AsyncFnOnce, and their limits (#225); what `repr(C)` and `repr(packed)` accept (#229)"}
   - {"path": "rattle/docs/GUIDE.md", "change": "edited", "why": "AsyncFn bounds (#225); `repr(packed)` is no longer listed as missing (#229); #228 unions are no longer missing"}
   - {"path": "rattle/compiler/resolve/src/attributes.rt", "change": "edited", "why": "`packed` and `packed(N)` in a `repr` (#229)"}
@@ -780,9 +783,6 @@ files:
   - {"path": "rattle/compiler/syntax/src/view/items.rt", "change": "edited", "why": "#228 parses a union and shows it in the syntax views"}
   - {"path": "rattle/compiler/resolve/src/headers/type_definition/repr.rt", "change": "edited", "why": "`repr(C)` on any enum, `repr(packed)` and `repr(packed(N))` on a struct, and what each asks of the layout (#229); #228 resolves a union as a struct whose fields share one place"}
   - {"path": "rattle/library/core/src/prelude.rt", "change": "edited", "why": "export the AsyncFn traits (#225)"}
-  - {"path": "rattle/library/core/BUILD.bazel", "change": "edited", "why": "`ptr/unproved.rt` has no contracts (#886)"}
-  - {"path": "rattle/library/core/README.md", "change": "edited", "why": "Volatile accesses, and that they have no contract (#886); what `next_if_map` promises (#881)"}
-  - {"path": "rattle/library/core/src/ptr.rt", "change": "edited", "why": "`mod unproved` for `read_volatile` and `write_volatile` (#886)"}
   - {"path": "rattle/tests/errors/dialect/alignments.stderr", "change": "edited", "why": "Expected text of the message about an unsupported `repr` (#229)"}
   - {"path": "rattle/third_party/rust/compiler/resolve/src/collect.rt", "change": "edited", "why": "#228 collects a union as a type"}
   - {"path": "rattle/tests/errors/foreign/blocks.rt", "change": "edited", "why": "its static has a value, which is refused (#886 statics)"}
@@ -790,6 +790,9 @@ files:
   - {"path": "rattle/compiler/typeck/proofs/Invariants.antt", "change": "edited", "why": "#1165 lists the invariant of `as_earlier_forwarder`; #228 lists the invariant of `use_uniquely`"}
   - {"path": "rattle/tests/dialect/README.md", "change": "edited", "why": "#1165 says which types have a `TypeId`; #228 says what unions can and cannot do"}
   - {"path": "rattle/compiler/resolve/src/resolver/stages.rt", "change": "edited", "why": "#228 resolves a union as a struct whose fields share one place"}
+  - {"path": "rattle/library/core/BUILD.bazel", "change": "edited", "why": "`ptr/unproved.rt` has no contracts (#886)"}
+  - {"path": "rattle/library/core/README.md", "change": "edited", "why": "Volatile accesses, and that they have no contract (#886); what `next_if_map` promises (#881)"}
+  - {"path": "rattle/library/core/src/ptr.rt", "change": "edited", "why": "`mod unproved` for `read_volatile` and `write_volatile` (#886)"}
   - {"path": "rattle/compiler/traits/src/solver/spelling.rt", "change": "edited", "why": "#1165 passes the item that a body belongs to"}
   - {"path": "rattle/compiler/traits/src/solver/spelling/template.rt", "change": "edited", "why": "#1165 a function item or a closure of a function with no parameters has a spelling, so it is `Any`"}
   - {"path": "rattle/compiler/typeck/src/checker/calls/function_names.rt", "change": "edited", "why": "#1165 shares two helpers with function_values.rt"}
