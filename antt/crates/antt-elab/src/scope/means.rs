@@ -550,7 +550,7 @@ impl<'a, 't> Scoper<'a, 't> {
     }
 
     /// Whether `first` is a library that the text may name. With no list of them, a plug-in's root counts where a `*` brings a field of that name.
-    fn is_a_library(&self, first: &str, by_a_star: bool) -> bool {
+    pub(super) fn is_a_library(&self, first: &str, by_a_star: bool) -> bool {
         match &self.libraries {
             Some(all) => all.iter().any(|it| it == first),
             None => by_a_star && self.plugins.of_root(first).is_some(),
