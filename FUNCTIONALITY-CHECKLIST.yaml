@@ -2457,7 +2457,7 @@ rows:
     rust: "unused/dead_code/deprecated warnings; #[allow], #[deny], #[expect]"
     openrattle: "No"
     issue: 878
-    reason: "`rattle lint` finds unused variables, parameters, private items, imports and `mut`, and an unused Result or #[must_use] of a function of the same crate, and a use of the crate's own deprecated items. It obeys allow, warn, deny, forbid and expect, and reports an unfulfilled #[expect] of unused_variables, unused_mut and dead_code. Still missing: warnings from an ordinary build, an unused result or a deprecated item of another crate, #[must_use] on a type, a deprecated field or method that needs types, unreachable code, and an unfulfilled #[expect] of any other lint."
+    reason: "`rattle lint` finds unused variables, parameters, private items, imports and `mut`, and an unused Result or #[must_use] of a function of the same crate, and a use of the crate's own deprecated items. It obeys allow, warn, deny, forbid and expect, and reports an unfulfilled #[expect] of unused_variables and unused_mut where it can be sure. Still missing: warnings from an ordinary build, an unused result or a deprecated item of another crate, #[must_use] on a type, a deprecated field or method that needs types, unreachable code, and an unfulfilled #[expect] of any other lint."
   - id: compiler-opt-levels
     area: compiler
     feature: "Optimized builds"

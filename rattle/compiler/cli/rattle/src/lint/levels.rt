@@ -250,11 +250,11 @@ fn attribute_at(text: &str, start: usize, page: usize) -> Option<Attribute<'_>> 
     })
 }
 
-/// Whether an `expect` of it is reported if nothing is there. What another crate has decides about the
-/// others, and that isn't read here.
+/// Whether an `expect` of it is reported if nothing is there. About the others the crate's text alone can't
+/// say so: another crate may decide, or what the program does with an item that uses this one.
 #[never_panics]
 fn is_checked(subject: Subject) -> bool {
-    matches!(subject, Subject::One(Lint::UnusedVariables | Lint::UnusedMut | Lint::DeadCode))
+    matches!(subject, Subject::One(Lint::UnusedVariables | Lint::UnusedMut))
 }
 
 /// Its escapes stay as they are.

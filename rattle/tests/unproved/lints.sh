@@ -405,10 +405,8 @@ fn parts() {
 #[expect(dead_code)]
 fn gone() {}
 #[expect(dead_code)]
-fn kept() {}
-#[expect(dead_code)]
 struct Read { field: u32 }
-#[expect(deprecated, unused_imports, unused_must_use, unused)]
+#[expect(deprecated, dead_code, unused_imports, unused_must_use, unused)]
 fn unchecked() {}
 #[cfg(any())]
 #[expect(unused_variables)]
@@ -425,7 +423,6 @@ fn main() {
     used(1);
     unused(1);
     parts();
-    kept();
     drop(Read { field: 1 });
     unchecked();
     conditional();
@@ -435,9 +432,58 @@ fn main() {
 END
 finds expected.rs \
     'expected.rs:2:10 warning: this expects `unused_variables`, and `lint` finds none here [unfulfilled_lint_expectations]' \
-    'expected.rs:7:14 warning: this expects `unused_variables`, and `lint` finds none here [unfulfilled_lint_expectations]' \
-    'expected.rs:15:10 warning: this expects `dead_code`, and `lint` finds none here [unfulfilled_lint_expectations]'
+    'expected.rs:7:14 warning: this expects `unused_variables`, and `lint` finds none here [unfulfilled_lint_expectations]'
 grep -qxF '2 | #[expect(unused_variables)]' printed || { echo "the attribute isn't shown"; cat printed; exit 1; }
+
+# Nor is it reported where the words can't tell: each of these may have what it expects.
+cat > doubtful.rs <<'END'
+#[expect(unused_variables)]
+fn hidden(a: u32) { let a = 1; drop(a) }
+#[expect(unused_variables)]
+fn assigned() { let a; a = 1; }
+#[expect(unused_variables)]
+fn field(mut it: Pair) { it.a = 1; }
+#[expect(unused_variables)]
+fn called(other: u32) { drop(other(1)) }
+#[expect(unused_variables)]
+fn split((a, b): (u32, u32)) {}
+#[expect(unused_variables)]
+fn outer() { fn inner(a: u32) {} inner(1) }
+#[expect(unused_variables)]
+fn made() { make!(); }
+#[expect(unused_variables)]
+const SIZE: u32 = { let a = 1; 2 };
+#[expect(unused_mut)]
+fn method() { let mut a = Pair { a: 1 }; a.look(); }
+#[expect(unused_mut)]
+fn late() { let mut a; a = 1; drop(a); }
+#[expect(unused_mut)]
+fn pointer() { let mut a = 1; let b = &mut *&mut a; *b += 1; }
+struct Pair { a: u32 }
+impl Pair { fn look(&self) -> u32 { self.a } }
+fn other(it: u32) -> u32 { it }
+macro_rules! make { () => { let a = 1; } }
+#[expect(unused_mut)]
+fn changed() -> u32 { let mut a = 1; a += 1; a }
+#[expect(unused_variables)]
+fn read(a: u32, it: Pair) -> u32 { println!("{}", it.a); a }
+fn main() {
+    hidden(1);
+    assigned();
+    field(Pair { a: 1 });
+    called(1);
+    split((1, 2));
+    outer();
+    made();
+    method();
+    late();
+    pointer();
+    drop((changed(), read(1, Pair { a: SIZE })));
+}
+END
+finds doubtful.rs \
+    'doubtful.rs:28:10 warning: this expects `unused_mut`, and `lint` finds none here [unfulfilled_lint_expectations]' \
+    'doubtful.rs:30:10 warning: this expects `unused_variables`, and `lint` finds none here [unfulfilled_lint_expectations]'
 
 cat > strict.rs <<'END'
 #![deny(unfulfilled_lint_expectations)]

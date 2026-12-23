@@ -21,8 +21,8 @@ use cli::{disk, render};
 use crate_items::CrateItems;
 use deprecated::{Deprecated, add_deprecated_uses};
 use imports::add_unused_imports;
-use levels::{Expectation, Level, Lint, after_attributes, level_of};
-use mutable::add_unused_mut;
+use levels::{Expectation, Level, Lint, level_of};
+use mutable::{add_unused_mut, assigns, bare};
 use page::{Entry, Expected, Page, Place, end_of, start_of};
 use pool::Pool;
 use results::add_unused_results;
@@ -32,7 +32,7 @@ use syntax::{
     AnyNode, Attribute, Form, Function, Ident, Item, ItemKind, List, Parameter, PatternKind,
     Scratch, TokenKind, Visibility,
 };
-use tokens::Tokens;
+use tokens::{Tokens, is_name, only_reads};
 
 #[derive(Drop)]
 struct Finding {
@@ -40,6 +40,9 @@ struct Finding {
     span: Span,
     message: String,
 }
+
+/// Where such a thing may be, though nothing here can tell. An `expect` around it isn't reported.
+type Doubt = (Lint, usize);
 
 #[never_panics]
 #[unconfined]
@@ -69,13 +72,17 @@ pub fn run(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
             found.push(Vec::new());
             continue;
         }
-        let mut findings = dead_items(page, &pages);
+        let (mut findings, mut doubts) = (dead_items(page, &pages), Vec::<Doubt>::new());
         add_unused_imports(page, &pages, &items, &mut findings);
         add_deprecated_uses(page, &items, &deprecated, &mut findings);
         for &entry in &page.items {
             let span = entry.item.span();
             let ItemKind::Function(function) = entry.item.kind() else {
-                if let ItemKind::Macro { .. } | ItemKind::MacroRules { .. } = entry.item.kind() {
+                if let ItemKind::Macro { .. }
+                | ItemKind::MacroRules { .. }
+                | ItemKind::Const { .. }
+                | ItemKind::Static { .. } = entry.item.kind()
+                {
                     fulfilled.append(&mut page.expectations_around(span));
                 }
                 continue;
@@ -84,9 +91,12 @@ pub fn run(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
                 fulfilled.append(&mut page.expectations_around(span));
                 continue;
             }
-            add_unused_variables(page, entry.item, function, &mut scratch, &mut findings)?;
+            let bound = bound_by(page, function, &mut scratch, &mut doubts)?;
             if let Some(tokens) = Tokens::within(page.text, start_of(span), end_of(span)) {
-                add_unused_mut(page, &tokens, &mut findings);
+                add_unused_variables(page, entry.item, &bound, &mut findings);
+                add_doubtful_variables(&bound, &tokens, &items, &mut doubts);
+                add_hidden_code(&tokens, &mut doubts);
+                add_unused_mut(page, &tokens, &mut findings, &mut doubts);
                 add_unused_results(entry, &tokens, &items, &mut findings);
                 for index in 0..tokens.len() {
                     if tokens.is_in_macro(index)
@@ -100,8 +110,12 @@ pub fn run(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
                     }
                 }
             } else {
+                add_unused_variables(page, entry.item, &bound, &mut findings);
                 fulfilled.append(&mut page.expectations_around(span));
             }
+        }
+        for &(lint, at) in &doubts {
+            fulfilled.extend(level_of(lint, &page.settings_at(at)).1);
         }
         for it in &findings {
             let settings = page.settings_at(start_of(it.span));
@@ -173,32 +187,17 @@ fn unread(path: &str, source: &SourceFile, span: Span) -> String {
     )
 }
 
-/// It gives `None` where these lints look at less than the `expect` may be about, such as a field that
-/// nothing reads.
+/// It gives `None` if text that isn't read here is a part of the file.
 #[never_panics]
 fn unfulfilled(page: &Page<'_>, expected: Expected) -> Option<Finding> {
-    let Expected { expectation, target } = expected;
-    let end = expectation.start.saturating_add(expectation.len);
-    let name = page.text.get(expectation.start..end)?;
+    let Expectation { start, len, .. } = expected.expectation;
+    let name = page.text.get(start..start.saturating_add(len))?;
     if !page.module.included_files().is_empty() {
         return None;
     }
-    if name == Lint::DeadCode.name() {
-        let is_checked = |it: &Entry<'_>| {
-            after_attributes(page.text, start_of(it.item.span())) == target
-                && !matches!(
-                    it.item.kind(),
-                    ItemKind::Struct(_) | ItemKind::Union(_) | ItemKind::Enum(_)
-                )
-                && private_name(*it).is_some_and(|it| !it.1.bare().starts_with('_'))
-        };
-        if !page.items.iter().any(is_checked) {
-            return None;
-        }
-    }
     Some(Finding {
         lint: Lint::UnfulfilledExpectation,
-        span: span_of(expectation.start, name),
+        span: span_of(start, name),
         message: format!("this expects `{name}`, and `lint` finds none here"),
     })
 }
@@ -275,17 +274,16 @@ fn span_of(start: usize, text: &str) -> Span {
     Span::new(u32::try_from(start).unwrap_or(u32::MAX), u32::try_from(text.len()).unwrap_or(0))
 }
 
-/// Those are its parameters, and what each pattern in its body binds.
+/// Where each name is that it binds: its parameters', and those of each pattern in its body.
 #[never_panics]
-fn add_unused_variables(
+fn bound_by(
     page: &Page<'_>,
-    item: Item<'_>,
     function: Function<'_>,
     scratch: &mut Scratch,
-    findings: &mut Vec<Finding>,
-) -> Result<(), String> {
+    doubts: &mut Vec<Doubt>,
+) -> Result<Vec<Span>, String> {
     let Some(text) = function.body() else {
-        return Ok(());
+        return Ok(Vec::new());
     };
     let start = text.span().start();
     let body = match syntax::parse_body_text(text, scratch) {
@@ -307,20 +305,30 @@ fn add_unused_variables(
             match pattern.kind() {
                 PatternKind::Path(path) => names.extend(path.as_ident().map(|it| it.span())),
                 PatternKind::Binding { name, .. } => names.push(name.span()),
-                _ => {}
+                PatternKind::Wildcard => {}
+                _ => doubts.push((Lint::UnusedVariables, start_of(pattern.span()))),
             }
         }
     }
     for it in bound_in(body.root()) {
         names.push(Span::new(start.saturating_add(it.start()), it.len()));
     }
+    Ok(names)
+}
 
+#[never_panics]
+fn add_unused_variables(
+    page: &Page<'_>,
+    item: Item<'_>,
+    bound: &[Span],
+    findings: &mut Vec<Finding>,
+) {
     let source = page.module.source().as_str();
-    for span in names {
+    for &span in bound {
         let Some(written) = source.get(start_of(span)..end_of(span)) else {
             continue;
         };
-        let name = written.strip_prefix("r#").unwrap_or(written);
+        let name = bare(written);
         if may_be_variable(name)
             && page.has_at(name, start_of(span))
             && page.count_in(name, item.span()) == 1
@@ -332,7 +340,72 @@ fn add_unused_variables(
             });
         }
     }
-    Ok(())
+}
+
+/// The word of a variable may be there again and mean something else, or only give it a value.
+#[never_panics]
+fn add_doubtful_variables(
+    bound: &[Span],
+    tokens: &Tokens<'_>,
+    items: &CrateItems<'_>,
+    doubts: &mut Vec<Doubt>,
+) {
+    let starts: Vec<usize> = bound.iter().map(|it| start_of(*it)).collect();
+    let is_bound = |at: usize| tokens.get(at).is_some_and(|it| starts.contains(&it.start));
+    for index in 0..tokens.len() {
+        let name = bare(tokens.text(index));
+        if !is_bound(index) || !may_be_variable(name) {
+            continue;
+        }
+        let same = |at: &usize| bare(tokens.text(*at)) == name;
+        let bound_here = (0..tokens.len()).filter(|at| same(at) && is_bound(*at)).count();
+        let is_read =
+            (0..tokens.len()).any(|at| same(&at) && !is_bound(at) && may_read(tokens, at));
+        if (bound_here != 1 || !is_read || !items.named(name).is_empty())
+            && let Some(token) = tokens.get(index)
+        {
+            doubts.push((Lint::UnusedVariables, token.start));
+        }
+    }
+}
+
+/// Whether a variable's name there can only stand for its value.
+#[never_panics]
+fn may_read(tokens: &Tokens<'_>, at: usize) -> bool {
+    let next = at.saturating_add(1);
+    let after = tokens.text(next);
+    // `it.field = 1` reads nothing.
+    let after_field = tokens.text(at.saturating_add(3));
+    !matches!(tokens.before(at, 1), "." | "::" | "let" | "mut" | "ref" | "'")
+        && !matches!(after, ":" | "::" | "(" | "!" | "@" | "[")
+        && !assigns(after)
+        && !(after == "." && assigns(after_field))
+        && !tokens.is_in_macro(at)
+}
+
+/// A macro's call and an item in the body may have anything, and nothing here looks into them.
+#[never_panics]
+fn add_hidden_code(tokens: &Tokens<'_>, doubts: &mut Vec<Doubt>) {
+    let mut is_inside = false;
+    for index in 0..tokens.len() {
+        let Some(token) = tokens.get(index) else {
+            continue;
+        };
+        let next = tokens.text(index.saturating_add(1));
+        let before = tokens.before(index, 1);
+        let is_call = token.text == "!"
+            && matches!(next, "(" | "[" | "{")
+            && is_name(before)
+            && !only_reads(before);
+        if is_call || tokens.is_in_macro(index) {
+            doubts.push((Lint::UnusedVariables, token.start));
+            doubts.push((Lint::UnusedMut, token.start));
+        }
+        if matches!(token.text, "fn" | "const" | "static") && is_name(next) && is_inside {
+            doubts.push((Lint::UnusedVariables, token.start));
+        }
+        is_inside = is_inside || token.text == "fn";
+    }
 }
 
 /// A name with a capital may be a constant's or a variant's, and one with `_` says that it is unused.
