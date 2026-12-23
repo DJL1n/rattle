@@ -27,7 +27,8 @@
 # a release", names each setting):
 #   - the environment `release`, which MUST be limited to tags v* and MUST
 #     require the owner's approval before it holds the secret;
-#   - an ed25519 key: `ssh-keygen -t ed25519 -C openrattle-release -f release`;
+#   - an ed25519 key with no passphrase, which this workflow could not type:
+#     `ssh-keygen -t ed25519 -N "" -C openrattle-release -f release`;
 #   - its public half as RELEASE_KEY in tools/install/install.sh, by a pull request;
 #   - last, its private half as the secret RELEASE_SIGNING_KEY of that
 #     environment, never of the repository.
@@ -223,7 +224,13 @@ jobs:
           printf '%s\n' "$SIGNING_KEY" > "$key"
           # The key in install.sh is the one users' copies check against.
           written=$(sed -n "s/^RELEASE_KEY='\(.*\)'$/\1/p" "$GITHUB_WORKSPACE/tools/install/install.sh" | cut -d' ' -f1-2)
-          ours=$(ssh-keygen -y -f "$key" | cut -d' ' -f1-2)
+          # By itself, not in a pipe: a key that cannot be read must stop the
+          # step here, with ssh-keygen's own words, not look like another key.
+          if ! ssh-keygen -y -f "$key" > "$RUNNER_TEMP/signing-key.pub" 2> "$RUNNER_TEMP/signing-key.log"; then
+            echo "::error::ssh-keygen cannot read RELEASE_SIGNING_KEY as a private key with no passphrase ($(head -n 1 "$RUNNER_TEMP/signing-key.log")). The secret must hold the whole file \`release\` that tools/install/README.md, Making a release, makes"
+            exit 1
+          fi
+          ours=$(cut -d' ' -f1-2 "$RUNNER_TEMP/signing-key.pub")
           if [ -z "$written" ]; then
             echo "::error::tools/install/install.sh at $TAG has no key on its RELEASE_KEY line. The owner sets it by a pull request (tools/install/README.md, Making a release), and the tag must be of a commit that has it"
             exit 1

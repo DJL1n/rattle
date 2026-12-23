@@ -91,7 +91,7 @@ The owner, who has admin access to the repository, sets up the environment and t
    - "Allow administrators to bypass configured protection rules" is deselected. GitHub selects it by default, and with it an administrator can start a waiting job that nobody approved.
 
    "Save protection rules" saves them. If the environment is already there, the owner checks the same settings: GitHub makes a missing environment, with no limits, the first time a job names it.
-2. `ssh-keygen -t ed25519 -C openrattle-release -f release` makes `release` (private) and `release.pub`.
+2. `ssh-keygen -t ed25519 -N "" -C openrattle-release -f release` makes `release` (private) and `release.pub`. `-N ""` gives the key no passphrase: `release.yml` could not type one, and says so if the secret holds a key that has one. The environment's limits are what guard the key.
 3. A pull request sets `RELEASE_KEY` in `tools/install/install.sh` to the contents of `release.pub`, between the single quotes. That one line is the whole change: the tests and `install.yml` put their own key in its place, whatever it holds.
 4. Only then does the private half, `release`, go in the secret `RELEASE_SIGNING_KEY` of the environment `release`, and never in a secret of the repository: `release.yml` would sign with a repository secret of that name just the same, and a run on any branch could read it. No other place holds it.
 
