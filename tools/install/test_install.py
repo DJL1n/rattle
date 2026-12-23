@@ -8,7 +8,8 @@ signed with a key made for the test), a copy of install.sh whose RELEASE_KEY
 is that key, and runs it with --base-url file://... The planted faults (a
 changed package, a changed SHA256SUMS, a signature by another key, a missing
 signature or line, an entry outside the package, an unknown platform) must
-each stop the script before it installs anything.
+each stop the script before it installs anything. So must a script whose
+download was cut short, and a swap that fails must leave the old package.
 
 The copy takes the test's key in place of whatever the RELEASE_KEY line of
 install.sh holds, so these tests pass unchanged while that line is empty and
@@ -173,13 +174,18 @@ class InstallTest(unittest.TestCase):
         (self.release / "SHA256SUMS").write_text(sums)
         sign(signer or self.key, self.release / "SHA256SUMS")
 
-    def run_script(self, os_name="Linux", arch="x86_64", script=None, extra=(), piped=False, options=None):
-        """Runs the script as a file, or PIPED into sh as the one command of README.md runs it."""
+    def environment(self, os_name="Linux", arch="x86_64"):
+        """What the script runs in: the faked platform, a home of its own, and none of its own variables."""
         env = dict(os.environ)
         env.update({"FAKE_OS": os_name, "FAKE_ARCH": arch, "HOME": str(self.tmp / "home"),
                     "PATH": "%s%s%s" % (self.fake_bin, os.pathsep, os.environ["PATH"])})
         for name in ("RATTLE_VERSION", "RATTLE_HOME", "RATTLE_BIN_DIR", "RATTLE_BASE_URL"):
             env.pop(name, None)
+        return env
+
+    def run_script(self, os_name="Linux", arch="x86_64", script=None, extra=(), piped=False, options=None, env=None):
+        """Runs the script as a file, or PIPED into sh as the one command of README.md runs it."""
+        env = dict(self.environment(os_name, arch), **(env or {}))
         script = script or self.script
         if options is None:
             options = ["--base-url", self.release.as_uri()] + list(extra)
@@ -245,6 +251,13 @@ class InstallTest(unittest.TestCase):
         self.assert_installed(done)
         self.assertIn("installed v0.0.0-test", done.stderr)
 
+    def test_what_a_stopped_run_left_behind_is_removed(self):
+        self.home.mkdir(parents=True)
+        for name in (".%s.new.123" % PACKAGE, ".%s.old.456" % PACKAGE):
+            (self.home / name / "std").mkdir(parents=True)
+        self.assert_installed(self.run_script())
+        self.assertEqual(sorted(p.name for p in self.home.iterdir()), [PACKAGE])
+
     def test_the_release_asked_for_is_installed(self):
         for piped in (False, True):
             with self.subTest(piped=piped):
@@ -253,7 +266,7 @@ class InstallTest(unittest.TestCase):
                 self.assertIn("installed v0.0.0-test", done.stderr)
 
     def test_help_lists_every_option_and_installs_nothing(self):
-        options = re.findall(r"^    (--[a-z-]+)\)", self.script.read_text(), re.MULTILINE)
+        options = re.findall(r"^ +(--[a-z-]+)\)", self.script.read_text(), re.MULTILINE)
         self.assertEqual(options, ["--version", "--home", "--bin-dir", "--base-url"])
         for piped in (False, True):
             with self.subTest(piped=piped):
@@ -316,6 +329,54 @@ class InstallTest(unittest.TestCase):
         self.assert_refused(self.run_script(extra=["--version", "v0.0.0-test"]), "has no %s/VERSION" % PACKAGE)
         # With no release asked for, the same package installs.
         self.assert_installed(self.run_script())
+
+    def test_a_script_whose_download_was_cut_short_does_nothing(self):
+        # Piped into sh, a script that did not arrive whole must not run in part. Cut at the end of every
+        # line, and at every byte of its last lines, with a release that the whole script installs.
+        text = self.script.read_text()
+        self.assertTrue(text.endswith("\n") and not text.endswith("\n\n"), text[-60:])
+        whole = len(text) - 1
+        cuts = sorted({found.end() for found in re.finditer("\n", text)} | set(range(whole - 80, whole)))
+        # The release's address is in the environment, so that `main` with its options lost would install too.
+        env = dict(self.environment(), RATTLE_BASE_URL=self.release.as_uri())
+        for cut in cuts:
+            if cut >= whole:
+                continue
+            done = subprocess.run(["sh", "-s"], input=text[:cut], env=env, capture_output=True, text=True)
+            if os.path.lexists(self.bin / "rattle") or (self.home / PACKAGE).exists():
+                self.fail("cut after %d of its %d bytes, the script installed: ...%r\n%s"
+                          % (cut, len(text), text[max(0, cut - 40):cut], done.stderr))
+        done = subprocess.run(["sh", "-s"], input=text[:whole], env=env, capture_output=True, text=True)
+        self.assert_installed(done)
+
+    def test_nothing_is_left_in_the_temporary_folder(self):
+        scratch = self.tmp / "scratch"
+        scratch.mkdir()
+        self.assert_installed(self.run_script(env={"TMPDIR": str(scratch)}))
+        self.assertEqual(list(scratch.iterdir()), [])
+        # And when it stops at a check, with its downloads made.
+        (self.release / ARCHIVE).write_bytes(b"not the package that was signed")
+        done = self.run_script(env={"TMPDIR": str(scratch)})
+        self.assertIn("but SHA256SUMS says", done.stderr)
+        self.assertEqual(list(scratch.iterdir()), [])
+
+    def test_the_old_package_comes_back_when_the_new_one_cannot_take_its_place(self):
+        self.assert_installed(self.run_script())
+        self.publish(tar_gz(good_entries(rattle="#!/bin/sh\necho 'new rattle'\n")))
+        # The script's second `mv` fails: by then the old package has been moved aside.
+        calls = self.tmp / "mv-calls"
+        fake_mv = self.fake_bin / "mv"
+        fake_mv.write_text('#!/bin/sh\necho call >> "%s"\n'
+                           '[ "$(wc -l < "%s")" -ne 2 ] || { echo "mv: planted failure" >&2; exit 1; }\n'
+                           'exec "%s" "$@"\n' % (calls, calls, shutil.which("mv")))
+        fake_mv.chmod(0o755)
+        done = self.run_script()
+        self.assertNotEqual(done.returncode, 0, done.stderr)
+        self.assertIn("mv: planted failure", done.stderr)
+        self.assertEqual(run_tool([str(self.bin / "rattle"), "hello"]), "fake rattle hello\n")
+        self.assertEqual(sorted(p.name for p in self.home.iterdir()), [PACKAGE])
+        # The two renames of the swap, and the one that put the old package back.
+        self.assertEqual(len(calls.read_text().splitlines()), 3)
 
     def test_a_script_with_no_release_key_refuses(self):
         # Emptied here, so the test means the same once the tree's copy has a key.
