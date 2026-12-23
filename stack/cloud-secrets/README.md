@@ -23,7 +23,8 @@ one version for good, `Version::Label` the one that has a label now, such as
 
 ## The properties it keeps
 
-Tested in `src/tests.rs`:
+Tested in `src/tests.rs`, and in [`aws`](../aws/README.md) for what every
+request has in common:
 
 - a secret, a key or a session token is never in `Debug` output or in an
   error, also when the answer that holds it cannot be read. `Secret` has no

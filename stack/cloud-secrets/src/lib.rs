@@ -14,7 +14,6 @@
 use std::fmt;
 
 pub mod aws;
-mod base64;
 #[cfg(test)]
 mod tests;
 

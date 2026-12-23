@@ -4033,7 +4033,7 @@ rows:
     rust: "the cloud SDKs"
     openrattle: "No"
     issue: 1429
-    reason: "No client yet."
+    reason: "DynamoDB only (`stack/cloud-db`). Firestore and Cosmos DB are missing."
   - id: infra-warehouse
     area: cloud
     feature: "Data warehouses: load rows and run queries"
