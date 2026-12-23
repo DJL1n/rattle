@@ -19,7 +19,9 @@ publish_site out s3.eu-central-1.amazonaws.com eu-central-1 my-site roots.pem
 The arguments are the folder, the endpoint, the region, the bucket and a PEM
 file with the root certificates to trust, then a prefix for the keys if the site
 is not at the root of the bucket. [`object-store`](../object-store/README.md)
-lists the endpoint and the region of each service. The program prints each file
+lists the endpoint and the region of each service. A certificate in the file that
+[`x509`](../x509/README.md) cannot read is skipped, so a system's own list can be
+used; if none is left, that is an error. The program prints each file
 it sent, and ends with an error if one could not be sent.
 
 ## What each file is stored with
