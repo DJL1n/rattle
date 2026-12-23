@@ -2615,7 +2615,9 @@ rows:
     rust: "cargo bench, criterion"
     openrattle: "No"
     issue: 880
-    reason: "No benchmark harness; stack/ crates time by hand."
+    reason: "cargo rattle bench times whole programs and compares with the run before; it cannot time one function, and no passing CI run with the real compiler is recorded yet."
+    done_steps: [whole programs with statistics and a comparison]
+    open_steps: [benchmarks of one function, a passing CI run with the real compiler]
   - id: tool-coverage
     area: tooling
     feature: "Code coverage reports"
@@ -2636,7 +2638,9 @@ rows:
     rust: "rustdoc --test"
     openrattle: "No"
     issue: 880
-    reason: "Doc comments are kept for docs, but their code blocks are never run."
+    reason: "cargo rattle test --doc builds and runs them; /** */ comments and examples that need another package are not supported, and no passing CI run with the real compiler is recorded yet."
+    done_steps: [the examples in /// and //! comments]
+    open_steps: [the examples in /** */ comments, examples that need another package, a passing CI run with the real compiler]
   - id: tool-workspaces-features
     area: tooling
     feature: "Workspaces, feature flags and a lock file"
