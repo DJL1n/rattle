@@ -1,11 +1,12 @@
 // Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Warns about what a crate has and never uses.
+//! Warns about what a crate has and never uses, and about its uses of what it calls deprecated.
 //! It knows no types. A name counts as used wherever else its word is written, except in a comment, so
 //! each warning is meant to be right, and some unused things get none.
 
 mod crate_items;
+mod deprecated;
 mod imports;
 mod levels;
 mod mutable;
@@ -18,10 +19,11 @@ use cli::arguments::Arguments;
 use cli::steps::open_lazily;
 use cli::{disk, render};
 use crate_items::CrateItems;
+use deprecated::{Deprecated, add_deprecated_uses};
 use imports::add_unused_imports;
-use levels::{Level, Lint, level_of};
+use levels::{Expectation, Level, Lint, after_attributes, level_of};
 use mutable::add_unused_mut;
-use page::{Entry, Page, Place, end_of, start_of};
+use page::{Entry, Expected, Page, Place, end_of, start_of};
 use pool::Pool;
 use results::add_unused_results;
 use std::collections::HashMap;
@@ -49,38 +51,86 @@ pub fn run(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
         if let Some(&(span, _)) = module.file().file().errors().first() {
             return Err(unread(module.path(), module.source(), span));
         }
-        pages.push(Page::new(module, &mut inherited));
+        let position = pages.len();
+        pages.push(Page::new(module, position, &mut inherited));
     }
 
     let items = CrateItems::new(&pages);
-    let (mut report, mut warnings, mut errors) = (String::new(), 0usize, 0usize);
-    let mut scratch = Scratch::new();
+    let deprecated = Deprecated::new(&pages);
+    let (mut scratch, mut found) = (Scratch::new(), Vec::new());
+    // Each `expect` with something to expect, or where nothing here can say so.
+    let mut fulfilled = Vec::<Expectation>::new();
     for (position, page) in pages.iter().enumerate() {
         // Nothing here says whether a file that only a macro's text declares is the crate's.
         if !session.is_declared(position) {
+            for it in page.settings_at(0) {
+                fulfilled.extend(it.expectation);
+            }
+            found.push(Vec::new());
             continue;
         }
         let mut findings = dead_items(page, &pages);
         add_unused_imports(page, &pages, &items, &mut findings);
+        add_deprecated_uses(page, &items, &deprecated, &mut findings);
         for &entry in &page.items {
+            let span = entry.item.span();
             let ItemKind::Function(function) = entry.item.kind() else {
+                if let ItemKind::Macro { .. } | ItemKind::MacroRules { .. } = entry.item.kind() {
+                    fulfilled.append(&mut page.expectations_around(span));
+                }
                 continue;
             };
             if entry.item.is_asm() {
+                fulfilled.append(&mut page.expectations_around(span));
                 continue;
             }
             add_unused_variables(page, entry.item, function, &mut scratch, &mut findings)?;
-            let span = entry.item.span();
             if let Some(tokens) = Tokens::within(page.text, start_of(span), end_of(span)) {
                 add_unused_mut(page, &tokens, &mut findings);
                 add_unused_results(entry, &tokens, &items, &mut findings);
+                for index in 0..tokens.len() {
+                    if tokens.is_in_macro(index)
+                        && let Some(token) = tokens.get(index)
+                    {
+                        for it in &page.expected {
+                            if it.expectation.start == token.start {
+                                fulfilled.push(it.expectation);
+                            }
+                        }
+                    }
+                }
+            } else {
+                fulfilled.append(&mut page.expectations_around(span));
             }
         }
-        findings.sort_by_key(|it| it.span.start());
-
         for it in &findings {
             let settings = page.settings_at(start_of(it.span));
-            let label = match level_of(it.lint, &settings) {
+            fulfilled.extend(level_of(it.lint, &settings).1);
+        }
+        found.push(findings);
+    }
+
+    let (mut report, mut warnings, mut errors) = (String::new(), 0usize, 0usize);
+    for (position, (page, findings)) in pages.iter().zip(found).enumerate() {
+        if !session.is_declared(position) {
+            continue;
+        }
+        // Where each is, and where its level is read.
+        let mut placed = Vec::new();
+        for it in findings {
+            placed.push((start_of(it.span), it));
+        }
+        for &it in &page.expected {
+            if !fulfilled.contains(&it.expectation)
+                && let Some(finding) = unfulfilled(page, it)
+            {
+                placed.push((it.target, finding));
+            }
+        }
+        placed.sort_by_key(|it| it.1.span.start());
+
+        for (at, it) in &placed {
+            let label = match level_of(it.lint, &page.settings_at(*at)).0 {
                 Level::Allow => continue,
                 Level::Warn => {
                     warnings = warnings.saturating_add(1);
@@ -118,6 +168,36 @@ fn unread(path: &str, source: &base::SourceFile, span: Span) -> String {
         span,
         "this doesn't parse, so `lint` can't read it, and `interface` or `object` says why",
     )
+}
+
+/// It gives `None` where these lints look at less than the `expect` may be about, such as a field that
+/// nothing reads.
+#[never_panics]
+fn unfulfilled(page: &Page<'_>, expected: Expected) -> Option<Finding> {
+    let Expected { expectation, target } = expected;
+    let end = expectation.start.saturating_add(expectation.len);
+    let name = page.text.get(expectation.start..end)?;
+    if !page.module.included_files().is_empty() {
+        return None;
+    }
+    if name == Lint::DeadCode.name() {
+        let is_checked = |it: &Entry<'_>| {
+            after_attributes(page.text, start_of(it.item.span())) == target
+                && !matches!(
+                    it.item.kind(),
+                    ItemKind::Struct(_) | ItemKind::Union(_) | ItemKind::Enum(_)
+                )
+                && private_name(*it).is_some_and(|it| !it.1.bare().starts_with('_'))
+        };
+        if !page.items.iter().any(is_checked) {
+            return None;
+        }
+    }
+    Some(Finding {
+        lint: Lint::UnfulfilledExpectation,
+        span: span_of(expectation.start, name),
+        message: format!("this expects `{name}`, and `lint` finds none here"),
+    })
 }
 
 #[never_panics]

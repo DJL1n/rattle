@@ -387,6 +387,207 @@ finds files.rs \
     './outer/mod.rs:2:4 warning: function `dead` is never used [dead_code]' \
     './outer/below.rs:3:11 warning: unused variable: `a` [unused_variables]'
 
+# An `expect` allows what it names, and one with nothing to expect is reported.
+cat > expected.rs <<'END'
+#![expect(unused_mut)]
+#[expect(unused_variables)]
+fn used(a: u32) { drop(a) }
+#[expect(unused_variables)]
+fn unused(a: u32) {}
+fn parts() {
+    #[expect(unused_variables)]
+    let b = 1;
+    drop(b);
+    #[expect(unused_variables, reason = "it is only shown here")]
+    let c = 1;
+}
+#[expect(dead_code)]
+fn gone() {}
+#[expect(dead_code)]
+fn kept() {}
+#[expect(dead_code)]
+struct Read { field: u32 }
+#[expect(deprecated, unused_imports, unused_must_use, unused)]
+fn unchecked() {}
+#[cfg(any())]
+#[expect(unused_variables)]
+fn left_out() {}
+#[cfg_attr(all(), expect(unused_variables))]
+fn conditional() {}
+#[expect(unused_variables)]
+macro_rules! make { ($($it:tt)*) => { #[expect(unused_variables)] fn made() {} } }
+fn in_a_macro() { make!(#[expect(unused_variables)]); }
+#[expect(unused_variables)]
+#[allow(unfulfilled_lint_expectations)]
+fn quiet() {}
+fn main() {
+    used(1);
+    unused(1);
+    parts();
+    kept();
+    drop(Read { field: 1 });
+    unchecked();
+    conditional();
+    in_a_macro();
+    quiet();
+}
+END
+finds expected.rs \
+    'expected.rs:1:11 warning: this expects `unused_mut`, and `lint` finds none here [unfulfilled_lint_expectations]' \
+    'expected.rs:2:10 warning: this expects `unused_variables`, and `lint` finds none here [unfulfilled_lint_expectations]' \
+    'expected.rs:7:14 warning: this expects `unused_variables`, and `lint` finds none here [unfulfilled_lint_expectations]' \
+    'expected.rs:15:10 warning: this expects `dead_code`, and `lint` finds none here [unfulfilled_lint_expectations]'
+
+cat > strict.rs <<'END'
+#![deny(unfulfilled_lint_expectations)]
+#[expect(unused_mut)]
+pub fn go() {}
+#[forbid(unused_variables)]
+pub mod strict {
+    #[expect(unused_variables)]
+    pub fn go(a: u32) {}
+}
+END
+fails strict.rs \
+    'strict.rs:2:10 error: this expects `unused_mut`, and `lint` finds none here [unfulfilled_lint_expectations]' \
+    'strict.rs:7:15 error: unused variable: `a` [unused_variables]'
+
+# What it expects may be in a file below.
+mkdir -p upper
+printf 'mod upper;\nmod empty;\nfn main() {}\n' > expecting.rs
+printf '#![expect(unused_variables)]\nmod lower;\n' > upper/mod.rs
+printf 'pub fn go(a: u32) {}\n' > upper/lower.rs
+printf '#![expect(unused_variables)]\n' > empty.rs
+finds expecting.rs \
+    './empty.rs:1:11 warning: this expects `unused_variables`, and `lint` finds none here [unfulfilled_lint_expectations]'
+
+# In both kinds of file.
+for file in deprecated.rs deprecated.rt; do
+    cat > $file <<'END'
+use old::{go, Old as Renamed};
+use old::kept;
+use gone::inside;
+mod old {
+    #[deprecated(since = "2.0", note = "use `new`")]
+    pub fn go() {}
+    #[deprecated]
+    pub struct Old;
+    pub fn kept(_: Old) {}
+    #[deprecated = "too small"]
+    pub const LIMIT: u32 = 1;
+}
+#[deprecated(note = "all of it")]
+mod gone {
+    pub fn inside() { super::old::go() }
+}
+pub enum Choice {
+    First,
+    #[deprecated(note = "use `First`")]
+    Second,
+}
+struct Disk;
+impl Disk {
+    #[deprecated(note = "use `open`")]
+    fn new() -> Self { Disk }
+    #[deprecated]
+    fn size(&self) -> u32 { 1 }
+    fn both(&self) -> u32 { drop(Self::new()); self.size() }
+}
+impl Clone for old::Old { fn clone(&self) -> Self { crate::old::Old } }
+#[deprecated]
+macro_rules! make { () => {} }
+#[deprecated]
+fn may_use() { old::go(); Disk::new(); }
+#[allow(deprecated)]
+fn allowed() -> u32 { old::go(); old::LIMIT }
+#[expect(deprecated)]
+fn expected() { old::go() }
+fn main() {
+    go();
+    kept(Renamed);
+    inside();
+    make!();
+    let limit = old::LIMIT;
+    let all = [Choice::First, Choice::Second];
+    drop((limit, all, Disk::new().both()));
+    println!("{}", old::LIMIT);
+    may_use();
+    allowed();
+    expected();
+}
+END
+    finds $file \
+        "$file:1:11 warning: use of deprecated function \`go\`: use \`new\` [deprecated]" \
+        "$file:1:22 warning: use of deprecated struct \`Old\` [deprecated]" \
+        "$file:3:11 warning: use of deprecated module \`gone\`: all of it [deprecated]" \
+        "$file:9:20 warning: use of deprecated struct \`Old\` [deprecated]" \
+        "$file:28:40 warning: use of deprecated function \`new\`: use \`open\` [deprecated]" \
+        "$file:28:53 warning: use of deprecated function \`size\` [deprecated]" \
+        "$file:30:16 warning: use of deprecated struct \`Old\` [deprecated]" \
+        "$file:30:65 warning: use of deprecated struct \`Old\` [deprecated]" \
+        "$file:40:5 warning: use of deprecated function \`go\`: use \`new\` [deprecated]" \
+        "$file:41:10 warning: use of deprecated struct \`Old\` [deprecated]" \
+        "$file:43:5 warning: use of deprecated macro \`make\` [deprecated]" \
+        "$file:44:22 warning: use of deprecated constant \`LIMIT\`: too small [deprecated]" \
+        "$file:45:39 warning: use of deprecated variant \`Second\`: use \`First\` [deprecated]" \
+        "$file:46:29 warning: use of deprecated function \`new\`: use \`open\` [deprecated]" \
+        "$file:47:25 warning: use of deprecated constant \`LIMIT\`: too small [deprecated]"
+
+    # Something else has the name in each of these.
+    cat > un$file <<'END'
+#[deprecated]
+fn old() {}
+#[deprecated]
+pub struct Item;
+pub trait Source { type Item; fn old(&self); }
+struct Other { old: u32 }
+impl Other { fn old(&self) -> u32 { self.old } }
+impl Source for u32 { type Item = u32; fn old(&self) {} }
+pub enum Kind { Item, Other }
+fn generic<Item>(it: Item) -> Item { it }
+fn hidden(old: fn()) { old() }
+fn inner() {
+    fn old() {}
+    struct Item;
+    old();
+    drop(Item);
+}
+fn imported() {
+    use std::mem::drop as old;
+    old(1);
+}
+macro_rules! call { ($($it:tt)*) => {} }
+fn main() {
+    let it = Other { old: 1 };
+    it.old();
+    1u32.old();
+    let old = it.old;
+    call!(old(), Item);
+    drop((old, Kind::Item, Kind::Other, generic(1)));
+    drop((hidden, inner, imported));
+}
+#[cfg(any())]
+fn left_out() { old() }
+END
+    finds un$file
+done
+
+printf '#![deny(deprecated)]\n#[deprecated]\nfn old() {}\nfn main() { old() }\n' > refused.rs
+fails refused.rs 'refused.rs:4:13 error: use of deprecated function `old` [deprecated]'
+
+# A contract may name it.
+cat > proved.rt <<'END'
+#[deprecated]
+pub struct Old;
+pub fn go(ghost it: { Old }, number: u32) -> u32
+    requires { Old }
+    ensures { result ≡ number }
+{
+    number
+}
+END
+finds proved.rt
+
 # Code that a condition leaves out is not warned about, and what it names counts as used.
 printf '#[cfg(any())]\nfn gone(a: u32) { kept() }\nfn kept() {}\n' > conditions.rs
 finds conditions.rs
