@@ -112,6 +112,32 @@ check_destination() {
   fi
 }
 
+points_to_package() {
+  target=$(readlink "$bin_dir/$1" && printf .) || return 1
+  [ "${target%??}" = "$home/$package/$1" ]
+}
+
+# A link missing from pending has moved into the bin folder. Take back
+# only that link. A link in old/ must go back even if its replacement
+# never reached the bin folder.
+restore_links() {
+  restored=yes
+  for tool in rattle cargo-rattle; do
+    if [ ! -L "$pending/$tool" ]; then
+      if ! points_to_package "$tool" || ! mv "$bin_dir/$tool" "$pending/$tool"; then
+        restored=no
+        continue
+      fi
+    fi
+    if [ -L "$pending/old/$tool" ]; then
+      if [ -e "$bin_dir/$tool" ] || [ -L "$bin_dir/$tool" ] || ! mv "$pending/old/$tool" "$bin_dir/$tool"; then
+        restored=no
+      fi
+    fi
+  done
+  [ "$restored" = yes ]
+}
+
 # What the script leaves behind when it ends, while it can still run a
 # command: nothing of its own. `work` holds the downloads, `staged` a package
 # on its way in, and `old` the package that was there before, moved aside for
@@ -121,10 +147,19 @@ check_destination() {
 work=''
 staged=''
 old=''
+pending=''
 cleanup() {
   trap '' HUP INT QUIT PIPE TERM
   if [ -n "$old" ] && { [ -e "$old" ] || [ -L "$old" ]; }; then
     if [ -e "$home/$package" ] || [ -L "$home/$package" ]; then rm -rf "$old" || :; else mv "$old" "$home/$package" || :; fi
+  fi
+  if [ -n "$pending" ]; then
+    if [ -d "$pending/old" ] && [ -d "$staged" ] && ! restore_links; then
+      say "warning: could not restore both links. Saved links remain in $pending" || :
+    else
+      rm -rf "$pending" || :
+    fi
+    pending=''
   fi
   [ -z "$staged" ] || rm -rf "$staged" || :
   [ -z "$work" ] || rm -rf "$work" || :
@@ -285,8 +320,8 @@ main() {
     die "could not look through what $archive unpacked into: nothing was installed"
   [ -z "$odd" ] || die "$archive unpacked into something other than files and folders: nothing was installed"
   new=$work/unpacked/$package
-  { [ -f "$new/rattle" ] && [ -x "$new/rattle" ]; } || die "$archive has no $package/rattle: nothing was installed"
-  { [ -f "$new/cargo-rattle" ] && [ -x "$new/cargo-rattle" ]; } || die "$archive has no $package/cargo-rattle executable: nothing was installed"
+  [ -f "$new/rattle" ] || die "$archive has no $package/rattle: nothing was installed"
+  [ -f "$new/cargo-rattle" ] || die "$archive has no $package/cargo-rattle: nothing was installed"
   [ -f "$new/std/std.rti" ] || die "$archive has no $package/std/std.rti: nothing was installed"
   [ ! -e "$new/.rattle-install" ] || die "$archive holds .rattle-install, which only this script writes"
   # Every release is signed by the same key, and SHA256SUMS names no version:
@@ -331,6 +366,29 @@ main() {
   staged=$home/.$package.new.$$
   printf '%s\n' "$package" > "$staged/.rattle-install"
   cp -R "$new/." "$staged"
+  # The destination and TMPDIR can have different noexec mount options.
+  for tool in rattle cargo-rattle; do
+    [ -x "$staged/$tool" ] || die "$archive has no $package/$tool executable at $home: nothing was installed"
+  done
+
+  # Stage both links on the bin folder's filesystem. Once old/ exists,
+  # cleanup can undo either rename until the package moves into place.
+  pending=$(mktemp -d "$bin_dir/.rattle-links.XXXXXX")
+  for tool in rattle cargo-rattle; do
+    ln -s "$home/$package/$tool" "$pending/$tool"
+  done
+  mkdir "$pending/old"
+  for tool in rattle cargo-rattle; do
+    if [ -L "$bin_dir/$tool" ]; then
+      points_to_package "$tool" && continue
+      # Move even a link to a directory aside so mv cannot follow it.
+      mv "$bin_dir/$tool" "$pending/old/$tool"
+    elif [ -e "$bin_dir/$tool" ]; then
+      die "$bin_dir/$tool appeared during the install"
+    fi
+    mv "$pending/$tool" "$bin_dir/$tool"
+  done
+
   # A link whose target is gone is in the way too, and -e does not see it.
   if [ -e "$home/$package" ] || [ -L "$home/$package" ]; then
     check_destination "$home/$package"
@@ -344,15 +402,6 @@ main() {
   staged=''
   [ -z "$old" ] || rm -rf "$old" || say "warning: the new package is in place, but the old one could not be removed from $old (rm's own words are above)"
   old=''
-
-  for tool in rattle cargo-rattle; do
-    if [ -L "$bin_dir/$tool" ]; then
-      # The old link goes first: `ln -sf` follows a link to a folder, and
-      # puts the new link inside that folder.
-      rm -f "$bin_dir/$tool"
-    fi
-    ln -s "$home/$package/$tool" "$bin_dir/$tool"
-  done
 
   if [ -f "$home/$package/VERSION" ]; then
     say "installed $(head -n 1 "$home/$package/VERSION") in $home/$package"

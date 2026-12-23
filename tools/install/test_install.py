@@ -22,7 +22,7 @@ line, ReleaseKeyLineTest reads it as it is in the tree.
 Needs sh, curl, tar, gzip, find, readlink and ssh-keygen, as install.sh does. Runs on Linux
 and macOS; the platform is faked with a `uname` put first on PATH. Every
 test fakes `uname`, and a few put one more stand-in beside it and say so:
-`mv`, `rm`, `cp`, `tar`, `curl` or `ssh-keygen`. Nothing else is faked: on
+`mv`, `rm`, `ln`, `cp`, `tar`, `curl` or `ssh-keygen`. Nothing else is faked: on
 Linux the script still reads the real /proc/cpuinfo, so the machine must be
 x86-64 with AVX2.
 """
@@ -561,6 +561,67 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in self.home.iterdir()), [PACKAGE])
         # The two renames of the swap, and the one that put the old package back.
         self.assertEqual(len(calls.read_text().splitlines()), 3)
+
+    def test_failure_to_make_either_link_leaves_the_old_links_and_package(self):
+        self.assert_installed(self.run_script())
+        self.publish(tar_gz(good_entries(rattle="#!/bin/sh\necho 'new rattle'\n")))
+        elsewhere = self.tmp / "elsewhere"
+        elsewhere.mkdir()
+        fake = self.fake_bin / "ln"
+        fake.write_text('#!/bin/sh\ncase $3 in */"$FAIL_TOOL") echo "ln: planted failure" >&2; exit 1 ;; esac\n'
+                        'exec "%s" "$@"\n' % shutil.which("ln"))
+        fake.chmod(0o755)
+        tools = ("cargo-rattle", "rattle")
+        for tool in tools:
+            with self.subTest(tool=tool):
+                folder = self.tmp / tool
+                folder.mkdir()
+                for name in tools:
+                    (folder / name).symlink_to(elsewhere)
+                done = self.run_script(extra=["--bin-dir", str(folder)], env={"FAIL_TOOL": tool})
+                self.assertNotEqual(done.returncode, 0, done.stderr)
+                self.assertIn("ln: planted failure", done.stderr)
+                self.assertEqual(sorted(p.name for p in folder.iterdir()), list(tools))
+                for name in tools:
+                    self.assertEqual(os.readlink(folder / name), str(elsewhere))
+                self.assertEqual(list(elsewhere.iterdir()), [])
+                self.assertEqual(run_tool([str(self.bin / "rattle")]), "fake rattle\n")
+                self.assertEqual(list(self.home.iterdir()), [self.home / PACKAGE])
+
+    def test_a_signal_after_replacing_the_links_restores_both_names(self):
+        self.assert_installed(self.run_script())
+        self.publish(tar_gz(good_entries(rattle="#!/bin/sh\necho 'new rattle'\n")))
+        folder = self.tmp / "other-bin"
+        folder.mkdir()
+        link = folder / "cargo-rattle"
+        link.symlink_to(self.release)
+        sent = self.tmp / "sent"
+        fake = self.fake_bin / "mv"
+        fake.write_text('#!/bin/sh\n"%s" "$@" || exit\n'
+                        'if [ "$2" = "$INTERRUPT_AT" ] && [ ! -e "$SENT" ]; then\n'
+                        '  : > "$SENT"; kill -TERM "$PPID"; exit 1\nfi\n' % shutil.which("mv"))
+        fake.chmod(0o755)
+        done = self.run_script(extra=["--bin-dir", str(folder)], env={"INTERRUPT_AT": str(link), "SENT": str(sent)})
+        self.assertTrue(sent.exists(), done.stderr)
+        self.assertNotEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(list(folder.iterdir()), [link])
+        self.assertEqual(os.readlink(link), str(self.release))
+        self.assertEqual(run_tool([str(self.bin / "rattle")]), "fake rattle\n")
+        self.assertEqual(list(self.home.iterdir()), [self.home / PACKAGE])
+
+    def test_both_commands_must_be_executable_at_the_destination(self):
+        self.assert_installed(self.run_script())
+        self.publish(tar_gz(good_entries(rattle="#!/bin/sh\necho 'new rattle'\n")))
+        fake = self.fake_bin / "cp"
+        fake.write_text('#!/bin/sh\n"%s" "$@" || exit\nchmod 644 "$3/$TOOL"\n' % shutil.which("cp"))
+        fake.chmod(0o755)
+        for tool in ("rattle", "cargo-rattle"):
+            with self.subTest(tool=tool):
+                done = self.run_script(env={"TOOL": tool})
+                self.assertNotEqual(done.returncode, 0, done.stderr)
+                self.assertIn("has no %s/%s executable" % (PACKAGE, tool), done.stderr)
+                self.assertEqual(run_tool([str(self.bin / "rattle")]), "fake rattle\n")
+                self.assertEqual(list(self.home.iterdir()), [self.home / PACKAGE])
 
     def test_a_signal_between_the_two_renames_puts_the_old_package_back(self):
         self.assert_installed(self.run_script())
