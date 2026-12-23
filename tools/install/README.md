@@ -78,9 +78,9 @@ A port that ships a package adds one line to the platform table in `install.sh` 
 
 ## Making a release
 
-[`release.yml`](../../.github/workflows/release.yml) is started by hand on a tag `v*` of a commit of `main` (`gh workflow run release.yml --ref v0.1.0`; in this repository only `main` starts runs on a push). It has two jobs:
+[`release.yml`](../../.github/workflows/release.yml) is started by hand on a tag `v*` of a commit of `main` (`gh workflow run release.yml --ref v0.1.0`; in this repository only `main` starts runs on a push). The commit must have the release key in its `install.sh`: it is the one that merged the key's pull request (step 3 below), or a later one. It has two jobs:
 
-- **`package`** has no secret, and its token can only read. It takes the compiler that `bootstrap.yml` built at the tag's own commit: the artifact `rattle-<commit>` of that run. So unless that commit already has a successful run of `bootstrap.yml`, start one on the tag first (`gh workflow run bootstrap.yml --ref v0.1.0`; it takes four to six hours). The job makes the package and `SHA256SUMS`, and tries the package as `install.yml` does: signed with a key made for the run, installed with `install.sh`, hello world built and run with what was installed.
+- **`package`** has no secret, and its token can only read. It stops at once if the tag's `install.sh` has no release key: `sign` would refuse that tag only after the owner's approval. It takes the compiler that `bootstrap.yml` built at the tag's own commit: the artifact `rattle-<commit>` of that run. So unless that commit already has a successful run of `bootstrap.yml`, start one on the tag first (`gh workflow run bootstrap.yml --ref v0.1.0`; it takes four to six hours). The job makes the package and `SHA256SUMS`, and tries the package as `install.yml` does: signed with a key made for the run, installed with `install.sh`, hello world built and run with what was installed.
 - **`sign`** is the only job that names the environment `release`, so only it can read the release key. It waits, before any of its steps runs, until the owner approves it. Then it signs `SHA256SUMS`, installs the three files with the tag's own `install.sh`, unchanged, and uploads the package, `SHA256SUMS` and `SHA256SUMS.sig` to a **draft** release. The package is only data to it: it runs nothing that was built.
 
 Publishing the draft is the owner's decision. A published release also gets its entry in [`RELEASE_NOTES.yaml`](../../RELEASE_NOTES.yaml), which holds one for each release tag, by a pull request.
@@ -96,7 +96,7 @@ The owner, who has admin access to the repository, sets up the environment and t
 
    "Save protection rules" saves them. If the environment is already there, the owner checks the same settings: GitHub makes a missing environment, with no limits, the first time a job names it.
 2. `ssh-keygen -t ed25519 -N "" -C openrattle-release -f release` makes `release` (private) and `release.pub`. `-N ""` gives the key no passphrase: `release.yml` could not type one, and says so if the secret holds a key that has one. The environment's limits are what guard the key.
-3. A pull request sets `RELEASE_KEY` in `tools/install/install.sh` to the contents of `release.pub`, between the single quotes. That one line is the whole change: the tests and `install.yml` put their own key in its place, whatever it holds.
+3. A pull request sets `RELEASE_KEY` in `tools/install/install.sh` to the contents of `release.pub`, between the single quotes. That one line is the whole change: the tests and `install.yml` put their own key in its place, whatever it holds. A release is tagged at the commit that merged it, or at a later one.
 4. Only then does the private half, `release`, go in the secret `RELEASE_SIGNING_KEY` of the environment `release`, and never in a secret of the repository: `release.yml` would sign with a repository secret of that name just the same, and a run on any branch could read it. No other place holds it.
 
 Anyone can read the limits as GitHub saved them, and the owner does before step 4:
@@ -114,7 +114,7 @@ The first must show `"can_admins_bypass": false` and a rule of type `required_re
 
 **A tag can be moved.** The run works on the commit it was started at. Both jobs stop if the tag no longer names that commit, and the draft's notes name `install.sh` by the commit, not by the tag. Before publishing the draft, the owner checks that the tag is still the commit in its notes. A ruleset that lets only the owner create, move or delete tags `v*` would close this at its source; it is a setting of the repository, so it is the owner's to add.
 
-`release.yml` refuses to sign when the secret is missing, or when its public half is not `RELEASE_KEY`.
+`release.yml` refuses to sign when the secret is missing, or when its public half is not `RELEASE_KEY`. A tag whose `install.sh` has no key is refused by `package`, before the approval is asked.
 
 ## How this is tested
 

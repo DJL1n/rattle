@@ -33,7 +33,8 @@
 #   - last, its private half as the secret RELEASE_SIGNING_KEY of that
 #     environment, never of the repository.
 # The sign job refuses to sign when the secret is missing, or when its public
-# half is not the one in install.sh.
+# half is not the one in install.sh. A tag whose install.sh has no key yet is
+# refused by the package job, before the owner is asked for anything.
 #
 # The environment's two limits keep the key safe; the checks in this file do
 # not. A run uses the workflow files of its own branch or tag, so anyone who
@@ -123,6 +124,13 @@ jobs:
             identical|behind) echo "$TAG is $GITHUB_SHA, on main" ;;
             *) echo "::error::$TAG ($GITHUB_SHA) is not a commit of main (compare: $status)"; exit 1 ;;
           esac
+      # Here, before anything is built and before the owner is asked: the
+      # sign job refuses a tag whose install.sh has no key, and by then the
+      # approval is spent and the tag has to move.
+      - name: install.sh at this commit holds the release key
+        run: |
+          [ -n "$(sed -n "s/^RELEASE_KEY='\(.*\)'$/\1/p" tools/install/install.sh)" ] ||
+            { echo "::error::tools/install/install.sh at $TAG has no key on its RELEASE_KEY line. The owner sets it by a pull request (tools/install/README.md, Making a release), and the tag must be of a commit that has it"; exit 1; }
       - name: The compiler needs a CPU with AVX2, as rattle/README.md says
         run: grep -q avx2 /proc/cpuinfo || { echo "::error::this runner lacks the AVX2 rattle/README.md requires"; exit 1; }
       - uses: bazelbuild/setup-bazelisk@b39c379c82683a5f25d34f0d062761f62693e0b2 # v3.0.0
