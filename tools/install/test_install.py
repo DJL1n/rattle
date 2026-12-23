@@ -10,6 +10,11 @@ changed package, a changed SHA256SUMS, a signature by another key, a missing
 signature or line, an entry outside the package, an unknown platform) must
 each stop the script before it installs anything.
 
+The copy takes the test's key in place of whatever the RELEASE_KEY line of
+install.sh holds, so these tests pass unchanged while that line is empty and
+once the owner has written the real key there. Because no copy keeps that
+line, ReleaseKeyLineTest reads it as it is in the tree.
+
     python3 -B tools/install/test_install.py
 
 Needs sh, curl, tar, gzip and ssh-keygen, as install.sh does. Runs on Linux
@@ -18,6 +23,7 @@ and macOS; the platform is faked with a `uname` put first on PATH.
 import hashlib
 import io
 import os
+import re
 import shutil
 import subprocess
 import tarfile
@@ -30,6 +36,8 @@ SCRIPT = HERE / "install.sh"
 NAMESPACE = "openrattle-release"
 PACKAGE = "rattle-x86_64-linux"
 ARCHIVE = PACKAGE + ".tar.gz"
+# The one line of install.sh that holds the release key, whatever it holds.
+KEY_LINE = re.compile(r"^RELEASE_KEY=.*$", re.MULTILINE)
 
 FAKE_RATTLE = "#!/bin/sh\necho 'fake rattle' \"$@\"\n"
 FAKE_UNAME = """#!/bin/sh
@@ -48,6 +56,45 @@ def make_key(folder, name):
     subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", name, "-f", str(key)],
                    check=True, stdin=subprocess.DEVNULL)
     return key, (folder / (name + ".pub")).read_text().strip()
+
+
+def with_release_key(key, text=None):
+    """install.sh's text with KEY on its RELEASE_KEY line, in place of whatever the line holds."""
+    if text is None:
+        text = SCRIPT.read_text()
+    changed, count = KEY_LINE.subn(lambda _: "RELEASE_KEY='%s'" % key, text)
+    if count != 1:
+        raise AssertionError("install.sh must have exactly one RELEASE_KEY= line, not %d" % count)
+    return changed
+
+
+def release_key_problem(text):
+    """What is wrong with the RELEASE_KEY line of an install.sh, or None.
+
+    release.yml reads the key from between the single quotes and compares its
+    first two words, and install.yml and these tests replace the whole line, so
+    there is one line of that shape. It is empty until the owner makes the key,
+    and afterwards one public key as release.pub has it: TYPE BASE64 COMMENT.
+    """
+    lines = [line for line in text.splitlines() if line.startswith("RELEASE_KEY=")]
+    if len(lines) != 1:
+        return "install.sh must have exactly one RELEASE_KEY= line, not %d" % len(lines)
+    shape = re.fullmatch(r"RELEASE_KEY='([^']*)'", lines[0])
+    if shape is None:
+        return "the line must be RELEASE_KEY='...', the key between single quotes: " + lines[0]
+    key = shape.group(1)
+    if not key:
+        return None
+    if not re.fullmatch(r"[^ ]+ [^ ]+( .*)?", key):
+        return "the key must be TYPE BASE64 COMMENT with one space between them, as release.pub has it: " + lines[0]
+    with tempfile.TemporaryDirectory() as tmp:
+        public = Path(tmp) / "release.pub"
+        public.write_text(key + "\n")
+        done = subprocess.run(["ssh-keygen", "-l", "-f", str(public)], capture_output=True, text=True,
+                              stdin=subprocess.DEVNULL)
+    if done.returncode != 0:
+        return "ssh-keygen does not read RELEASE_KEY as a public key: " + (done.stderr or done.stdout).strip()
+    return None
 
 
 def sign(key, path):
@@ -100,11 +147,8 @@ class InstallTest(unittest.TestCase):
         self.home = self.tmp / "home" / ".rattle"
         self.bin = self.tmp / "home" / ".local" / "bin"
         # The script under test, with the test's key in place of the release key.
-        text = SCRIPT.read_text()
-        lines = [line for line in text.splitlines() if line.startswith("RELEASE_KEY=")]
-        self.assertEqual(lines, ["RELEASE_KEY=''"], "install.sh must have one empty RELEASE_KEY line")
         self.script = self.tmp / "install.sh"
-        self.script.write_text(text.replace("RELEASE_KEY=''", "RELEASE_KEY='%s'" % self.public, 1))
+        self.script.write_text(with_release_key(self.public))
         fake = self.tmp / "fake-bin"
         fake.mkdir()
         (fake / "uname").write_text(FAKE_UNAME)
@@ -173,6 +217,15 @@ class InstallTest(unittest.TestCase):
         self.publish(archive, sums=sums)
         self.assert_installed(self.run_script())
 
+    def test_the_tests_key_replaces_a_key_already_written_in_the_script(self):
+        # As on the day the owner writes the real key: the line holds a key that did not sign this release.
+        _, written = make_key(self.tmp, "written")
+        with_a_key = with_release_key(written)
+        self.assertIn("RELEASE_KEY='%s'\n" % written, with_a_key)
+        self.script.write_text(with_release_key(self.public, with_a_key))
+        self.assertNotIn(written, self.script.read_text())
+        self.assert_installed(self.run_script())
+
     # ---- planted faults ---------------------------------------------------
 
     def test_a_package_changed_after_signing_is_refused(self):
@@ -206,7 +259,10 @@ class InstallTest(unittest.TestCase):
         self.assert_refused(self.run_script(), "could not download")
 
     def test_a_script_with_no_release_key_refuses(self):
-        done = self.run_script(script=SCRIPT)
+        # Emptied here, so the test means the same once the tree's copy has a key.
+        script = self.tmp / "install-no-key.sh"
+        script.write_text(with_release_key(""))
+        done = self.run_script(script=script)
         self.assert_refused(done, "has no release key yet")
 
     def test_a_package_missing_from_sha256sums_is_refused(self):
@@ -266,8 +322,12 @@ class ThisMachineTest(unittest.TestCase):
 
     def test_this_machine(self):
         with tempfile.TemporaryDirectory() as tmp:
+            # With its key emptied, the script stops at the first check after the
+            # platform, whatever the tree's copy holds.
+            script = Path(tmp) / "install.sh"
+            script.write_text(with_release_key(""))
             env = dict(os.environ, HOME=tmp)
-            done = subprocess.run(["sh", str(SCRIPT), "--base-url", Path(tmp).as_uri()], env=env,
+            done = subprocess.run(["sh", str(script), "--base-url", Path(tmp).as_uri()], env=env,
                                   capture_output=True, text=True, stdin=subprocess.DEVNULL)
             self.assertNotEqual(done.returncode, 0)
             system, machine = os.uname().sysname, os.uname().machine
@@ -277,6 +337,47 @@ class ThisMachineTest(unittest.TestCase):
                 self.assertIn("has no release key yet", done.stderr)
             else:
                 self.assertIn("there is no package for", done.stderr)
+
+
+class ReleaseKeyLineTest(unittest.TestCase):
+    """The RELEASE_KEY line as it is in the tree, which every other test replaces."""
+
+    def test_the_line_in_the_tree_is_empty_or_one_public_key(self):
+        self.assertIsNone(release_key_problem(SCRIPT.read_text()))
+
+    def test_an_empty_line_and_a_real_key_are_accepted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, public = make_key(Path(tmp), "release")
+        self.assertIsNone(release_key_problem(with_release_key("")))
+        self.assertIsNone(release_key_problem(with_release_key(public)))
+
+    def test_a_line_that_is_not_a_key_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, public = make_key(Path(tmp), "release")
+        text = with_release_key(public)
+        line = "RELEASE_KEY='%s'" % public
+        for name, bad in [
+            ("double quotes", text.replace(line, 'RELEASE_KEY="%s"' % public)),
+            ("no closing quote", text.replace(line, line[:-1])),
+            ("two lines", text.replace(line, line + "\n" + line)),
+            ("no line", text.replace(line + "\n", "")),
+            ("a comment after the quote", text.replace(line, line + " # the release key")),
+            ("a space before the key", with_release_key(" " + public)),
+            ("two spaces in the key", with_release_key(public.replace(" ", "  ", 1))),
+            ("not a key", with_release_key("ssh-ed25519 AAAA")),
+        ]:
+            with self.subTest(name):
+                self.assertNotEqual(bad, text)
+                self.assertIsNotNone(release_key_problem(bad))
+
+    def test_the_tests_replace_the_key_only_in_a_script_with_one_key_line(self):
+        text = SCRIPT.read_text()
+        line = KEY_LINE.search(text).group(0) + "\n"
+        for name, bad in [("two lines", text.replace(line, line + line)), ("no line", text.replace(line, ""))]:
+            with self.subTest(name):
+                self.assertNotEqual(bad, text)
+                with self.assertRaises(AssertionError):
+                    with_release_key("", bad)
 
 
 if __name__ == "__main__":

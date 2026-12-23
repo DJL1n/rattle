@@ -2,7 +2,7 @@
 
 *This page is Open Rattle's, not upstream's (#1371).*
 
-**No release has been published yet.** Everything below is ready for the first one, which is the owner's decision. Until then, build the compiler from source as [the README](../README.md#building-from-source) says, and `install.sh` refuses to run (its release key is still empty).
+**No release has been published yet.** Everything below is ready for the first one, which is the owner's decision. Until then, build the compiler from source as [the README](../README.md#building-from-source) says. `install.sh` installs nothing: its release key is empty until the owner makes the key, and after that there is nothing to download until the first release is published.
 
 ## One command
 
@@ -87,7 +87,7 @@ The owner, who has admin access to the repository, sets up the environment and t
 
    "Save protection rules" saves them. If the environment is already there, the owner checks the same settings: GitHub makes a missing environment, with no limits, the first time a job names it.
 2. `ssh-keygen -t ed25519 -C openrattle-release -f release` makes `release` (private) and `release.pub`.
-3. A pull request sets `RELEASE_KEY` in `tools/install/install.sh` to the contents of `release.pub`.
+3. A pull request sets `RELEASE_KEY` in `tools/install/install.sh` to the contents of `release.pub`, between the single quotes. That one line is the whole change: the tests and `install.yml` put their own key in its place, whatever it holds.
 4. Only then does the private half, `release`, go in the secret `RELEASE_SIGNING_KEY` of the environment `release`, and never in a secret of the repository: `release.yml` would sign with a repository secret of that name just the same, and a run on any branch could read it. No other place holds it.
 
 Anyone can read the limits as GitHub saved them, and the owner does before step 4:
@@ -105,4 +105,4 @@ The first must show `"can_admins_bypass": false` and a rule of type `required_re
 
 ## How this is tested
 
-[`install.yml`](../../.github/workflows/install.yml) runs [`tools/install/test_install.py`](../../tools/install/test_install.py) on clean Linux and macOS runners. It installs a stand-in release signed with a key made for the test, and plants faults that must each stop the script with nothing installed: a package changed after signing, a `SHA256SUMS` changed after signing, a signature by another key or in another namespace, a missing signature, a missing or doubled line, a link or a path outside the package, and an unknown platform. On a clean Linux runner it also makes the real package with `package.sh`, installs it with `install.sh`, and builds and runs hello world with what it installed ([`tools/install/hello.sh`](../../tools/install/hello.sh)).
+[`install.yml`](../../.github/workflows/install.yml) runs [`tools/install/test_install.py`](../../tools/install/test_install.py) on clean Linux and macOS runners. It installs a stand-in release signed with a key made for the test, and plants faults that must each stop the script with nothing installed: a package changed after signing, a `SHA256SUMS` changed after signing, a signature by another key or in another namespace, a missing signature, a missing or doubled line, a link or a path outside the package, and an unknown platform. The tests put their own key in place of whatever the `RELEASE_KEY` line of `install.sh` holds, so they need no change when the owner writes the real key there, and one of them checks that line as it is in the tree: empty, or one public key. On a clean Linux runner `install.yml` also makes the real package with `package.sh`, installs it with `install.sh`, and builds and runs hello world with what it installed ([`tools/install/hello.sh`](../../tools/install/hello.sh)).

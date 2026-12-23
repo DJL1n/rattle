@@ -136,15 +136,20 @@ jobs:
           BAZEL_FLAGS: --jobs=3 --local_resources=memory=HOST_RAM*.5
         run: tools/install/package.sh "$RUNNER_TEMP/release" "ci-${GITHUB_SHA::12}"
       # release.yml signs with the owner's key, which no pull request sees.
-      # This run makes a key of its own and gives install.sh its public half.
+      # This run makes a key of its own and gives install.sh its public half,
+      # in place of whatever the RELEASE_KEY line holds: nothing while no
+      # release is signed, the owner's key afterwards.
       - name: Sign SHA256SUMS with a key made for this run
         if: steps.compiler_state.outputs.cold != 'true'
         run: |
           ssh-keygen -q -t ed25519 -N "" -C install-test -f "$RUNNER_TEMP/key"
           ssh-keygen -q -Y sign -f "$RUNNER_TEMP/key" -n openrattle-release "$RUNNER_TEMP/release/SHA256SUMS"
           key=$(cat "$RUNNER_TEMP/key.pub")
-          grep -c "^RELEASE_KEY=''$" tools/install/install.sh | grep -qx 1
-          sed "s|^RELEASE_KEY=''$|RELEASE_KEY='$key'|" tools/install/install.sh > "$RUNNER_TEMP/install.sh"
+          [ "$(grep -c '^RELEASE_KEY=' tools/install/install.sh)" = 1 ] ||
+            { echo "::error::tools/install/install.sh must have exactly one line that starts with RELEASE_KEY="; exit 1; }
+          sed "s|^RELEASE_KEY=.*$|RELEASE_KEY='$key'|" tools/install/install.sh > "$RUNNER_TEMP/install.sh"
+          grep -qxF "RELEASE_KEY='$key'" "$RUNNER_TEMP/install.sh" ||
+            { echo "::error::the copy of install.sh did not take this run's key"; exit 1; }
           rm "$RUNNER_TEMP/key"
       # A new home, as on a machine that never had Rattle: the defaults
       # (~/.rattle and ~/.local/bin) are used, and nothing of the checkout.

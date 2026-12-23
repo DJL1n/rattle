@@ -25,10 +25,13 @@
 # later) and sha256sum or shasum are needed.
 set -eu
 
-# The key that signs a release's SHA256SUMS, as `ssh-keygen -Y sign` uses it.
+# The key that signs a release's SHA256SUMS, as `ssh-keygen -Y sign` uses it:
+# its public half, the one line of release.pub, between the single quotes.
 # The owner makes it and keeps its private half as the secret that
 # .github/workflows/release.yml reads; that workflow refuses to sign with any
-# other key. Empty until then, and this script refuses to install without it.
+# other key. While the line holds no key, this script refuses to install.
+# The line stays one line, with nothing after the closing quote: release.yml
+# reads it, and install.yml and test_install.py put their own key in its place.
 RELEASE_KEY=''
 SIGNER='openrattle-release'
 NAMESPACE='openrattle-release'
