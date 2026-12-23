@@ -88,6 +88,7 @@ def repo_steps(base, upstream):
         Step("floor documents", script("floor_docs.py")),
         Step("MISTAKES.yaml", script("mistakes.py", "--commits", f"{base}..HEAD")),
         Step("language of each source file", script("source_language.py", "--base", base)),
+        Step("calls of rustc and cargo", script("rustc_uses.py", "--base", base)),
         Step("no key or token in a commit", script("no_secrets.py", base, "HEAD")),
     ]
 

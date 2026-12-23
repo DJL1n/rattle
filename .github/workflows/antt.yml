@@ -356,6 +356,16 @@ jobs:
           else
             python3 -B .github/scripts/source_language.py
           fi
+      # antt/, the proof checker, is Rust; every other call of rustc or cargo goes as the Rattle build takes over.
+      - name: The calls of rustc and cargo only become fewer
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            python3 -B .github/scripts/rustc_uses.py --base "$BASE"
+          else
+            python3 -B .github/scripts/rustc_uses.py
+          fi
       # It is one generated file: a stale copy only warns, on a pull request
       # and on main, so it never turns main red and holds the auto-merge bot.
       # land-pr.sh and the bot's checklist PR regenerate it.

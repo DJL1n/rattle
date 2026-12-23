@@ -178,6 +178,17 @@ CONTROLS = [
     ("scripts/source_language.py", "block.group(1), re.M)",
      "test_sh, re.M)",
      "test_source_language", "test_the_crates_are_read_from_test_sh"),
+    # A rise in the calls of rustc passes, and a fall is refused.
+    ("scripts/rustc_uses.py", "    if now > was:\n", "    if now < was:\n",
+     "test_rustc_uses", ("test_a_new_rustc_call_fails", "test_a_removed_call_cannot_return",
+                         "test_fewer_the_same_and_a_moved_call_pass")),
+    # A file that had lost its last call may have one again.
+    ("scripts/rustc_uses.py", "if new[path] and path in old and not old[path]:", "if new[path] and path not in old and path:",
+     "test_rustc_uses", ("test_a_new_rustc_call_fails", "test_a_removed_call_cannot_return",
+                         "test_fewer_the_same_and_a_moved_call_pass")),
+    # Any folder named antt is exempt.
+    ("scripts/rustc_uses.py", "path.startswith(EXEMPT) else kind", "any(e in path for e in EXEMPT) else kind",
+     "test_rustc_uses", "test_antt_is_exempt_and_nothing_else"),
     # A required document that is missing passes.
     ("scripts/floor_docs.py", "            problems.append(f\"{name}.yaml: missing, and every checkout holds it\")\n",
      "            pass\n",
