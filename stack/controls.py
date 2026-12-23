@@ -10806,6 +10806,18 @@ CONTROLS = [
     ("cloud-save", "cloud-save/src/remote.rs",
      "        // The headers sign the person in, so they are never printed.\n        f.debug_struct(\"Remote\")", "        f.debug_struct(\"Remote\").field(\"headers\", &self.headers)",
      "what_signs_a_person_in_is_not_printed"),
+    ("cloud-save", "cloud-save/src/remote.rs",
+     "if !Url::parse(url).map_err(failed)?.is_private() {", "if Url::parse(url).map_err(failed)?.host.is_empty() {",
+     "what_signs_a_person_in_does_not_cross_a_network_in_the_clear"),
+    ("client", "client/src/url.rs",
+     "self.host.eq_ignore_ascii_case(\"localhost\")", "self.host.starts_with(\"localhost\")",
+     "only_tls_and_this_machine_are_private"),
+    ("client", "client/src/url.rs",
+     "is_ok_and(|ip| ip.is_loopback())", "is_ok_and(|ip| ip.is_loopback() || ip.is_unspecified())",
+     "only_tls_and_this_machine_are_private"),
+    ("client", "client/src/url.rs",
+     "        self.secure || self.host", "        self.host",
+     "only_tls_and_this_machine_are_private"),
 ]
 
 

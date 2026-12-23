@@ -558,6 +558,18 @@ fn an_answer_that_is_not_one_is_never_an_empty_slot() {
 }
 
 #[test]
+fn what_signs_a_person_in_does_not_cross_a_network_in_the_clear() {
+    let made = |url: &str| Remote::new(url, "laptop", Options::default()).map(|_| ());
+    for url in ["https://game.example/saves", "http://localhost:8080/saves", "http://127.0.0.1/saves", "http://[::1]/saves"] {
+        assert_eq!(made(url), Ok(()), "{url}");
+    }
+    for url in ["http://game.example/saves", "http://192.168.0.7/saves", "http://localhost.game.example/saves"] {
+        assert_eq!(made(url), Err(Error::Unavailable("another machine is reached over https only".into())), "{url}");
+    }
+    assert!(matches!(made("game.example/saves"), Err(Error::Unavailable(_))));
+}
+
+#[test]
 fn what_signs_a_person_in_is_not_printed() {
     let remote = Remote::new("http://localhost/saves", "laptop", Options::default()).unwrap().header("Cookie", "secret");
     assert!(!format!("{remote:?}").contains("secret"));

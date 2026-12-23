@@ -5,6 +5,7 @@
 
 use crate::{check_device, check_slot, head, Error, Id, Save, Saves, Slot, Version};
 use client::request::Request;
+use client::url::Url;
 use client::{Options, Response};
 use json::Value;
 
@@ -22,8 +23,12 @@ pub struct Remote {
 impl Remote {
     /// `url` is where the routes are, such as `https://example.org/saves`. `device` is what the person will read when they
     /// have to choose ("Ann's laptop"); it may be empty. For `https`, `options` names the certificates to trust.
+    /// Plain `http` to another machine is refused, since anyone on the way could read the headers and sign in with them.
     pub fn new(url: &str, device: &str, options: Options) -> Result<Remote, Error> {
         check_device(device)?;
+        if !Url::parse(url).map_err(failed)?.is_private() {
+            return Err(Error::Unavailable("another machine is reached over https only".into()));
+        }
         Ok(Remote { url: url.trim_end_matches('/').to_string(), device: device.to_string(), headers: Vec::new(), options })
     }
 

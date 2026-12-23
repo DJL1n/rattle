@@ -26,6 +26,8 @@ let now = saves.save("slot-1", &data, &seen)?; // seen: the IDs of what this dev
 if now.len() > 1 { /* another device saved in the meantime: ask the person */ }
 ```
 
+The cookie or token goes out with every request, so `Remote::new` takes an `https` address, or plain `http` to this machine only.
+
 ## Conflicts
 
 A device may have been offline, and no clock can say which of two saves the person wants. So a slot holds versions, and each save and delete names the versions that the device has seen. Those are replaced. What it has not seen stays beside the new one, and every device then sees both, each with its time and the name of its device. Saving the choice, or a merge of both, with all the IDs from `load` settles it.
