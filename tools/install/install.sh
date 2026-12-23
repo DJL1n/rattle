@@ -132,7 +132,10 @@ check_destination() {
 }
 
 points_to_package() {
-  target=$(readlink "$bin_dir/$1" && printf .) || return 1
+  # In a signal trap, dash 0.5.10.2 can report the interrupted command's
+  # failure for a successful assignment. Check the sentinel instead.
+  target=$(readlink "$bin_dir/$1" && printf .) || :
+  case $target in *.) ;; *) return 1 ;; esac
   [ "${target%??}" = "$home/$package/$1" ]
 }
 
