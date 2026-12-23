@@ -33,5 +33,8 @@ fn main() -> u8 {
     if sorted.len() != 4 || !copy.is_empty() {
         return 4;
     }
-    sorted.as_slice()[3] + 22
+    if sorted.as_slice()[3] != 41 {
+        return 5;
+    }
+    42
 }

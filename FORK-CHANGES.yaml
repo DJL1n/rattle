@@ -887,3 +887,6 @@ files:
   - {"path": "rattle/compiler/proving/proof-terms/README.md", "change": "edited", "why": "A first value's law speaks of the `Global` allocator (#238)"}
   - {"path": "rattle/library/std/proofs/Collections/HeapFacts.antt", "change": "edited", "why": "A `BinaryHeap` takes an allocator (#238)"}
   - {"path": "rattle/compiler/proving/statements/src/writing.rt", "change": "edited", "why": "A first value's law speaks of the `Global` allocator (#238)"}
+  - {"path": "rattle/compiler/proving/statements/proofs/Answers/Writing.antt", "change": "edited", "why": "A first value's law speaks of the `Global` allocator (#238)"}
+  - {"path": "rattle/compiler/proving/statements/proofs/Invariants.antt", "change": "edited", "why": "A first value's law speaks of the `Global` allocator (#238)"}
+  - {"path": "rattle/compiler/proving/statements/proofs/Invariants/Writing.antt", "change": "edited", "why": "A first value's law speaks of the `Global` allocator (#238)"}
