@@ -69,20 +69,37 @@ A port that ships a package adds one line to the platform table in `install.sh` 
 
 ## What the checks show, and what they don't
 
-- **The signature** shows that `SHA256SUMS` was signed with the release key, which only `release.yml` holds. The sum then ties the package to it. Both together show that the package is the one the release workflow made. They don't show that the compiler is correct.
+- **The signature** shows that `SHA256SUMS` was signed with the release key. Only a run on a tag `v*` that the owner approved can read that key ([Making a release](#making-a-release)). The sum then ties the package to it. Both together show that the package is the one the release workflow made. They don't show that the compiler is correct.
 - **The compiler is unverified.** It links AnTT and musl and was built without checking proofs ([the README](../README.md#bootstrapping)), and nobody has rechecked its backend's proofs for a release with AnTT alone ([the recheck](../bootstrap/recheck/README.md)).
 - **`std/` is built without proofs**, so a program built with `--unproved`, as above, has no theorem. A proved build still goes through Bazel in a checkout ([Getting started](../README.md#getting-started)), with this compiler at `rattle/build/rattle`.
 - **An older release** is signed by the same key, so someone who controls the download can serve an older version in place of the latest. `--version` names the one you want, and `~/.rattle/rattle-x86_64-linux/VERSION` says which one you have.
 
 ## Making a release
 
-[`release.yml`](../../.github/workflows/release.yml) is started by hand on a tag `v*` of a commit of `main` (`gh workflow run release.yml --ref v0.1.0`; in this repository only `main` starts runs on a push). It takes the compiler that `bootstrap.yml` built from exactly the tag's sources (from the cache, so run `bootstrap.yml` on the tag first, `gh workflow run bootstrap.yml --ref v0.1.0`, if the commit has none), makes the package, signs `SHA256SUMS`, installs the result with the tag's own `install.sh`, builds and runs hello world with it, and uploads the package, `SHA256SUMS` and `SHA256SUMS.sig` to a **draft** release. Publishing the draft is the owner's decision.
+[`release.yml`](../../.github/workflows/release.yml) is started by hand on a tag `v*` of a commit of `main` (`gh workflow run release.yml --ref v0.1.0`; in this repository only `main` starts runs on a push). Its job waits, before any of its steps runs, until the owner approves it. Then it takes the compiler that `bootstrap.yml` built from exactly the tag's sources (from the cache, so run `bootstrap.yml` on the tag first, `gh workflow run bootstrap.yml --ref v0.1.0`, if the commit has none), makes the package, signs `SHA256SUMS`, installs the result with the tag's own `install.sh`, builds and runs hello world with it, and uploads the package, `SHA256SUMS` and `SHA256SUMS.sig` to a **draft** release. Publishing the draft is the owner's decision.
 
-The owner sets up the key once:
+The owner, who has admin access to the repository, sets up the environment and the key once, in this order:
 
-1. `ssh-keygen -t ed25519 -C openrattle-release -f release` makes `release` (private) and `release.pub`.
-2. A pull request sets `RELEASE_KEY` in `tools/install/install.sh` to the contents of `release.pub`.
-3. The private half, `release`, goes in the secret `RELEASE_SIGNING_KEY` of the GitHub environment `release`, which can be limited to tags `v*` and to the owner's approval. No other place holds it.
+1. In the repository's settings, under "Environments", the owner makes the environment `release` and sets its limits **before it holds the secret**:
+   - "Deployment branches and tags" is set to "Selected branches and tags", with one rule: ref type "Tag", name pattern `v*`. There is no rule for a branch.
+   - "Required reviewers" is selected, with the owner as the only reviewer. Any one reviewer in that list can approve a run.
+   - "Allow administrators to bypass configured protection rules" is deselected. GitHub selects it by default, and with it an administrator can start a waiting job that nobody approved.
+
+   "Save protection rules" saves them. If the environment is already there, the owner checks the same settings: GitHub makes a missing environment, with no limits, the first time a job names it.
+2. `ssh-keygen -t ed25519 -C openrattle-release -f release` makes `release` (private) and `release.pub`.
+3. A pull request sets `RELEASE_KEY` in `tools/install/install.sh` to the contents of `release.pub`.
+4. Only then does the private half, `release`, go in the secret `RELEASE_SIGNING_KEY` of the environment `release`, and never in a secret of the repository: `release.yml` would sign with a repository secret of that name just the same, and a run on any branch could read it. No other place holds it.
+
+Anyone can read the limits as GitHub saved them, and the owner does before step 4:
+
+```sh
+gh api repos/openrattleorg/rattle/environments/release
+gh api repos/openrattleorg/rattle/environments/release/deployment-branch-policies
+```
+
+The first must show `"can_admins_bypass": false` and a rule of type `required_reviewers` that names only the owner. The second must show one policy: `"name": "v*"` with `"type": "tag"`.
+
+**Both limits are required, and they come first.** A run uses the workflow files of its own branch or tag. So anyone who may push a branch can change `release.yml` there, take out its checks or print the secret, or add another workflow that names the environment, and start it. Nothing written in a workflow file protects the key. The environment's limits do: GitHub applies them before a job that names the environment starts, and no workflow file can change them. The tag limit refuses every run that is not on a tag `v*`, so a run on a branch gets no further, whatever its workflow file says. On a tag `v*` it refuses nothing, and such a tag can sit on any commit, so there the approval decides: the owner approves only after seeing, on the run's page, that it is on the tag they pushed and at the commit they tagged. `release.yml`'s own checks of the tag cannot stand in for that, because they run after the approval, and a changed file need not have them. A secret stored before both limits are set can be read by a run on any branch until they are, so a key that was stored early is replaced, not kept. The limits guard the key against people who can push. People with admin access to the repository can change them.
 
 `release.yml` refuses to sign when the secret is missing, or when its public half is not `RELEASE_KEY`.
 

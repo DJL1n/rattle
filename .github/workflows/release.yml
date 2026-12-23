@@ -15,13 +15,28 @@
 # the key written in it, and the sum), builds and runs hello world with what
 # it installed, and only then uploads the three files to a draft release.
 #
-# What the owner sets up once (rattle/docs/INSTALL.md, "Making a release"):
+# What the owner sets up once, in this order (rattle/docs/INSTALL.md, "Making
+# a release", names each setting):
+#   - the environment `release`, which MUST be limited to tags v* and MUST
+#     require the owner's approval before it holds the secret;
 #   - an ed25519 key: `ssh-keygen -t ed25519 -C openrattle-release -f release`;
 #   - its public half as RELEASE_KEY in tools/install/install.sh, by a pull request;
-#   - its private half as the secret RELEASE_SIGNING_KEY of the environment
-#     `release`, which can be limited to tags v* and to the owner's approval.
+#   - last, its private half as the secret RELEASE_SIGNING_KEY of that
+#     environment, never of the repository.
 # This workflow refuses to sign when the secret is missing, or when its public
 # half is not the one in install.sh.
+#
+# The environment's two limits keep the key safe; the checks in this file do
+# not. A run uses the workflow files of its own branch or tag, so anyone who
+# may push a branch can change this file there, take out its checks or print
+# the secret, or add another workflow that names the environment, and start
+# it. GitHub applies the environment's limits before the job starts, and no
+# workflow file can change them. The tag limit refuses every run on a branch.
+# On a tag it refuses nothing, and a tag v* can sit on any commit, so the
+# approval decides each run: the owner approves only after seeing that the run
+# is on the tag they pushed and at the commit they tagged. The approval is
+# asked before any step below has run. A secret stored before both limits are
+# set can be read by a run on any branch until they are.
 #
 # The compiler is the one bootstrap.yml built from exactly these sources, from
 # its cache; nothing else is taken. With no such entry it stops and says to
@@ -51,6 +66,9 @@ jobs:
     env:
       TAG: ${{ github.ref_name }}
     steps:
+      # The two checks of the ref below (a tag v*, a commit of main) tell
+      # someone who started the run on the wrong ref what is wrong. They do not
+      # guard the key: the environment's limits do (the top of this file).
       - name: The run is on a tag like v0.1.0
         run: |
           [[ $GITHUB_REF =~ ^refs/tags/v[0-9][0-9A-Za-z.+-]*$ ]] ||
