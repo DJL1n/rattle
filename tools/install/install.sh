@@ -61,6 +61,25 @@ REPOSITORY='https://github.com/openrattleorg/rattle'
 say() { printf 'rattle install: %s\n' "$*" >&2; }
 die() { say "error: $*"; exit 1; }
 
+suggest_path() {
+  case $bin_dir in
+    *:*|*[![:print:]]*) say "for a one-line PATH setting, choose a --bin-dir without colons or control characters"; return ;;
+  esac
+  case ":${PATH:-}:" in
+    *":$bin_dir:"*) say "rattle and cargo-rattle are on PATH, in $bin_dir"; return ;;
+  esac
+  say "$bin_dir is not on PATH; add it, for example with this line in ~/.profile:"
+  # shellcheck disable=SC2016 # $PATH is for the profile to expand
+  case $bin_dir in
+    *'$'*|*'`'*|*'"'*|*\\*|*'!'*)
+      # Use single quotes. For each apostrophe (octal 047), close the
+      # quotes, write the apostrophe in double quotes, and reopen them.
+      quoted=$(printf '%s\n' "$bin_dir" | awk '{gsub(/\047/, "\047\"\047\"\047"); print}')
+      printf '    export PATH=%s:"$PATH"\n' "'$quoted'" >&2 ;;
+    *) printf '    export PATH="%s:$PATH"\n' "$bin_dir" >&2 ;;
+  esac
+}
+
 # Resolve an absolute path before making any folders. Follow each link before
 # the next .., even when the last part of the path does not exist yet. Given
 # the resolved home and bin folder, check every step through a chain of links
@@ -408,12 +427,7 @@ main() {
   else
     say "installed in $home/$package"
   fi
-  case ":${PATH:-}:" in
-    *":$bin_dir:"*) say "rattle and cargo-rattle are on PATH, in $bin_dir" ;;
-    *) say "$bin_dir is not on PATH; add it, for example with this line in ~/.profile:"
-       # shellcheck disable=SC2016 # $PATH is for the profile to expand
-       printf '    export PATH="%s:$PATH"\n' "$bin_dir" >&2 ;;
-  esac
+  suggest_path
   say "next: cargo-rattle new hello && cd hello && cargo-rattle run   (tools/install/README.md)"
 }
 

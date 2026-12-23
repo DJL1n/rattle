@@ -216,6 +216,7 @@ class InstallTest(unittest.TestCase):
         self.assertNotEqual(done.returncode, 0, done.stderr)
         self.assertIn(words, done.stderr)
         self.assertFalse(os.path.lexists(self.bin / "rattle"), "installed despite: " + done.stderr)
+        self.assertFalse(os.path.lexists(self.bin / "cargo-rattle"), "installed despite: " + done.stderr)
         self.assertFalse((self.home / PACKAGE).exists(), "unpacked despite: " + done.stderr)
 
     # ---- what works -------------------------------------------------------
@@ -226,6 +227,24 @@ class InstallTest(unittest.TestCase):
         self.assertIn("is signed by the release key", done.stderr)
         self.assertIn("matches SHA256SUMS", done.stderr)
         self.assertIn("rattle install: installed v0.0.0-test in %s" % (self.home / PACKAGE), done.stderr.splitlines())
+
+    def test_the_profile_line_treats_the_bin_folder_as_text(self):
+        done = self.run_script()
+        self.assert_installed(done)
+        self.assertIn('    export PATH="%s:$PATH"' % self.bin, done.stderr.splitlines())
+        folder = self.tmp / """it's "my" $HOME `here` \\ !"""
+        done = self.run_script(extra=["--bin-dir", str(folder)])
+        self.assertEqual(done.returncode, 0, done.stderr)
+        quoted = str(folder).replace("'", """'"'"'""")
+        self.assertIn("    export PATH='%s':\"$PATH\"" % quoted, done.stderr.splitlines())
+
+    def test_the_profile_line_is_omitted_for_a_colon_or_control_character(self):
+        for name in ("a:b", "a\nb", "a\tb"):
+            with self.subTest(name=name):
+                done = self.run_script(extra=["--bin-dir", str(self.tmp / name)])
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertNotIn("export PATH=", done.stderr)
+                self.assertNotIn(name, done.stderr)
 
     def test_a_second_install_replaces_the_first(self):
         self.assert_installed(self.run_script())
