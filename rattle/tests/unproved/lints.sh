@@ -482,8 +482,8 @@ fn main() {
 }
 END
 finds doubtful.rs \
-    'doubtful.rs:28:10 warning: this expects `unused_mut`, and `lint` finds none here [unfulfilled_lint_expectations]' \
-    'doubtful.rs:30:10 warning: this expects `unused_variables`, and `lint` finds none here [unfulfilled_lint_expectations]'
+    'doubtful.rs:27:10 warning: this expects `unused_mut`, and `lint` finds none here [unfulfilled_lint_expectations]' \
+    'doubtful.rs:29:10 warning: this expects `unused_variables`, and `lint` finds none here [unfulfilled_lint_expectations]'
 
 cat > strict.rs <<'END'
 #![deny(unfulfilled_lint_expectations)]
