@@ -4,13 +4,16 @@
 #
 # hello.sh: builds and runs hello world with the `rattle` and `cargo-rattle`
 # on PATH, as someone who has just run install.sh would (#1371). Two ways:
-# `cargo-rattle new hello && cargo-rattle run`, and `rattle build` by hand with
-# the package's std/. Works in a new folder outside any checkout, and fails
-# unless each program prints what it should.
+# `cargo-rattle new hello && cd hello && cargo-rattle run`, the line that
+# install.sh ends with, and `rattle build` by hand with the package's std/.
+# Works in a new folder outside any checkout, and fails unless each program
+# prints what it should.
 set -euo pipefail
 
 # cargo-rattle takes a compiler named by $RATTLE_COMPILER, and a std named by
 # $RATTLE_STD, before the ones on PATH. This is a test of the ones on PATH.
+# A toolchain that ~/.rattle/settings.toml chooses comes before PATH too, so
+# the workflows run this with a new HOME.
 unset RATTLE_COMPILER RATTLE_STD
 
 rattle=$(command -v rattle) || { echo "hello.sh: rattle is not on PATH" >&2; exit 1; }
@@ -38,10 +41,9 @@ expect() {  # EXPECTED COMMAND...: runs it and compares what it prints
   fi
 }
 
-echo "== cargo-rattle new hello, then build and run it"
+echo "== cargo-rattle new hello && cd hello && cargo-rattle run"
 cargo-rattle new hello
-(cd hello && cargo-rattle build)
-(cd hello && expect "Hello, Rattle! Twice 21 is 42." ./target/debug/hello)
+(cd hello && expect "Hello, Rattle! Twice 21 is 42." cargo-rattle run)
 
 echo "== rattle build, by hand"
 mkdir by-hand
