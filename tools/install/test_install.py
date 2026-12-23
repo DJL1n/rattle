@@ -164,14 +164,21 @@ class InstallTest(unittest.TestCase):
         (self.release / "SHA256SUMS").write_text(sums)
         sign(signer or self.key, self.release / "SHA256SUMS")
 
-    def run_script(self, os_name="Linux", arch="x86_64", script=None, extra=()):
+    def run_script(self, os_name="Linux", arch="x86_64", script=None, extra=(), piped=False, options=None):
+        """Runs the script as a file, or PIPED into sh as the one command of INSTALL.md runs it."""
         env = dict(os.environ)
         env.update({"FAKE_OS": os_name, "FAKE_ARCH": arch, "HOME": str(self.tmp / "home"),
                     "PATH": "%s%s%s" % (self.fake_bin, os.pathsep, os.environ["PATH"])})
         for name in ("RATTLE_VERSION", "RATTLE_HOME", "RATTLE_BIN_DIR", "RATTLE_BASE_URL"):
             env.pop(name, None)
-        command = ["sh", str(script or self.script), "--base-url", self.release.as_uri()] + list(extra)
-        return subprocess.run(command, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        script = script or self.script
+        if options is None:
+            options = ["--base-url", self.release.as_uri()] + list(extra)
+        if piped:
+            return subprocess.run(["sh", "-s", "--"] + options, env=env, capture_output=True, text=True,
+                                  input=script.read_text())
+        return subprocess.run(["sh", str(script)] + options, env=env, capture_output=True, text=True,
+                              stdin=subprocess.DEVNULL)
 
     def assert_installed(self, done):
         self.assertEqual(done.returncode, 0, done.stderr)
@@ -226,6 +233,24 @@ class InstallTest(unittest.TestCase):
         self.assertNotIn(written, self.script.read_text())
         self.assert_installed(self.run_script())
 
+    def test_the_script_piped_into_sh_installs(self):
+        done = self.run_script(piped=True)
+        self.assert_installed(done)
+        self.assertIn("installed v0.0.0-test", done.stderr)
+
+    def test_help_lists_every_option_and_installs_nothing(self):
+        options = re.findall(r"^    (--[a-z-]+)\)", self.script.read_text(), re.MULTILINE)
+        self.assertEqual(options, ["--version", "--home", "--bin-dir", "--base-url"])
+        for piped in (False, True):
+            with self.subTest(piped=piped):
+                done = self.run_script(piped=piped, options=["--help"])
+                self.assertEqual((done.returncode, done.stderr), (0, ""))
+                lines = done.stdout.splitlines()
+                self.assertEqual(lines[0], "Installs the Rattle compiler from a release of openrattleorg/rattle:")
+                self.assertEqual(lines[-1], "later) and sha256sum or shasum are needed.")
+                self.assertEqual([line.split()[0] for line in lines if line.startswith("  --")], options)
+                self.assertFalse((self.tmp / "home").exists())
+
     # ---- planted faults ---------------------------------------------------
 
     def test_a_package_changed_after_signing_is_refused(self):
@@ -234,6 +259,10 @@ class InstallTest(unittest.TestCase):
         self.assertNotEqual(archive, changed)
         (self.release / ARCHIVE).write_bytes(changed)
         self.assert_refused(self.run_script(), "but SHA256SUMS says")
+
+    def test_a_changed_package_is_refused_when_the_script_is_piped_into_sh(self):
+        (self.release / ARCHIVE).write_bytes(tar_gz(good_entries(rattle="#!/bin/sh\necho 'planted'\n")))
+        self.assert_refused(self.run_script(piped=True), "but SHA256SUMS says")
 
     def test_a_sha256sums_changed_after_signing_is_refused(self):
         changed = tar_gz(good_entries(rattle="#!/bin/sh\necho 'planted'\n"))

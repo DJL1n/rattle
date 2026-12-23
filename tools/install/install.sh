@@ -2,28 +2,40 @@
 # Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
 #
-# Installs the Rattle compiler from a release of openrattleorg/rattle (#1371):
-#
-#     curl --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/openrattleorg/rattle/main/tools/install/install.sh | sh
-#
-# It picks the package for this machine, downloads SHA256SUMS and its
-# signature, checks the signature against the release key below, checks the
-# package's SHA-256 against SHA256SUMS, unpacks it into ~/.rattle and links
-# `rattle` and `cargo-rattle` into ~/.local/bin. It stops before it changes
-# anything when one of those checks fails. rattle/docs/INSTALL.md says what
-# the package holds and what the checks do and do not show.
-#
-# Options (or the variables in brackets):
-#   --version TAG     a release, such as v0.1.0 (RATTLE_VERSION; default: the latest)
-#   --home DIR        where packages are unpacked (RATTLE_HOME; default: ~/.rattle)
-#   --bin-dir DIR     where the links go (RATTLE_BIN_DIR; default: ~/.local/bin)
-#   --base-url URL    where the release's files are, in place of GitHub's
-#                     (RATTLE_BASE_URL; https:// or file:// only). The
-#                     signature is checked all the same.
-#
-# Only a POSIX shell, curl or wget, tar, gzip, ssh-keygen (OpenSSH 8.1 or
-# later) and sha256sum or shasum are needed.
+# Installs the Rattle compiler from a release of openrattleorg/rattle (#1371).
+# `usage` below says what it does, its options and what it needs, and --help
+# prints it. rattle/docs/INSTALL.md says what the package holds and what the
+# checks do and do not show.
 set -eu
+
+# Text in the script, not a comment read back from "$0": piped into sh, as the
+# one command runs it, the script has no file.
+usage() {
+  cat <<'EOF'
+Installs the Rattle compiler from a release of openrattleorg/rattle:
+
+    curl --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/openrattleorg/rattle/main/tools/install/install.sh | sh
+
+It picks the package for this machine, downloads SHA256SUMS and its
+signature, checks the signature against the release key written in this
+script, checks the package's SHA-256 against SHA256SUMS, unpacks it into
+~/.rattle and links `rattle` and `cargo-rattle` into ~/.local/bin. It stops
+before it changes anything when one of those checks fails.
+
+Options (or the variables in brackets). After the one command they follow
+`sh -s --`, as in `... | sh -s -- --version v0.1.0`:
+  --version TAG     a release, such as v0.1.0 (RATTLE_VERSION; default: the latest)
+  --home DIR        where packages are unpacked (RATTLE_HOME; default: ~/.rattle)
+  --bin-dir DIR     where the links go (RATTLE_BIN_DIR; default: ~/.local/bin)
+  --base-url URL    where the release's files are, in place of GitHub's
+                    (RATTLE_BASE_URL; https:// or file:// only). The
+                    signature is checked all the same.
+  -h, --help        print this and stop
+
+Only a POSIX shell, curl or wget, tar, gzip, ssh-keygen (OpenSSH 8.1 or
+later) and sha256sum or shasum are needed.
+EOF
+}
 
 # The key that signs a release's SHA256SUMS, as `ssh-keygen -Y sign` uses it:
 # its public half, the one line of release.pub, between the single quotes.
@@ -50,7 +62,7 @@ while [ $# -gt 0 ]; do
     --home) [ $# -ge 2 ] || die "--home needs a value"; home=$2; shift 2 ;;
     --bin-dir) [ $# -ge 2 ] || die "--bin-dir needs a value"; bin_dir=$2; shift 2 ;;
     --base-url) [ $# -ge 2 ] || die "--base-url needs a value"; base_url=$2; shift 2 ;;
-    -h|--help) sed -n '5,26p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) usage; exit 0 ;;
     *) die "unknown option $1 (see --help)" ;;
   esac
 done
