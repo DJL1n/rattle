@@ -64,7 +64,7 @@ CRATES=(
   "metrics:metrics:http,server,no_panic"
   "client:client:http,ws,server,tls,x509,crypto"
   "middleware:middleware:http,server,compress,no_panic"
-  "object-store:object_store:crypto,client"
+  "object-store:object_store:http,crypto,tls,x509,server,https,client"
   "log:log:http,json,server,datetime"
   "files:files:http,server,datetime,no_panic"
   "app:app:http,json,crypto,assets,server,datetime,files,compress"

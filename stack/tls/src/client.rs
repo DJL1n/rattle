@@ -16,9 +16,10 @@
 //!
 //! # What is offered, and what is missing
 //!
-//! One suite, `TLS_CHACHA20_POLY1305_SHA256`, and two groups: X25519 and secp256r1 (P-256), in that order of
-//! preference. AES-128-GCM is not used here yet, so it is not offered (RFC 9846 section 9.1 asks for it in a
-//! general client; this one is not that yet). The ClientHello has `server_name` (not for an IP address, RFC 6066
+//! Two suites, `TLS_CHACHA20_POLY1305_SHA256` and `TLS_AES_128_GCM_SHA256` (the one that RFC 9846 section 9.1 makes
+//! a MUST; some servers take only AES-GCM), and two groups: X25519 and secp256r1 (P-256), both in that order of
+//! preference. ChaCha20-Poly1305 is first because it is about ten times faster here: `crypto::gcm` has no table and
+//! no processor instruction. AES-256-GCM is not offered, since it needs SHA-384. The ClientHello has `server_name` (not for an IP address, RFC 6066
 //! section 3), `supported_versions` (1.3 only), `supported_groups`, `key_share`, `signature_algorithms` (what the
 //! verifier says it can check) and `ALPN` if names were given; no PSK, no 0-RTT, no client certificate, no
 //! compression.
@@ -47,6 +48,7 @@
 //! | `WaitServerHello` | `ServerHello` | suite, version, session id echo, group and key share checked; keys derived |
 //! | `WaitServerHello` | `HelloRetryRequest`, the first | a second hello with a share for that group and the cookie |
 //! | `WaitServerHello` | a second `HelloRetryRequest` | `unexpected_message` (section 4.1.4) |
+//! | `WaitServerHello` | after a request, a `ServerHello` with another suite | `illegal_parameter` (section 4.1.4) |
 //! | `WaitServerHello` | a request that asks for nothing, or for a group not offered or sent | `illegal_parameter` |
 //! | `WaitEncryptedExtensions` | `EncryptedExtensions` | ALPN kept; another extension: `unsupported_extension` |
 //! | `WaitCertificate` | `Certificate` | a context: `illegal_parameter`; entry extensions: `unsupported_extension` |
@@ -88,14 +90,16 @@ use crate::connection::{Limits, Random, Truncated};
 use crate::error::{Alert, AlertDescription, Error, Result};
 use crate::extension::{self, Extension, KeyShareEntry, types};
 use crate::handshake::{self, Message, types as handshake_types};
+use crate::negotiate::CIPHER_SUITE;
 use crate::quic::Layer;
 use crate::reader::Writer;
+use crate::record::Suite;
 use crate::recordlayer::{Event, RecordLayer};
 use crate::schedule::{EarlySecret, HandshakeSecret, TrafficSecret, Transcript};
 use crate::server::{self, ServerHello, ServerKeyShare};
 
-/// The suite that is offered.
-pub const CIPHER_SUITE: u16 = 0x1303;
+/// The suites that are offered over records, the preferred one first. QUIC offers [`CIPHER_SUITE`] alone.
+pub const SUITES: [Suite; 2] = [Suite::ChaCha20Poly1305, Suite::Aes128Gcm];
 /// X25519, the group of preference.
 pub const GROUP: u16 = 0x001d;
 /// secp256r1 (P-256): the group that RFC 9846 section 9.1 makes a MUST, and the one of PostgreSQL before 18.
@@ -281,6 +285,8 @@ pub struct ClientConnection {
     /// The private key of each share that was sent, and its group.
     shares: Vec<([u8; 32], u16)>,
     retried: bool,
+    /// The suite of the HelloRetryRequest, if there was one.
+    retry_suite: Option<u16>,
     /// Extension types that `EncryptedExtensions` may also carry (for the traces: none in real use).
     also_allowed: Vec<u16>,
     flight: Option<Flight>,
@@ -330,13 +336,14 @@ fn public_value(secret: &[u8; 32], group: u16) -> Result<Vec<u8>> {
     }
 }
 
-/// The ClientHello message (section 4.2.2). `shares` are the public values to send, each with its group,
+/// The ClientHello message (section 4.2.2). `suites` are the codes to offer, `shares` are the public values to send, each with its group,
 /// `params` the transport parameters of QUIC, `cookie` what a HelloRetryRequest gave.
 fn write_hello(
     config: &ClientConfig,
     params: Option<&[u8]>,
     random: &[u8; 32],
     session_id: &[u8],
+    suites: &[u16],
     shares: &[(u16, Vec<u8>)],
     cookie: Option<&[u8]>,
 ) -> Result<Vec<u8>> {
@@ -369,7 +376,9 @@ fn write_hello(
         Ok(())
     })?;
     w.vec(2, 2, |w| {
-        w.u16(CIPHER_SUITE);
+        for suite in suites {
+            w.u16(*suite);
+        }
         Ok(())
     })?;
     w.vec(1, 1, |w| {
@@ -413,9 +422,11 @@ impl ClientConnection {
         for (secret, group) in &shares {
             public.push((*group, public_value(secret, *group).map_err(|e| StartError::BadConfig(e.reason()))?));
         }
-        let hello = write_hello(&config, layer.our_params(), &hello_random, &session_id, &public, None)
+        // The packet protection of `quic` has ChaCha20-Poly1305 alone, so QUIC offers no other suite.
+        let suites = if layer.is_quic() { vec![CIPHER_SUITE] } else { SUITES.map(Suite::code).to_vec() };
+        let hello = write_hello(&config, layer.our_params(), &hello_random, &session_id, &suites, &public, None)
             .map_err(|e| StartError::BadConfig(e.reason()))?;
-        Ok(ClientConnection::start(config, random, layer, hello, hello_random, session_id, shares, vec![CIPHER_SUITE]))
+        Ok(ClientConnection::start(config, random, layer, hello, hello_random, session_id, shares, suites))
     }
 
     fn start(
@@ -448,6 +459,7 @@ impl ClientConnection {
             suites,
             shares,
             retried: false,
+            retry_suite: None,
             also_allowed: Vec::new(),
             flight: None,
             alpn: None,
@@ -671,6 +683,12 @@ impl ClientConnection {
         if hello.is_hello_retry_request() {
             return self.on_retry(message, &hello);
         }
+        // Section 4.1.4: the suite of the request is the one that the server then uses.
+        if self.retry_suite.is_some_and(|asked| asked != hello.cipher_suite) {
+            return Err(Error::illegal("a cipher suite that is not the one of the HelloRetryRequest"));
+        }
+        let suite = Suite::from_code(hello.cipher_suite)
+            .ok_or_else(|| Error::illegal("a cipher suite that this client does not have"))?;
         if hello.pre_shared_key.is_some() {
             return Err(Error::new(AlertDescription::UnsupportedExtension, "a pre_shared_key that was not offered"));
         }
@@ -700,6 +718,7 @@ impl ClientConnection {
         let handshake = EarlySecret::without_psk().into_handshake(&shared);
         let hash = self.transcript.hash();
         let (client, server) = (handshake.client_traffic(&hash), handshake.server_traffic(&hash));
+        self.layer.use_suite(suite);
         self.layer.set_read_keys(&server)?;
         self.layer.prepare_write_keys(&client);
         self.flight = Some(Flight { handshake, client, server });
@@ -738,11 +757,20 @@ impl ClientConnection {
             shares.push((*group, public_value(secret, *group)?));
         }
         let params = self.layer.our_params();
-        let second = write_hello(&self.config, params, &self.hello_random, &self.session_id, &shares, request.cookie)?;
+        let second = write_hello(
+            &self.config,
+            params,
+            &self.hello_random,
+            &self.session_id,
+            &self.suites,
+            &shares,
+            request.cookie,
+        )?;
         transcript.add(&second).map_err(|_| internal("the transcript refused a ClientHello"))?;
         self.layer.write_handshake(&second)?;
         self.transcript = transcript;
         self.retried = true;
+        self.retry_suite = Some(request.cipher_suite);
         Ok(())
     }
 

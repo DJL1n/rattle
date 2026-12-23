@@ -1,8 +1,8 @@
 //! `https://` and `wss://` against a live `openssl s_server`, over loopback, with a test CA that each test makes
 //! with `openssl req` and `openssl x509` and throws away.
 //!
-//! What the client offers today is ChaCha20-Poly1305 with X25519 or P-256 key exchange, so the server is started with
-//! the suite and one group (`-ciphersuites TLS_CHACHA20_POLY1305_SHA256 -groups X25519`); AES-GCM is not here yet. Where `openssl` is not installed (or is not OpenSSL 3.0 or newer) a
+//! The server is started with one suite and one group (`-ciphersuites TLS_CHACHA20_POLY1305_SHA256 -groups X25519`), and
+//! in one test with the other two that the client offers, AES-128-GCM and P-256. Where `openssl` is not installed (or is not OpenSSL 3.0 or newer) a
 //! test prints why and passes: a skip, not a check. The tests need to start a process, which Rattle's `std` cannot,
 //! so they are built only where a panic unwinds (as the live tests of `tls`), and only on Unix, for the socket
 //! that the server listens on.
@@ -262,8 +262,8 @@ mod behind {
     }
 }
 
-/// `openssl s_server` behind a loopback port. It speaks TLS 1.3 with the one suite and the one group that this client
-/// offers. Dropped, it is stopped.
+/// `openssl s_server` behind a loopback port. It speaks TLS 1.3 with ChaCha20-Poly1305 and X25519, unless `mode` says
+/// other ones (the last option counts). Dropped, it is stopped.
 ///
 /// The server listens where [`behind`] says, and this test holds the port and passes the bytes on. So no test picks a
 /// port and gives it up again for a server to take, which another test could take first.
@@ -393,6 +393,23 @@ fn a_get_over_https_gives_the_file_for_each_kind_of_leaf_key() {
             assert_eq!(answer.body, body, "{name} {host}");
         }
     }
+}
+
+/// Some services take AES-GCM only, with P-256 only. The page is longer than one record.
+#[test]
+fn a_server_with_aes_128_gcm_and_p256_only_gives_the_file() {
+    live!();
+    let folder = Folder::new();
+    let ca = make_ca(&folder.0, "ca", "Test CA");
+    let leaf = make_leaf(&folder.0, "leaf", Kind::P256, "DNS:localhost", When::Valid, &ca);
+    let body = page(3000);
+    std::fs::write(folder.0.join("page.txt"), &body).unwrap();
+    let mode = ["-WWW", "-ciphersuites", "TLS_AES_128_GCM_SHA256", "-groups", "P-256"];
+    let server = Server::start(&folder.0, &leaf, None, &mode, false);
+    let url = format!("https://localhost:{}/page.txt", server.port);
+    let answer = send(&get(&url), &options_with(roots_of(&[&ca]))).unwrap();
+    assert_eq!(answer.status, 200);
+    assert!(answer.body == body, "{} bytes came", answer.body.len());
 }
 
 #[test]

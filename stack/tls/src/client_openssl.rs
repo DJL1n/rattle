@@ -109,33 +109,48 @@ fn listening_port(server: &Server) -> u16 {
 
 #[test]
 fn the_client_finishes_with_openssl_s_server_and_sends_lines_across_key_updates() {
-    live(false, None);
+    live(false, None, CHACHA20);
 }
 
 /// A server that has only P-256 (`-groups P-256`, as PostgreSQL before 18 has one group): the first hello has a
 /// share for it, so there is no HelloRetryRequest.
 #[test]
 fn the_client_finishes_with_an_openssl_s_server_that_has_only_p256_without_a_retry() {
-    live(false, Some("P-256"));
+    live(false, Some("P-256"), CHACHA20);
 }
 
 /// The same server and a hello with no share: it asks for P-256, and the client answers with a P-256 share.
 #[test]
 fn the_client_that_sends_no_share_answers_the_retry_request_of_a_p256_only_openssl() {
-    live(true, Some("P-256"));
+    live(true, Some("P-256"), CHACHA20);
 }
 
 /// The hello has no share: `s_server` has to send a HelloRetryRequest (section 4.2.8), and the client answers it.
 #[test]
 fn the_client_that_sends_no_share_answers_the_hello_retry_request_of_openssl() {
-    live(true, None);
+    live(true, None, CHACHA20);
 }
 
-fn live(ask_for_retry: bool, groups: Option<&str>) {
+/// A server with AES-128-GCM only, and P-256 only: what some storage and sign-in services accept.
+#[test]
+fn the_client_finishes_with_an_openssl_s_server_that_has_only_aes_128_gcm_and_p256() {
+    live(false, Some("P-256"), AES_128_GCM);
+}
+
+/// The same suite after a HelloRetryRequest, which names it first.
+#[test]
+fn the_client_answers_the_retry_request_of_an_openssl_that_has_only_aes_128_gcm() {
+    live(true, None, AES_128_GCM);
+}
+
+const CHACHA20: &str = "TLS_CHACHA20_POLY1305_SHA256";
+const AES_128_GCM: &str = "TLS_AES_128_GCM_SHA256";
+
+fn live(ask_for_retry: bool, groups: Option<&str>, suite: &str) {
     if !openssl_is_usable() {
         return;
     }
-    let name = format!("rattle-tls-client-{}-{}-{}", std::process::id(), ask_for_retry, groups.unwrap_or("any"));
+    let name = format!("rattle-tls-client-{}-{suite}-{ask_for_retry}-{}", std::process::id(), groups.unwrap_or("any"));
     let folder = Folder(std::env::temp_dir().join(name));
     std::fs::create_dir_all(&folder.0).unwrap();
     let (key_path, cert_path) = (folder.0.join("key.der"), folder.0.join("cert.der"));
@@ -173,7 +188,7 @@ fn live(ask_for_retry: bool, groups: Option<&str>) {
     // test-port-picked-then-dropped). Without `-quiet` the server also prints its session details; `line` skips them.
     let mut child = Command::new("openssl")
         .args(["s_server", "-accept", "127.0.0.1:0", "-tls1_3"])
-        .args(["-ciphersuites", "TLS_CHACHA20_POLY1305_SHA256", "-alpn", "h2,http/1.1"])
+        .args(["-ciphersuites", suite, "-alpn", "h2,http/1.1"])
         .args(["-cert", cert_arg, "-certform", "DER", "-key", key_arg, "-keyform", "DER"])
         .args(groups.map(|g| ["-groups", g]).iter().flatten())
         .stdin(Stdio::piped())

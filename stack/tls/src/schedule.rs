@@ -73,6 +73,8 @@ use std::fmt;
 pub const HASH_LEN: usize = 32;
 /// The length of a write key of ChaCha20-Poly1305.
 pub const KEY_LEN: usize = 32;
+/// Bytes in an AES-128-GCM write key.
+pub const AES_128_KEY_LEN: usize = 16;
 /// The length of a write IV of ChaCha20-Poly1305 (the size of its nonce).
 pub const IV_LEN: usize = 12;
 
@@ -275,6 +277,14 @@ impl TrafficSecret {
         expand(&self.0, KEY, &[], &mut key);
         expand(&self.0, IV, &[], &mut iv);
         Keys { key, iv }
+    }
+
+    /// The write key of an AES-128-GCM suite: the same derivation as in `keys` for 16 bytes (section 7.3), which is
+    /// not the start of the longer key. The IV is the one of `keys`.
+    pub fn aes_128_key(&self) -> [u8; AES_128_KEY_LEN] {
+        let mut short = [0u8; AES_128_KEY_LEN];
+        expand(&self.0, KEY, &[], &mut short);
+        short
     }
 
     /// The key that signs this side's Finished (section 4.5.3): from the handshake traffic secret.
@@ -551,16 +561,14 @@ mod tests {
 
     #[test]
     fn rfc_8448_write_ivs_and_keys() {
-        // The RFC's traces use AES-128-GCM: the IV is 12 bytes as ours, the key 16 bytes, not 32. The key is made
-        // by the same function with another length, so that is what is compared.
+        // The RFC's traces use AES-128-GCM: the key is 16 bytes.
         for trace in TRACES {
             for (what, secret, key, iv) in trace.keys {
                 let secret = unhex32(secret);
                 let mut got_iv = [0u8; IV_LEN];
                 expand(&secret, IV, &[], &mut got_iv);
                 assert_eq!(got_iv[..], unhex(iv)[..], "{}: {what} iv", trace.name);
-                let mut got_key = [0u8; 16];
-                expand(&secret, KEY, &[], &mut got_key);
+                let got_key = TrafficSecret(secret).aes_128_key();
                 assert_eq!(got_key[..], unhex(key)[..], "{}: {what} key", trace.name);
             }
         }

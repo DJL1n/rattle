@@ -16,6 +16,7 @@ mod tests {
     use crate::error::{Alert, AlertDescription as A};
     use crate::extension::{self, Extension, KeyShareEntry, types};
     use crate::handshake::{self, MessageReader, types as ht};
+    use crate::record::Suite;
     use crate::recordlayer::{Event, RecordLayer};
     use crate::schedule::{EarlySecret, TrafficSecret, Transcript};
     use crate::server::{self, CertificateEntryOut};
@@ -68,6 +69,8 @@ mod tests {
     #[derive(Clone)]
     struct Opts {
         suite: u16,
+        /// The suite of a HelloRetryRequest: None is the one of the ServerHello.
+        retry_suite: Option<u16>,
         group: u16,
         /// The version that `supported_versions` of the ServerHello selects.
         version: u16,
@@ -116,7 +119,8 @@ mod tests {
     impl Opts {
         fn honest() -> Opts {
             Opts {
-                suite: CIPHER_SUITE,
+                suite: Suite::ChaCha20Poly1305.code(),
+                retry_suite: None,
                 group: GROUP,
                 version: 0x0304,
                 echo: None,
@@ -251,7 +255,7 @@ mod tests {
                 }
                 let request = server::write_hello_retry_request(
                     &echo,
-                    self.o.suite,
+                    self.o.retry_suite.unwrap_or(self.o.suite),
                     self.o.retry_group,
                     self.o.retry_cookie.as_deref(),
                 )
@@ -312,6 +316,8 @@ mod tests {
             let (client_hs, server_hs) = (handshake.client_traffic(&hash), handshake.server_traffic(&hash));
             self.layer.write_handshake(&server_hello).unwrap();
             self.layer.write_compatibility_ccs().unwrap();
+            // (a suite that is neither is one that the client must refuse before it needs a key)
+            self.layer.use_suite(Suite::from_code(self.o.suite).unwrap_or(Suite::ChaCha20Poly1305));
             self.layer.set_write_keys(&server_hs);
             self.layer.set_read_keys(&client_hs).unwrap();
             let mut finished_hash = None;
@@ -464,7 +470,7 @@ mod tests {
         let out = c.output();
         let hello = ClientHello::parse_message(&out[5..]).expect("the strict reader takes it");
         assert_eq!((out[0], out[1..3].to_vec()), (22, vec![3, 3]));
-        assert_eq!(hello.cipher_suites.iter().collect::<Vec<_>>(), [CIPHER_SUITE]);
+        assert_eq!(hello.cipher_suites.iter().collect::<Vec<_>>(), [0x1303, 0x1301]);
         assert_eq!(hello.supported_versions.unwrap().iter().collect::<Vec<_>>(), [0x0304]);
         assert_eq!(hello.supported_groups.unwrap().iter().collect::<Vec<_>>(), [GROUP, SECP256R1]);
         assert_eq!(hello.signature_algorithms.unwrap().iter().collect::<Vec<_>>(), [ECDSA_SECP256R1_SHA256]);
@@ -568,6 +574,54 @@ mod tests {
                 got_down.extend(c.read(1 << 20));
             }
             assert_eq!((got_up, got_down), (up, down), "chunk {chunk}");
+        }
+    }
+
+    /// A server that chooses AES-128-GCM: the handshake, data both ways and a key update both ways, with and without
+    /// a HelloRetryRequest before it.
+    #[test]
+    fn a_server_that_chooses_aes_128_gcm_is_served_with_it() {
+        for retry in [false, true] {
+            let mut config = harness::config(pinned());
+            config.ask_for_retry = retry;
+            config.limits.rekey_after = 2;
+            let mut c = client_with(config);
+            let mut o = Opts::honest();
+            o.suite = Suite::Aes128Gcm.code();
+            o.retries = u32::from(retry);
+            let mut f = Fake::new(o);
+            handshake_with(&mut c, &mut f, 1 << 20).unwrap();
+            assert_eq!(c.status(), Status::Connected { alpn: Some(b"h2".to_vec()) });
+            assert_eq!((f.client_finished, harness::retried(&c)), (Some(true), retry));
+            for round in 0..5u8 {
+                c.write(&[round; 10]).unwrap();
+                f.on_bytes(&c.output());
+                f.send_data(&[round; 20]);
+                feed(&mut c, &f.take(), 7).unwrap();
+                assert_eq!(c.read(100), vec![round; 20], "round {round}");
+            }
+            let sent: Vec<u8> = (0..5u8).flat_map(|round| [round; 10]).collect();
+            assert_eq!(f.data, sent);
+            assert!(f.client_messages.contains(&ht::KEY_UPDATE), "{:?}", f.client_messages);
+        }
+    }
+
+    #[test]
+    fn the_suite_of_a_retry_request_is_the_suite_of_the_server_hello_after_it() {
+        let (aes, chacha) = (Suite::Aes128Gcm.code(), Suite::ChaCha20Poly1305.code());
+        for (asked, chosen) in [(aes, chacha), (chacha, aes), (aes, aes), (chacha, chacha), (0x1302, chacha)] {
+            let mut config = harness::config(pinned());
+            config.ask_for_retry = true;
+            let mut c = client_with(config);
+            let mut o = Opts::honest();
+            (o.retries, o.retry_suite, o.suite) = (1, Some(asked), chosen);
+            let result = handshake_with(&mut c, &mut Fake::new(o), 1 << 20);
+            if asked == chosen {
+                assert!(result.is_ok(), "{asked:#x}");
+            } else {
+                let alert = result.expect_err("another suite than the request's").alert.description;
+                assert_eq!(alert, A::IllegalParameter, "{asked:#x} then {chosen:#x}");
+            }
         }
     }
 
@@ -774,7 +828,7 @@ mod tests {
     #[test]
     fn a_server_hello_with_a_bad_field_is_refused_with_the_alert_of_that_field() {
         let cases: [(&str, Box<dyn Fn(&mut Opts)>, A); 9] = [
-            ("a suite that was not offered", Box::new(|o| o.suite = 0x1301), A::IllegalParameter),
+            ("a suite that was not offered", Box::new(|o| o.suite = 0x1302), A::IllegalParameter),
             ("a group that was not sent", Box::new(|o| o.group = 0x0018), A::IllegalParameter),
             ("a short share", Box::new(|o| o.share = Some(vec![5; 31])), A::IllegalParameter),
             ("an all-zero share", Box::new(|o| o.share = Some(vec![0; 32])), A::IllegalParameter),
@@ -1485,12 +1539,29 @@ mod tests {
     }
 
     #[test]
+    fn a_suite_that_this_client_has_but_did_not_offer_is_refused() {
+        let hello = unhex(items(3, "client")[0].payload);
+        // The server of the trace chooses 0x1301.
+        for (offered, taken) in [(0x1303, false), (0x1301, true)] {
+            let config = harness::config(pinned());
+            let random = Box::new(Scripted::new(1));
+            let mut c = harness::from_hello(config, random, hello.clone(), Vec::new(), [7; 32], vec![offered]);
+            let result = feed(&mut c, &unhex(items(3, "server")[0].record), 1 << 20);
+            if taken {
+                assert!(result.is_ok(), "{offered:#x}");
+            } else {
+                let alert = result.expect_err("a suite that was not offered").alert.description;
+                assert_eq!(alert, A::IllegalParameter, "{offered:#x}");
+            }
+        }
+    }
+
+    #[test]
     fn the_client_of_rfc_8448_section_3_derives_the_same_secrets_and_writes_the_same_finished() {
         let trace = &crate::rfc8448_vectors::TRACE_3;
         let hello = unhex(items(3, "client")[0].payload);
         let server_hello = unhex(items(3, "server")[0].payload);
         let flight = unhex(items(3, "server")[1].payload);
-        let finished = unhex(items(3, "client")[1].payload);
         // The client's private key, from the RFC: its public key is the share in the trace's ClientHello.
         let private: [u8; 32] =
             unhex("49af42ba7f7994852d713ef2784bcbcaa7911de26adc5642cb634540e7ea5005").try_into().unwrap();
@@ -1505,10 +1576,9 @@ mod tests {
         harness::also_allow(&mut c, 0x001c);
         // The hello goes out as the trace has it (the record header of the trace says 3.1, ours 3.3).
         assert_eq!(c.output()[5..], hello[..]);
-        for message in [server_hello.clone()].into_iter().chain(messages(&flight)) {
-            let mut reader = MessageReader::new(1 << 20);
-            reader.feed(&message).unwrap();
-            c.on_message(reader.next_message().unwrap().unwrap()).unwrap();
+        // The records of the trace as they are, the flight protected with AES-128-GCM.
+        for item in &items(3, "server")[..2] {
+            feed(&mut c, &unhex(item.record), 1 << 20).unwrap();
         }
         assert_eq!(c.status(), Status::Connected { alpn: None });
         // The bytes that were signed: the hash is made here from the messages of the trace.
@@ -1521,14 +1591,8 @@ mod tests {
         expected.extend_from_slice(b"TLS 1.3, server CertificateVerify\0");
         expected.extend_from_slice(&crypto::sha2::sha256(&transcript));
         assert_eq!(*signed.lock().unwrap(), expected);
-        // Our Finished, opened with the client handshake traffic secret of the RFC, is the Finished of the trace.
-        let secret = TrafficSecret::from_bytes(unhex(trace.client_handshake_traffic).try_into().unwrap());
-        let out = c.output();
-        let mut opener = crate::record::Opener::new(&secret);
-        let opened = opener.open(&out).unwrap();
-        assert_eq!(opened.content_type, crate::plaintext::ContentType::Handshake);
-        assert_eq!(opened.content, finished);
-        assert_eq!(5 + u16::from_be_bytes([out[3], out[4]]) as usize, out.len());
+        // Our Finished is the record of the trace, byte for byte.
+        assert_eq!(c.output(), unhex(items(3, "client")[1].record));
         // The application secrets are those of the RFC, for the client's writing and the server's.
         let (write, read) = harness::secrets(&c).unwrap();
         assert_eq!(write[..], unhex(trace.client_application_traffic)[..]);

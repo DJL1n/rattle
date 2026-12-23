@@ -61,6 +61,7 @@ use crate::error::{Alert, AlertDescription, Error, Result};
 use crate::extension::{Extensions, types};
 use crate::handshake::{Message, MessageReader, types as handshake_types};
 use crate::reader::Reader;
+use crate::record::Suite;
 use crate::recordlayer::{Event, RecordLayer};
 use crate::schedule::TrafficSecret;
 
@@ -151,6 +152,13 @@ impl Layer {
     pub(crate) fn set_ccs_window(&mut self, open: bool) {
         if let Layer::Records(records) = self {
             records.set_ccs_window(open);
+        }
+    }
+
+    /// The suite of the keys that come next. (QUIC has only [`CIPHER_SUITE`], and its keys are made in `quic`)
+    pub(crate) fn use_suite(&mut self, suite: Suite) {
+        if let Layer::Records(records) = self {
+            records.use_suite(suite);
         }
     }
 

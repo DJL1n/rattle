@@ -77,7 +77,7 @@ use crate::handshake::{Message, MessageReader};
 use crate::plaintext::{
     self, ContentType, Protection, RecordHeader, HEADER_LEN, LEGACY_VERSION, MAX_PLAINTEXT_LEN,
 };
-use crate::record::{OpenError, Opener, SealError, Sealer};
+use crate::record::{OpenError, Opener, SealError, Sealer, Suite};
 use crate::schedule::TrafficSecret;
 
 /// What the read side found.
@@ -102,6 +102,8 @@ pub struct RecordLayer {
     /// True once the header in `input` has been judged.
     judged: bool,
     messages: MessageReader,
+    /// The cipher of both sides, from the first keys on.
+    suite: Suite,
     /// `None` until the peer's handshake keys are set.
     read: Option<Opener>,
     /// True once a record has opened under the current keys of `read`.
@@ -148,6 +150,7 @@ impl RecordLayer {
             input: Vec::new(),
             judged: false,
             messages: MessageReader::new(max_message),
+            suite: Suite::ChaCha20Poly1305,
             read: None,
             confirmed: false,
             write: None,
@@ -336,6 +339,12 @@ impl RecordLayer {
         }
     }
 
+    /// Sets the cipher suite of the keys that are set after this call; before it, ChaCha20-Poly1305. A connection has
+    /// one suite, so a client calls this once, with the suite of the ServerHello, before its first keys.
+    pub fn use_suite(&mut self, suite: Suite) {
+        self.suite = suite;
+    }
+
     /// Sets the keys of the read side. A handshake message must end exactly at the end of its record before a
     /// key change (section 5.1): if any part of one is waiting, the connection fails with `unexpected_message`.
     /// The caller sets the keys as soon as it has taken the message that changes them, before it offers more
@@ -351,7 +360,7 @@ impl RecordLayer {
         // From plain to the first keys: nothing has opened yet. A later change (keys of the application
         // data, a KeyUpdate) follows a record that opened, so the connection stays confirmed.
         self.confirmed = self.read.is_some();
-        self.read = Some(Opener::new(secret));
+        self.read = Some(Opener::with_suite(self.suite, secret));
         if self.input.len() >= HEADER_LEN {
             self.judged = false;
             self.judge()?;
@@ -363,7 +372,7 @@ impl RecordLayer {
 
     /// Sets the keys of the write side: every record after this call is protected.
     pub fn set_write_keys(&mut self, secret: &TrafficSecret) {
-        self.write = Some(Sealer::new(secret));
+        self.write = Some(Sealer::with_suite(self.suite, secret));
     }
 
     fn put(&mut self, content_type: ContentType, content: &[u8]) -> Result<()> {
