@@ -221,7 +221,9 @@ jobs:
           umask 077
           key=$RUNNER_TEMP/signing-key
           trap 'rm -f "$key"' EXIT
-          printf '%s\n' "$SIGNING_KEY" > "$key"
+          # Without carriage returns: a key pasted from a Windows editor has
+          # them, and ssh-keygen reads none of it.
+          printf '%s\n' "$SIGNING_KEY" | tr -d '\r' > "$key"
           # The key in install.sh is the one users' copies check against.
           written=$(sed -n "s/^RELEASE_KEY='\(.*\)'$/\1/p" "$GITHUB_WORKSPACE/tools/install/install.sh" | cut -d' ' -f1-2)
           # By itself, not in a pipe: a key that cannot be read must stop the
