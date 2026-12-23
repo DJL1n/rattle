@@ -62,8 +62,10 @@ A port that ships a package adds one line to the platform table in `install.sh` 
 
 - `rattle`, the compiler that [`bootstrap.yml`](../../.github/workflows/bootstrap.yml) built at the tag's commit, with no seed;
 - `std/`, the code of the standard library's seven crates (`core`, `os`, `access`, `heap`, `global`, `alloc`, `std`), built without proofs as [Building without proofs](../../rattle/README.md#building-without-proofs) does;
-- `cargo-rattle`;
+- `cargo-rattle`, as it is at the tag's commit;
 - `VERSION` (the tag, the commit, and the compiler's SHA-256), `LICENSE`, `NOTICE`, and under `licenses/` every license and notice file of `rattle/` and `antt/`, at its path.
+
+**It does not yet hold every notice of what is linked into the compiler.** `rattle` is linked statically: besides this repository's code it holds the Rust standard library, musl, LLVM's unwinder and the crates that AnTT depends on. [`rattle/bootstrap/notices.sh`](../../rattle/bootstrap/notices.sh) gathers the licenses and notices of all of that into `build/notices`, and says that the folder has to go wherever the compiler goes. No workflow runs that script, so the package has only what is in this repository: musl's and the unwinder's texts are under `licenses/rattle/bootstrap/`, and the Rust standard library's (`COPYRIGHT-library.html` and its license texts) and each outside crate's are missing. What a published release must hold is the owner's decision; until it is made this stays an open step of the checklist's row.
 
 [`package.sh`](package.sh) makes it, and the same inputs give the same bytes, whatever the umask and whatever an earlier build left in `bazel-bin` (checked by running it twice, the second time under another umask: the SHA-256 was the same).
 
@@ -81,7 +83,9 @@ A port that ships a package adds one line to the platform table in `install.sh` 
 - **`package`** has no secret, and its token can only read. It takes the compiler that `bootstrap.yml` built at the tag's own commit: the artifact `rattle-<commit>` of that run. So unless that commit already has a successful run of `bootstrap.yml`, start one on the tag first (`gh workflow run bootstrap.yml --ref v0.1.0`; it takes four to six hours). The job makes the package and `SHA256SUMS`, and tries the package as `install.yml` does: signed with a key made for the run, installed with `install.sh`, hello world built and run with what was installed.
 - **`sign`** is the only job that names the environment `release`, so only it can read the release key. It waits, before any of its steps runs, until the owner approves it. Then it signs `SHA256SUMS`, installs the three files with the tag's own `install.sh`, unchanged, and uploads the package, `SHA256SUMS` and `SHA256SUMS.sig` to a **draft** release. The package is only data to it: it runs nothing that was built.
 
-Publishing the draft is the owner's decision.
+Publishing the draft is the owner's decision. A published release also gets its entry in [`RELEASE_NOTES.yaml`](../../RELEASE_NOTES.yaml), which holds one for each release tag, by a pull request.
+
+**The signature says who made the package, not who read what is in it.** `release.yml` packages the tag's commit as it is. `cargo-rattle` comes from `stack/`, where a pull request can merge with no maintainer reading it ([`CODEOWNERS`](../../.github/CODEOWNERS)); the compiler and `std/` come from paths that a maintainer reviews. So before tagging, the owner reads what changed in `cargo-rattle` since the last release: `git log -p <last tag>..<commit> -- stack/cargo-rattle`.
 
 The owner, who has admin access to the repository, sets up the environment and the key once, in this order:
 
