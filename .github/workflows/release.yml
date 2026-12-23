@@ -72,7 +72,7 @@ jobs:
       - name: The run is on a tag like v0.1.0
         run: |
           [[ $GITHUB_REF =~ ^refs/tags/v[0-9][0-9A-Za-z.+-]*$ ]] ||
-            { echo "::error::run this on a tag like v0.1.0 (gh workflow run release.yml --ref v0.1.0), not on $GITHUB_REF"; exit 1; }
+            { echo "::error::run this on a tag like v0.1.0, not on $GITHUB_REF (rattle/docs/INSTALL.md, Making a release, has the command)"; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -101,7 +101,7 @@ jobs:
       - name: Stop if there is none
         if: steps.compiler.outputs.cache-hit != 'true'
         run: |
-          echo "::error::bootstrap.yml has not built a compiler from $TAG's sources. Run it on $TAG (gh workflow run bootstrap.yml --ref $TAG), then run this workflow again"
+          echo "::error::bootstrap.yml has not built a compiler from $TAG's sources. Run bootstrap.yml on $TAG first (rattle/docs/INSTALL.md, Making a release, has the command), then run this workflow again"
           exit 1
       - name: Make the package
         env:
