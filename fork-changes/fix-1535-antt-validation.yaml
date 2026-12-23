@@ -1,0 +1,2 @@
+files:
+  - {"path": "antt/crates/antt-elab/src/incr/reuse.rs", "change": "edited", "why": "Refuse out-of-range 32-bit counters in incremental reports instead of truncating them (#1535)"}
