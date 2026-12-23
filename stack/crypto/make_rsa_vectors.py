@@ -3,13 +3,14 @@
 # SPDX-License-Identifier: Apache-2.0
 """Makes testdata/rsa_made.txt: RSA keys that Wycheproof does not have (a modulus that is not a
 multiple of 8 bits long, and the exponents 3, 17 and 2^32 - 1), each with PKCS#1 v1.5 and PSS
-signatures of a short message under all three hashes.
+signatures of a short message under all three hashes. testdata/rsa_private_made.txt has the private
+exponents of the same keys, in the same order, for the tests of `rsa_sign`.
 
     python3 -I make_rsa_vectors.py
 
 It is deterministic (a fixed seed) and uses only Python's `hashlib` and its own arithmetic, so
 that the encodings are written a second time, apart from the Rust ones. The private keys are for
-the test and are thrown away. They are not secret and nothing may use them for anything else.
+the tests. They are public, and nothing may use them for anything else.
 """
 import hashlib
 import math
@@ -139,9 +140,11 @@ def main():
         "# pkcs1 HASH MESSAGE SIGNATURE and pss HASH SALT MESSAGE SIGNATURE, all hex; a forgery for exponent 3;",
         "# and pss_high_bit, pss_trailer, pss_separator: PSS signatures with one thing wrong, to be refused.",
     ]
+    private = ["# Made by stack/crypto/make_rsa_vectors.py: BITS and private exponent of each key of rsa_made.txt. Test keys, not secret."]
     for bits, e in [(2048, 3), (2049, 65537), (2055, 17), (3072, 4294967295), (4096, 65537), (4093, 3)]:
         n, d = make_key(bits, e, rng)
         assert pow(pow(12345, e, n), d, n) == 12345
+        private.append("%d %x" % (bits, d))
         lines.append("key %d %x %x" % (bits, n, e))
         if (bits, e) == (2048, 3):
             lines.append("forged sha256 %s %s" % (MESSAGE.hex(), forgery(n, "sha256", MESSAGE).hex()))
@@ -154,9 +157,10 @@ def main():
                 damaged = pss(n, d, h, hl, MESSAGE, rng, damage)
                 if damaged:
                     lines.append("pss_%s %s %d %s %s" % (damage, h, hl, MESSAGE.hex(), damaged.hex()))
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testdata", "rsa_made.txt")
-    with open(path, "w", newline="\n") as f:
-        f.write("\n".join(lines) + "\n")
+    for name, text in (("rsa_made.txt", lines), ("rsa_private_made.txt", private)):
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testdata", name)
+        with open(path, "w", newline="\n") as f:
+            f.write("\n".join(text) + "\n")
 
 
 if __name__ == "__main__":
