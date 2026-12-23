@@ -72,6 +72,7 @@ CRATES=(
   "bindgen:bindgen:"
   "lsp:lsp:json"
   "session:session:http,crypto,server,no_panic"
+  "cloud-save:cloud_save:http,json,crypto,server,client,session,no_panic"
   "postgres:postgres:crypto,tls,x509"
   "redis:redis:"
   "mail:mail:"
