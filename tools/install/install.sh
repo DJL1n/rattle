@@ -60,22 +60,28 @@ REPOSITORY='https://github.com/openrattleorg/rattle'
 say() { printf 'rattle install: %s\n' "$*" >&2; }
 die() { say "error: $*"; exit 1; }
 
-# What the script leaves behind when it ends, however it ends: nothing of its
-# own. `work` holds the downloads, `staged` a package on its way in, and `old`
-# the package that was there before, moved aside for the moment of the swap:
-# if the new one did not take its place, the old one goes back.
+# What the script leaves behind when it ends, while it can still run a
+# command: nothing of its own. `work` holds the downloads, `staged` a package
+# on its way in, and `old` the package that was there before, moved aside for
+# the moment of the swap: if the new one did not take its place, the old one
+# goes back. That comes first, and once the cleaning up has begun nothing cuts
+# it short: no second Ctrl-C, and no removal that fails.
 work=''
 staged=''
 old=''
 cleanup() {
-  [ -z "$work" ] || rm -rf "$work"
-  [ -z "$staged" ] || rm -rf "$staged"
+  trap '' HUP INT QUIT PIPE TERM
   if [ -n "$old" ] && [ -e "$old" ]; then
-    if [ -e "$home/$package" ]; then rm -rf "$old"; else mv "$old" "$home/$package"; fi
+    if [ -e "$home/$package" ]; then rm -rf "$old" || :; else mv "$old" "$home/$package" || :; fi
   fi
+  [ -z "$staged" ] || rm -rf "$staged" || :
+  [ -z "$work" ] || rm -rf "$work" || :
 }
 trap cleanup EXIT
-trap 'exit 1' HUP INT TERM
+# A signal runs it by name, and it can run twice. dash before 0.5.11 (Ubuntu
+# 20.04) leaves without the EXIT action when the signal has also ended the
+# command that the script was waiting for.
+trap 'cleanup; exit 1' HUP INT QUIT PIPE TERM
 
 main() {
   version=${RATTLE_VERSION:-}

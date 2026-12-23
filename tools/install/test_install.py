@@ -397,6 +397,30 @@ class InstallTest(unittest.TestCase):
         # The two renames of the swap, and the one that put the old package back.
         self.assertEqual(len(calls.read_text().splitlines()), 3)
 
+    def test_a_signal_between_the_two_renames_puts_the_old_package_back(self):
+        self.assert_installed(self.run_script())
+        self.publish(tar_gz(good_entries(rattle="#!/bin/sh\necho 'new rattle'\n")))
+        # As Ctrl-C between the swap's two renames: the first `mv` moves the old package aside, then the
+        # signal comes to the script and to its `mv`, which ends with a failure. And as Ctrl-C pressed
+        # again: from then on every `rm`, which only the cleaning up runs, brings another signal.
+        signalled = self.tmp / "signalled"
+        fake_mv = self.fake_bin / "mv"
+        fake_mv.write_text('#!/bin/sh\n[ ! -e "%s" ] || exec "%s" "$@"\n"%s" "$@" || exit\n: > "%s"\n'
+                           'kill -TERM "$PPID"\nexit 1\n' % (signalled, shutil.which("mv"), shutil.which("mv"), signalled))
+        fake_rm = self.fake_bin / "rm"
+        fake_rm.write_text('#!/bin/sh\n[ ! -e "%s" ] || kill -TERM "$PPID"\nexec "%s" "$@"\n'
+                           % (signalled, shutil.which("rm")))
+        for fake in (fake_mv, fake_rm):
+            fake.chmod(0o755)
+        scratch = self.tmp / "scratch"
+        scratch.mkdir()
+        done = self.run_script(env={"TMPDIR": str(scratch)})
+        self.assertNotEqual(done.returncode, 0, done.stderr)
+        self.assertTrue(signalled.exists(), done.stderr)
+        self.assertEqual(run_tool([str(self.bin / "rattle"), "hello"]), "fake rattle hello\n")
+        self.assertEqual(sorted(p.name for p in self.home.iterdir()), [PACKAGE])
+        self.assertEqual(list(scratch.iterdir()), [])
+
     def test_a_script_with_no_release_key_refuses(self):
         # Emptied here, so the test means the same once the tree's copy has a key.
         script = self.tmp / "install-no-key.sh"
