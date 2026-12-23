@@ -245,9 +245,12 @@ jobs:
               { echo "::error::$file of the artifact release-package is missing or is not a plain file (the list is above)"; exit 1; }
             cp "$from/$file" "$RUNNER_TEMP/release/$file"
           done
-      - name: Sign SHA256SUMS with the release key
+      # Before the key is used: whatever would stop the draft stops the job
+      # here, with nothing signed. The key is not in this step either.
+      - name: The two files are this tag's package, and nothing stands in the way of its draft
         env:
-          SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           cd "$RUNNER_TEMP/release"
           # Each by itself, so that a command that fails stops the step. Inside
@@ -256,6 +259,38 @@ jobs:
           sum=$(sha256sum rattle-x86_64-linux.tar.gz)
           [ "$sum" = "$sums" ] ||
             { echo "::error::SHA256SUMS of the package job is not the sum of its rattle-x86_64-linux.tar.gz"; exit 1; }
+          # All of the package's VERSION goes into the draft's notes, and
+          # install.sh checks its first line only. So it must be the four
+          # lines that package.sh writes for this tag at this commit, and
+          # nothing more.
+          version=$(tar -xzOf rattle-x86_64-linux.tar.gz rattle-x86_64-linux/VERSION)
+          mapfile -t lines <<< "$version"
+          if [ "${#lines[@]}" != 4 ] || [ "${lines[0]}" != "$TAG" ] || [ "${lines[1]}" != "commit $GITHUB_SHA" ] ||
+              ! [[ ${lines[2]} =~ ^rattle\ sha256\ [0-9a-f]{64}$ ]] || [ "${lines[3]}" != "platform x86_64-linux" ]; then
+            echo "::error::the package's VERSION is not the four lines that package.sh writes for $TAG at $GITHUB_SHA"
+            exit 1
+          fi
+          # The release is of the tag by its name, and the job has waited for
+          # its approval: the tag must still be the commit that was packaged.
+          tagged=$(gh api "repos/$GH_REPO/commits/tags/$TAG" --jq .sha)
+          [ "$tagged" = "$GITHUB_SHA" ] ||
+            { echo "::error::$TAG now names $tagged, not $GITHUB_SHA, the commit that was packaged. Nothing was signed"; exit 1; }
+          # A list, taken by itself: when it cannot be read the step stops
+          # here. `gh release view` fails the same way for "no release" and
+          # for "could not ask", and a second draft for one tag is possible.
+          existing=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.tag_name == \"$TAG\") | .id")
+          if [ -n "$existing" ]; then
+            echo "::error::$TAG already has a release or a draft of one. Nothing was signed: delete that draft first, or tag the next version"
+            exit 1
+          fi
+          # install.sh, which checks the signed files below, refuses a machine
+          # without it.
+          grep -q avx2 /proc/cpuinfo || { echo "::error::this runner lacks AVX2, without which install.sh installs nothing"; exit 1; }
+      - name: Sign SHA256SUMS with the release key
+        env:
+          SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          cd "$RUNNER_TEMP/release"
           if [ -z "$SIGNING_KEY" ]; then
             echo "::error::the environment release has no secret RELEASE_SIGNING_KEY; tools/install/README.md says how the owner makes it"
             exit 1
@@ -298,30 +333,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          # The release is of the tag by its name, and the job has waited for
-          # its approval: the tag must still be the commit that was packaged.
+          # Once more, now that the signature exists: the draft is of the tag
+          # by its name.
           tagged=$(gh api "repos/$GH_REPO/commits/tags/$TAG" --jq .sha)
           [ "$tagged" = "$GITHUB_SHA" ] ||
             { echo "::error::$TAG now names $tagged, not $GITHUB_SHA, the commit that was packaged and signed. Nothing was uploaded"; exit 1; }
-          # A list, taken by itself: when it cannot be read the step stops
-          # here. `gh release view` fails the same way for "no release" and
-          # for "could not ask", and a second draft for one tag is possible.
-          existing=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.tag_name == \"$TAG\") | .id")
-          if [ -n "$existing" ]; then
-            echo "::error::$TAG already has a release or a draft of one. Nothing was uploaded: delete that draft first, or tag the next version"
-            exit 1
-          fi
           release=$RUNNER_TEMP/release
-          # All of the package's VERSION goes into the notes, and install.sh
-          # checked its first line only. So it must be the four lines that
-          # package.sh writes for this tag at this commit, and nothing more.
+          # The four lines that the step before the signing checked.
           version=$(tar -xzOf "$release/rattle-x86_64-linux.tar.gz" rattle-x86_64-linux/VERSION)
-          mapfile -t lines <<< "$version"
-          if [ "${#lines[@]}" != 4 ] || [ "${lines[0]}" != "$TAG" ] || [ "${lines[1]}" != "commit $GITHUB_SHA" ] ||
-              ! [[ ${lines[2]} =~ ^rattle\ sha256\ [0-9a-f]{64}$ ]] || [ "${lines[3]}" != "platform x86_64-linux" ]; then
-            echo "::error::the package's VERSION is not the four lines that package.sh writes for $TAG at $GITHUB_SHA. Nothing was uploaded"
-            exit 1
-          fi
           # install.sh is named by its commit, which cannot be moved as a tag can.
           {
             echo "A draft made by release.yml from $TAG, which is the commit $GITHUB_SHA. Install with:"
