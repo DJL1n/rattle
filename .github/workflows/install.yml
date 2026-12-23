@@ -83,7 +83,11 @@ jobs:
           shellcheck tools/install/package.sh tools/install/hello.sh
           dash -n tools/install/install.sh
       - name: The tests, with their planted faults
-        run: python3 -B tools/install/test_install.py -v
+        run: |
+          if ! command -v busybox > /dev/null; then
+            echo "::notice::No busybox on this runner. The hard link test with busybox tar will be skipped."
+          fi
+          python3 -B tools/install/test_install.py -v
 
   hello:
     needs: ready
