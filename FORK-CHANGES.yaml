@@ -932,3 +932,4 @@ files:
   - {"path": "rattle/compiler/backend/abi/ffi/hosted/src/program.rt", "change": "edited", "why": "The size that a program takes in memory, its bytes there, and where its data lies (#1363)"}
   - {"path": "rattle/compiler/backend/runtime/src/thread.rt", "change": "edited", "why": "`place_tables`, for an archive, which gets its tables from its object (#1363)"}
   - {"path": "rattle/tests/ffi/images/BUILD.bazel", "change": "edited", "why": "C programs and a shared object that link the archive, and `rattle_shared_library` (#1363)"}
+  - {"path": "rattle/compiler/backend/codegen/specs/Allows.antt", "change": "edited", "why": "`link_archive` starts threads, like the other functions that link (#1363)"}
