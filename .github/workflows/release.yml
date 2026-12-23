@@ -440,6 +440,8 @@ jobs:
             echo "curl --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/$GH_REPO/$GITHUB_SHA/tools/install/install.sh | sh -s -- --version $TAG"
             echo '```'
             echo
+            echo 'For automation, download the script to a new file with curl -o and run it only if curl succeeds. A shell given empty input can exit successfully.'
+            echo
             echo "The compiler was bootstrapped from source by bootstrap.yml and is unverified: tools/install/README.md says what that means."
             echo
             echo '```'

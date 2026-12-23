@@ -12,6 +12,13 @@ On x86-64 Linux with AVX2:
 curl --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/openrattleorg/rattle/main/tools/install/install.sh | sh
 ```
 
+For automation, check the download before starting the shell. A pipeline normally returns the status of its last command, and `sh` can succeed on empty input if `curl` failed. In a new directory, run:
+
+```sh
+curl --proto '=https' --tlsv1.2 -sSf -o install.sh https://raw.githubusercontent.com/openrattleorg/rattle/main/tools/install/install.sh &&
+    sh install.sh
+```
+
 [`install.sh`](install.sh) picks the package for this machine, downloads `SHA256SUMS` and its signature from the latest release, checks the signature against the release key written in the script, checks the package's SHA-256 against `SHA256SUMS`, and unpacks it into `~/.rattle/rattle-x86_64-linux`. It then links `rattle` and `cargo-rattle` into `~/.local/bin`, and says so if that folder is not on `PATH`. If a check fails it stops before it changes anything. `--version v0.1.0` takes another release, `--home DIR` and `--bin-dir DIR` other folders, and `--help` lists the rest. After the one command, options follow `sh -s --`, as in `… | sh -s -- --version v0.1.0`.
 
 It needs a POSIX shell, `curl`, `tar`, `gzip`, `find`, `readlink`, `sha256sum` (or `shasum`), and `ssh-keygen` from OpenSSH 8.1 or later, which checks the signature. To use the compiler you also need Python 3.11 or later for `cargo-rattle`. Rust, Bazel and a C compiler are not needed.
@@ -128,7 +135,7 @@ The first must show `"can_admins_bypass": false` and a rule of type `required_re
 
 **Both limits are required, and they come first.** A run uses the workflow files of its own branch or tag. So anyone who may push a branch can change `release.yml` there, take out its checks or print the secret, or add another workflow that names the environment, and start it. Nothing written in a workflow file protects the key. The environment's limits do: GitHub applies them before a job that names the environment starts, and no workflow file can change them. On a ref that is not a tag `v*`, the tag limit refuses every job that names the environment, so no job on a branch gets the key, whatever its workflow file says. On a tag `v*` it refuses nothing, and such a tag can sit on any commit, so there the approval decides: the owner approves only after seeing, on the run's page, that it is on the tag they pushed and at the commit they tagged, and that both `package` and `trial` passed. `release.yml`'s own checks of the tag cannot stand in for that: a changed file need not have them. A secret stored before both limits are set can be read by a run on any branch until they are, so a key that was stored early is replaced, not kept. The limits guard the key against people who can push. People with admin access to the repository can change them.
 
-**Keep the signing key away from built programs.** Only `sign` names the environment. Both consumers download the same upload by ID with digest verification and accept exactly two regular files. The trial runs on a separate machine after upload, so it cannot rewrite the build folder. Before signing, [verify_package.py](verify_package.py) checks the archive's paths, modes and `VERSION`, compares the compiler with its digest recorded before the build, compares `cargo-rattle` with a fresh checkout of the tagged commit, and checks the entire archive against the digest recorded before the trial.
+**Keep the signing key away from built programs.** Only `sign` names the environment. Both consumers download the same upload by ID with digest verification and accept exactly two regular files. The trial runs on a separate machine after upload, so it cannot rewrite the build folder. Before signing, [verify_package.py](verify_package.py) checks the archive's paths, modes, `VERSION`, library files and license layout, compares the compiler with its digest recorded before the build, compares `cargo-rattle` with a fresh checkout of the tagged commit, and checks the entire archive against the digest recorded before the trial.
 
 **Check which compiler was built.** A tag can have its own Actions cache entries and the compiler's cache key omits `antt/`. Only the build jobs of `bootstrap.yml` give us two fresh builds from this commit. A scheduled or manual run uses the commit's own workflow file. A pull request run can use a different base, and a re-run can reuse artifacts from earlier attempts, so neither qualifies.
 
