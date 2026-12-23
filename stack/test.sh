@@ -86,6 +86,7 @@ CRATES=(
   "aws:aws:json,crypto,client,object_store,datetime"
   "cloud-secrets:cloud_secrets:json,crypto,client,object_store,datetime,aws"
   "cloud-db:cloud_db:json,crypto,client,object_store,datetime,aws"
+  "cloud-jobs:cloud_jobs:http,json,crypto,session,client,object_store,datetime,no_panic,auth,aws"
   "cbindgen:cbindgen:"
   "serverless:serverless:http,json,server,client"
   "gpu-core:gpu_core:"

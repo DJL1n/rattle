@@ -3795,16 +3795,24 @@ rows:
     area: cloud
     feature: "Message queues: send and receive jobs"
     rust: "the cloud SDKs"
-    openrattle: "No"
+    openrattle: "Yes"
     issue: 1426
-    reason: "Background jobs run inside one server (backend-jobs); no queue client yet."
+    origin: fork
+    evidence: [stack/cloud-jobs/src/sqs.rs]
+    test_file: stack/cloud-jobs/src/tests.rs
+    test_name: a_job_that_fails_comes_back_after_a_wait_that_doubles
+    achieved_at: 2026-12-23
   - id: infra-scheduler
     area: cloud
     feature: "Run a job on a schedule from the cloud"
     rust: "cloud schedulers"
-    openrattle: "No"
+    openrattle: "Yes"
     issue: 1426
-    reason: "Schedules run inside one server only (backend-jobs)."
+    origin: fork
+    evidence: [stack/cloud-jobs/src/schedule.rs]
+    test_file: stack/cloud-jobs/src/tests.rs
+    test_name: a_forged_scheduled_call_is_refused
+    achieved_at: 2026-12-23
   - id: infra-static-cdn
     area: cloud
     feature: "Publish a static site to storage behind a CDN"

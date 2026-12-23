@@ -1,8 +1,9 @@
 # aws
 
 One signed JSON call to a service of AWS. It is the part that
-[`cloud-secrets`](../cloud-secrets/README.md) and
-[`cloud-db`](../cloud-db/README.md) have in common; an app uses those.
+[`cloud-secrets`](../cloud-secrets/README.md),
+[`cloud-db`](../cloud-db/README.md) and
+[`cloud-jobs`](../cloud-jobs/README.md) have in common; an app uses those.
 
 ## Read this first
 

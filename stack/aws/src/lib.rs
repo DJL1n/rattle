@@ -1,7 +1,8 @@
 // Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! `aws`: one signed JSON call to a service of AWS, for the crates that speak to one (`cloud-secrets`, `cloud-db`).
+//! `aws`: one signed JSON call to a service of AWS, for the crates that speak to one (`cloud-secrets`, `cloud-db`,
+//! `cloud-jobs`).
 //!
 //! Owns: the keys of an account (`Keys`), a service in a region (`Api`), its signed request (`Api::call`), and
 //! `base64`, in which these services send bytes. Never absorbs: what a service can do (its own crate), or the
@@ -154,11 +155,20 @@ impl Api {
     /// Asks for `action`, such as `DynamoDB_20120810.GetItem`, and gives the answer. It is sent once: whether a second
     /// time does harm is for the caller to know.
     pub fn call(&self, action: &str, asked: &Value) -> Result<Value, Error> {
+        read(&self.done(action, asked)?).ok_or(Error::Unreadable)
+    }
+
+    /// The same for an action whose answer has nothing to read, such as `AmazonSQS.DeleteMessage`.
+    pub fn tell(&self, action: &str, asked: &Value) -> Result<(), Error> {
+        self.done(action, asked).map(|_| ())
+    }
+
+    fn done(&self, action: &str, asked: &Value) -> Result<Response, Error> {
         let response = self.send(action, json::encode(asked).as_bytes())?;
         if response.status != 200 {
             return Err(Error::Refused(response.status, word(&response)));
         }
-        read(&response).ok_or(Error::Unreadable)
+        Ok(response)
     }
 
     fn send(&self, action: &str, body: &[u8]) -> Result<Response, Error> {
