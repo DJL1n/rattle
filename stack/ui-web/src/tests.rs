@@ -374,7 +374,6 @@ mod frames;
 mod geo;
 mod js;
 mod notify;
-mod passkey;
 mod print;
 mod share;
 mod stream;
