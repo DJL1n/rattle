@@ -520,12 +520,18 @@ export function mount(host, app, {hydrate, report, emit, log, work} = {}) {
     // app stops or another snippet takes the name.
     const channels = new Map();
     function run(name, code) {
-        const answer = detail => {
-            if (live) host.firstElementChild?.dispatchEvent(new CustomEvent(name, {detail}));
-        };
         let receive = null;
         const waiting = [];
         const end = new AbortController();
+        const take = message => receive ? receive(message) : waiting.push(message);
+        const port = {take, end};
+        // Only the snippet that still owns the channel answers: a replaced
+        // one has aborted, and its late result belongs to nobody.
+        const answer = detail => {
+            if (live && !port.end.signal.aborted && channels.get(name) === port) {
+                host.firstElementChild?.dispatchEvent(new CustomEvent(name, {detail}));
+            }
+        };
         const channel = {
             signal: end.signal,
             send: message => answer({message: message ?? null}),
@@ -539,8 +545,6 @@ export function mount(host, app, {hydrate, report, emit, log, work} = {}) {
                 while (receive && waiting.length) receive(waiting.shift());
             },
         };
-        const take = message => receive ? receive(message) : waiting.push(message);
-        const port = {take, end};
         channels.get(name)?.end.abort();
         channels.set(name, port);
         // A later microtask, so the snippet never runs inside a dispatch.

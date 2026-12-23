@@ -1,4 +1,4 @@
-use crate::router::{BadLink, History, Location, ParamError, Params, Route, Scroll, href};
+use crate::router::{BadLink, History, Location, ParamError, Params, Route, Scroll, href, path_text};
 use std::num::NonZeroU32;
 use ui::element::Element;
 
@@ -80,6 +80,12 @@ fn bad_paths_do_not_match_and_parameters_decode_once() {
         "/tags/%C3%28",
         "/tags/%2E.",
         "/tags/raw\\slash",
+        "/tags/%5C..%5Csecret",
+        "/tags/a%5Cb",
+        "/tags/%00",
+        "/tags/%0A",
+        "/tags/%0D%0A",
+        "/tags/%7F",
     ] {
         assert_eq!(
             Location::<Page>::parse(path),
@@ -101,6 +107,29 @@ fn bad_paths_do_not_match_and_parameters_decode_once() {
             anchor: Some("step?x=%2f".into()),
         })
     );
+}
+
+#[test]
+fn a_decoded_control_is_not_text() {
+    for raw in ["%00", "%0A", "%0D%0A", "%1f", "%7f", "a%0Ab"] {
+        assert_eq!(path_text(raw), None, "{raw:?}");
+    }
+    assert_eq!(path_text("a%20b"), Some("a b".into()));
+    // The query and the fragment decode the same way.
+    for value in ["%00", "%0A", "%0D%0A", "%7F"] {
+        let query = format!("/search?q={value}");
+        assert_eq!(
+            Location::<Page>::try_parse(&query),
+            Err(ParamError::Query("q".into())),
+            "{query:?}"
+        );
+        let fragment = format!("/search#{value}");
+        assert_eq!(
+            Location::<Page>::try_parse(&fragment),
+            Err(ParamError::Fragment),
+            "{fragment:?}"
+        );
+    }
 }
 
 #[test]
