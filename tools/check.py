@@ -146,7 +146,7 @@ def stack_steps(files):
     if scope["stack_controls"] == "true":
         steps.append(Step("planted stack bugs are caught", PY + ["stack/controls.py", *crates], missing=rustc or bash))
     steps.append(Step("cargo rattle", PY + ["-m", "unittest", "discover", "-s", "stack/cargo-rattle/tests"], missing=rustc))
-    for test in ("ui-web/test.py", "ui-web/test_lazy.py", "ui-web/test_stream.py", "app/test.py"):
+    for test in ("ui-web/test.py", "ui-web/test_lazy.py", "ui-web/test_stream.py", "app/test.py", "passkeys/test.py"):
         steps.append(Step(f"browser: {test}", PY + [f"stack/{test}"], missing=rustc or web))
     return steps
 

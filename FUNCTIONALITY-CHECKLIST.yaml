@@ -4495,9 +4495,14 @@ rows:
     area: cloud
     feature: "Sign in with a passkey (WebAuthn)"
     rust: "webauthn-rs"
-    openrattle: "No"
+    openrattle: "Yes"
     issue: 1415
-    reason: "No client yet."
+    origin: fork
+    achieved_at: 2026-12-23
+    evidence: [stack/passkeys/src/lib.rs, stack/passkeys/src/routes.rs, stack/ui-web/src/passkey.rs, stack/auth/src/passkey.rs]
+    test_file: stack/passkeys/test.py
+    test_name: "def use"
+    reason: "Routes, challenges that work once, storage per account and the page's code. The browser test adds a passkey with a virtual authenticator, signs in with it, and is refused when an answer is sent twice. No autofill prompt and no attestation yet."
   - id: cloud-save-google
     area: cloud
     feature: "Cloud save: Google Drive app folder and Play Games"

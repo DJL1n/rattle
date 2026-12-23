@@ -239,6 +239,22 @@ have, so `show` answers `Failed` there. [The device example](examples/device.rs)
 has a button for each call. `test.py` runs it against stand-ins for the two
 browser objects.
 
+## Passkeys
+
+[`passkey`](src/passkey.rs) talks to the four routes of
+[`stack/passkeys`](../passkeys/README.md), the server's side:
+
+| Call | One update on the channel |
+|---|---|
+| `passkey::register(channel, "/passkeys")` | `Done(body)`: the account that is signed in has one more passkey |
+| `passkey::sign_in(channel, "/passkeys")` | `Done(body)`: the browser has the session's cookie |
+
+Both also answer `Cancelled` (the person said no, took too long or has no
+passkey here), `AlreadyAdded`, `Unsupported`, `Refused(code)` from the server
+or `Failed(reason)`. Call them from a click. [The passkeys
+example](../passkeys/examples/page.rs) has a button for each, and
+`stack/passkeys/test.py` uses it in a browser with a virtual authenticator.
+
 ## Log to the console
 
 `start` attaches the browser console as a sink of
