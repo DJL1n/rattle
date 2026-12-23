@@ -29,7 +29,8 @@
 # a release", names each setting):
 #   - the environment `release`, which MUST be limited to tags v* and MUST
 #     require the owner's approval before it holds the secret;
-#   - an ed25519 key with no passphrase, which this workflow could not type:
+#   - an ed25519 key with no passphrase, which this workflow could not type,
+#     made in a folder outside any checkout:
 #     `ssh-keygen -t ed25519 -N "" -C openrattle-release -f release`;
 #   - its public half as RELEASE_KEY in tools/install/install.sh, by a pull request;
 #   - last, its private half as the secret RELEASE_SIGNING_KEY of that
