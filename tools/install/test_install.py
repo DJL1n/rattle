@@ -19,7 +19,7 @@ line, ReleaseKeyLineTest reads it as it is in the tree.
 
     python3 -B tools/install/test_install.py
 
-Needs sh, curl, tar, gzip and ssh-keygen, as install.sh does. Runs on Linux
+Needs sh, curl, tar, gzip, find and ssh-keygen, as install.sh does. Runs on Linux
 and macOS; the platform is faked with a `uname` put first on PATH. Every
 test fakes `uname`, and a few put one more stand-in beside it and say so:
 `mv`, `rm`, `cp`, `tar`, `curl` or `ssh-keygen`. Nothing else is faked: on
@@ -403,6 +403,7 @@ class InstallTest(unittest.TestCase):
                 lines = done.stdout.splitlines()
                 self.assertEqual(lines[0], "Installs the Rattle compiler from a release of openrattleorg/rattle:")
                 self.assertEqual(lines[-1], "what the checks do and do not show.")
+                self.assertRegex(done.stdout, r"\bfind\b")
                 self.assertEqual([line.split()[0] for line in lines if line.startswith("  --")], options)
                 self.assertFalse((self.tmp / "home").exists())
 
@@ -434,6 +435,16 @@ class InstallTest(unittest.TestCase):
     def test_a_signature_in_another_namespace_is_refused(self):
         sign(self.key, self.release / "SHA256SUMS", namespace="file")
         self.assert_refused(self.run_script(), "does not check against the release key")
+
+    def test_a_missing_find_is_reported_before_any_download(self):
+        # Put everything needed to download and unpack the package on PATH, except find.
+        checksum = "sha256sum" if shutil.which("sha256sum") else "shasum"
+        for tool in ("sh", "grep", "curl", "tar", "gzip", "ssh-keygen", checksum,
+                     "mktemp", "rm", "awk", "cut", "mkdir"):
+            (self.fake_bin / tool).symlink_to(shutil.which(tool))
+        done = self.run_script(env={"PATH": str(self.fake_bin)})
+        self.assert_refused(done, "find is needed")
+        self.assertNotIn("downloading", done.stderr)
 
     def test_an_ssh_keygen_too_old_to_check_a_signature_is_named(self):
         # OpenSSH before 8.1 has no -Y. That is not a bad signature, and must not read as one. These are

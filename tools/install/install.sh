@@ -37,8 +37,8 @@ Options (or the variables in brackets). After the one command they follow
                     signature is checked all the same.
   -h, --help        print this and stop
 
-Only a POSIX shell, curl, tar, gzip, ssh-keygen (OpenSSH 8.1 or later) and
-sha256sum or shasum are needed.
+You need a POSIX shell, curl, tar, gzip, find, ssh-keygen (OpenSSH 8.1 or
+later) and either sha256sum or shasum.
 
 tools/install/README.md in that repository says what the package holds and
 what the checks do and do not show.
@@ -134,6 +134,7 @@ main() {
   need curl "to download the package"
   need tar "to unpack the package"
   need gzip "to unpack the package"
+  need find "to check the unpacked files"
   need ssh-keygen "to check the release's signature (it comes with OpenSSH)"
   # Before OpenSSH 8.1, ssh-keygen has no -Y: it can check no signature. It is
   # asked now, with nothing to verify, so that what it says is its own: a
