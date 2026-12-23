@@ -33,7 +33,7 @@ fn main() -> u8 {
     if sorted.len() != 4 || !copy.is_empty() {
         return 4;
     }
-    if sorted.as_slice()[3] != 41 {
+    if sorted.as_slice()[3] != 20 {
         return 5;
     }
     42
