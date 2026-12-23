@@ -43,8 +43,11 @@ A `.rs` file gets the rules of 2024, unless `--edition` or a rule's `crate_editi
 | | `into_iter()` on an array gives references. | `edition_2018` |
 | | The prelude has no `FromIterator`, `TryFrom` or `TryInto`. | `edition_2018` |
 | | A macro's `$p:pat` stops at a `|`. | `edition_2018` |
+| | `panic!`, `assert!`, `debug_assert!` and `unreachable!` take one argument after any condition as the message itself and not as a template, so `panic!("{}")` prints `{}` and `panic!(7)` gives the hook a number. | `older_panics` |
+| | `c"a"` is a name and a string in the rules of a macro and in the arguments of a call, and still a C string anywhere else. | `older_c_strings` |
+| 2018 | The path of a `use` starts at the crate's root, as `::name` does anywhere, and `pub(in a::b)` names a module from there. The root counts the crates that yours was given among its names, also without an `extern crate`. | `older_paths` |
 
-Nothing else changes with it, not even the paths of 2015, and some of the rest differs silently. `panic!` always takes a format string, so `panic!("{x}")` shows the variable, and `c"a"` is one token. A macro's rules follow the file that has them, also if another crate calls it, but what a macro writes follows the file of the call.
+Nothing else changes with it, and some of the rest differs silently. Of 2015, `use *` for the whole root is refused, and so is syntax that only 2015 has, such as `async` as a name. A macro's rules follow the file that has them, also if another crate calls it, but what a macro writes, its paths too, follows the file of the call.
 
 ## Settings
 
