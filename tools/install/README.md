@@ -89,7 +89,16 @@ Publishing the draft is the owner's decision. A published release also gets its 
 
 The one command installs the release that GitHub marks as the latest. A tag with a `-` in it, such as `v0.2.0-rc.1`, is drafted as a pre-release, and GitHub never gives a pre-release that mark. A release of an older line that is published after a newer one would take the mark: when publishing it, the owner deselects "Set as the latest release".
 
-**The signature says who made the package, not who read what is in it.** `release.yml` packages the tag's commit as it is. [`CODEOWNERS`](../../.github/CODEOWNERS) lists the paths where a pull request can merge with no maintainer reading it, and code from two of them goes into the package: `stack/`, which holds `cargo-rattle`, and `antt/crates/`, whose crates build the compiler and are linked into it, and of which only some have an owner. License and notice files from such paths go into `licenses/` as well, as text that nothing runs. `std/` and the compiler's own sources come from paths that a maintainer reviews. So before tagging, the owner reads what changed in those two folders since the last release: `git log -p <last tag>..<commit> -- stack/cargo-rattle antt/crates`. The first release has no last tag, so there the owner starts from the last commit they have read.
+**Review the contents before tagging.** [CODEOWNERS](../../.github/CODEOWNERS) allows changes to `stack/cargo-rattle` and parts of `antt/crates/` to merge without a maintainer reading them. The package ships the first and the compiler links code from the second. The package also includes license and notice files from paths without an owner, as text. Compare the two trees so the review includes changes made while resolving a merge. Set `previous` to the last release tag (for the first release, the last commit the owner reviewed) and `commit` to the commit to tag.
+
+```sh
+git diff "$previous" "$commit" -- stack/cargo-rattle antt/crates
+git diff --no-renames --name-only "$previous" "$commit" -- rattle antt |
+  grep -E '(^|/)(LICEN[CS]E|COPYING|COPYRIGHT|NOTICE|UNLICENSE|AUTHORS)[^/]*$' |
+  grep -vE '(^|/)(tests|examples)/'
+```
+
+The second command lists the changed paths that match the package's license selection, including both sides of a rename. Review those changes too.
 
 The owner, who has admin access to the repository, sets up the environment and the key once, in this order:
 
