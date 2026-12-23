@@ -567,7 +567,7 @@ CONTROLS = [
      "(\"error\", Value::String(why)) => Some(Answer::Failed(why.clone())),",
      "(\"error\", why) => Some(Answer::Failed(json::encode(why))),",
      ("geo::each_reason_for_no_position_is_told_apart", "js::each_detail_the_page_sends_reads_as_one_answer",
-      "notify::each_answer_reads_as_one_update")),
+      "notify::each_answer_reads_as_one_update", "passkey::each_answer_reads_as_one_update")),
     ("ui-web", "ui-web/src/js.rs",
      "let [(key, value)] = fields.as_slice() else { return None };",
      "let Some((key, value)) = fields.first() else { return None };",
