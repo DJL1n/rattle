@@ -141,6 +141,7 @@ fn name_of(item: Item<'_>) -> Option<Ident<'_>> {
     match item.kind() {
         ItemKind::Function(it) => Some(it.name()),
         ItemKind::Struct(it) => Some(it.name()),
+        ItemKind::Union(it) => Some(it.name()),
         ItemKind::Enum(it) => Some(it.name()),
         ItemKind::Trait(it) => Some(it.name()),
         ItemKind::Impl(it) => it.name(),
