@@ -302,7 +302,11 @@ jobs:
           tagged=$(gh api "repos/$GH_REPO/commits/tags/$TAG" --jq .sha)
           [ "$tagged" = "$GITHUB_SHA" ] ||
             { echo "::error::$TAG now names $tagged, not $GITHUB_SHA, the commit that was packaged and signed. Nothing was uploaded"; exit 1; }
-          if gh release view "$TAG" > /dev/null 2>&1; then
+          # A list, taken by itself: when it cannot be read the step stops
+          # here. `gh release view` fails the same way for "no release" and
+          # for "could not ask", and a second draft for one tag is possible.
+          existing=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.tag_name == \"$TAG\") | .id")
+          if [ -n "$existing" ]; then
             echo "::error::$TAG already has a release or a draft of one. Nothing was uploaded: delete that draft first, or tag the next version"
             exit 1
           fi
