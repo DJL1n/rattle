@@ -1133,7 +1133,8 @@ the names it refuses, the finding of the compiler, the command line of each step
 order of crates, what makes a build fresh, a failed build and Ctrl+C, paths with spaces, commas and non-ASCII
 letters, packages by path and by archive, and the status lines. The compiler is a stand-in (`run_compiler`),
 so no test needs the real one; with `RATTLE_COMPILER` set to a Linux compiler package it also builds and runs
-real programs.
+real programs. `rattle/tools/package.sh COMPILER FOLDER` makes such a package from a compiler alone, and the weekly
+bootstrap (`.github/workflows/bootstrap.yml`) runs all these tests with the compiler that it built.
 `tests/test_doc_tests.py` covers the doc tests: the fences, hidden lines, the wrapper, the names (also in
 nested modules), each attribute and the refusals, against a stand-in compiler (a shell script); with
 `RATTLE_COMPILER` set to a compiler package it also builds and runs real examples.
