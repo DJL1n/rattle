@@ -131,6 +131,15 @@ main() {
   need tar "to unpack the package"
   need gzip "to unpack the package"
   need ssh-keygen "to check the release's signature (it comes with OpenSSH)"
+  # Before OpenSSH 8.1, ssh-keygen has no -Y: it can check no signature. It is
+  # asked now, with nothing to verify, so that what it says is its own: a
+  # downloaded file can put the same words into a later refusal.
+  probe=$(ssh-keygen -Y verify 2>&1 < /dev/null) || :
+  case $probe in
+    *"nknown option"*|*"llegal option"*|*"nvalid option"*|*"nrecognized option"*)
+      say "ssh-keygen says: $(printf '%s\n' "$probe" | head -n 1)"
+      die "this ssh-keygen cannot check a signature: OpenSSH 8.1 or later is needed. Nothing was installed" ;;
+  esac
   if command -v sha256sum >/dev/null 2>&1; then
     sha256() { sha256sum "$1" | cut -d' ' -f1; }
   elif command -v shasum >/dev/null 2>&1; then
@@ -171,10 +180,6 @@ main() {
   if ! ssh-keygen -Y verify -f "$work/allowed_signers" -I "$SIGNER" -n "$NAMESPACE" \
       -s "$work/SHA256SUMS.sig" < "$work/SHA256SUMS" > "$work/verify.log" 2>&1; then
     cat "$work/verify.log" >&2
-    # Before OpenSSH 8.1, ssh-keygen has no -Y: it can check no signature.
-    if grep -qiE '(unknown|illegal|invalid) option' "$work/verify.log"; then
-      die "this ssh-keygen cannot check a signature: OpenSSH 8.1 or later is needed. Nothing was installed"
-    fi
     die "the signature of SHA256SUMS does not check against the release key (ssh-keygen's own words are above): nothing was installed"
   fi
   say "SHA256SUMS is signed by the release key"

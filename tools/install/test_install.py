@@ -398,14 +398,33 @@ class InstallTest(unittest.TestCase):
         self.assert_refused(self.run_script(), "does not check against the release key")
 
     def test_an_ssh_keygen_too_old_to_check_a_signature_is_named(self):
-        # OpenSSH before 8.1 has no -Y. That is not a bad signature, and must not read as one.
+        # OpenSSH before 8.1 has no -Y. That is not a bad signature, and must not read as one. These are
+        # the words of OpenSSH 7.6 on Ubuntu 18.04 and of 7.9 on Alpine 3.9, whose C libraries differ.
+        for words in ("unknown option -- Y", "ssh-keygen: unrecognized option: Y"):
+            with self.subTest(words=words):
+                fake = self.fake_bin / "ssh-keygen"
+                fake.write_text('#!/bin/sh\necho "%s" >&2\necho "usage: ssh-keygen [-q] ..." >&2\nexit 1\n' % words)
+                fake.chmod(0o755)
+                done = self.run_script()
+                self.assert_refused(done, "OpenSSH 8.1 or later is needed")
+                self.assertIn(words, done.stderr)
+                self.assertNotIn("does not check against the release key", done.stderr)
+                self.assertNotIn("downloading", done.stderr, "it was said only after the downloads")
+
+    def test_a_refused_signature_is_not_taken_for_an_old_ssh_keygen(self):
+        # What ssh-keygen says of a signature can hold words of the downloaded file. This stand-in answers
+        # the first question as OpenSSH 8.1 and later do, then refuses the signature in the very words
+        # that an old ssh-keygen uses.
         fake = self.fake_bin / "ssh-keygen"
-        fake.write_text('#!/bin/sh\necho "unknown option -- Y" >&2\necho "usage: ssh-keygen [-q] ..." >&2\nexit 1\n')
+        fake.write_text('#!/bin/sh\n'
+                        '[ $# -gt 2 ] || { echo "Too few arguments for verify: missing namespace" >&2; exit 255; }\n'
+                        'echo \'Signature verification failed: unsupported hash algorithm "unknown option"\' >&2\n'
+                        'exit 255\n')
         fake.chmod(0o755)
         done = self.run_script()
-        self.assert_refused(done, "OpenSSH 8.1 or later is needed")
-        self.assertIn("unknown option -- Y", done.stderr)
-        self.assertNotIn("does not check against the release key", done.stderr)
+        self.assert_refused(done, "does not check against the release key")
+        self.assertIn("unsupported hash algorithm", done.stderr)
+        self.assertNotIn("OpenSSH 8.1 or later is needed", done.stderr)
 
     def test_a_missing_signature_is_refused(self):
         Path(str(self.release / "SHA256SUMS") + ".sig").unlink()
