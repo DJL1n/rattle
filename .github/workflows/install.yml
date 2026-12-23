@@ -101,7 +101,8 @@ jobs:
         run: grep -q avx2 /proc/cpuinfo || { echo "::error::this runner lacks the AVX2 rattle/README.md requires"; exit 1; }
       - uses: bazelbuild/setup-bazelisk@b39c379c82683a5f25d34f0d062761f62693e0b2 # v3.0.0
       # bootstrap.yml's path and key. A pull request may take one built from
-      # earlier sources (the restore key); release.yml takes only an exact one.
+      # earlier sources (the restore key). release.yml takes none from a cache:
+      # it takes the artifact of bootstrap.yml's run at the tag's commit.
       - name: Restore the compiler that bootstrap.yml built
         id: compiler
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -118,7 +119,7 @@ jobs:
         run: |
           if [ -x rattle/build/rattle ]; then
             if [ "$EXACT" = true ]; then
-              echo "Packaged the compiler that was built from these sources (\`$MATCHED\`)." >> "$GITHUB_STEP_SUMMARY"
+              echo "Packaged the compiler cached under this commit's key (\`$MATCHED\`). The key covers rattle/ and x86-model/, not antt/, so the AnTT linked into that compiler can be older than this commit's." >> "$GITHUB_STEP_SUMMARY"
             else
               echo "Packaged a compiler that was built from earlier sources (\`$MATCHED\`). The standard library, cargo-rattle and the scripts are this commit's, so a step that needs a newer compiler fails." >> "$GITHUB_STEP_SUMMARY"
             fi
