@@ -16,21 +16,21 @@ curl --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/openrattl
 
 It needs only a POSIX shell, `curl`, `tar`, `gzip`, `sha256sum` (or `shasum`), and `ssh-keygen` from OpenSSH 8.1 or later, which checks the signature. To use the compiler you also need Python 3.11 or later for `cargo-rattle`. Rust, Bazel and a C compiler are not needed.
 
-This is a real run, on x86-64 Linux, of a package made by `package.sh` and signed with a key made for the test, installed from a folder (`--base-url file://…`) because no release exists yet:
+This is a real run, on x86-64 Linux, of a package made by `package.sh` and signed with a key made for the test, installed from a folder (`--base-url file://…`) because no release exists yet. The `install.sh` it ran is a copy with that test key on its `RELEASE_KEY` line: the script in this repository has no key yet and installs nothing.
 
 ```console
-$ sh install.sh --base-url file:///root/work-ordev3/dist
-rattle install: downloading SHA256SUMS from file:///root/work-ordev3/dist
+$ sh install.sh --base-url file:///tmp/rattle-demo/release
+rattle install: downloading SHA256SUMS from file:///tmp/rattle-demo/release
 rattle install: SHA256SUMS is signed by the release key
 rattle install: downloading rattle-x86_64-linux.tar.gz
 rattle install: rattle-x86_64-linux.tar.gz matches SHA256SUMS
-rattle install: installed v0.0.0-test in /root/work-ordev3/home/.rattle/rattle-x86_64-linux
-rattle install: rattle and cargo-rattle are on PATH, in /root/work-ordev3/home/.local/bin
+rattle install: installed v0.0.0-e2e in /tmp/rattle-demo/home/.rattle/rattle-x86_64-linux
+rattle install: rattle and cargo-rattle are on PATH, in /tmp/rattle-demo/home/.local/bin
 rattle install: next: cargo-rattle new hello && cd hello && cargo-rattle run   (tools/install/README.md)
 $ cargo-rattle new hello && cd hello && cargo-rattle run
      Created binary (application) `hello` package
-   Compiling hello v0.1.0 (/root/work-ordev3/home/hello)
-    Finished `dev` profile target(s) in 0.02s
+   Compiling hello v0.1.0 (/tmp/rattle-demo/home/hello)
+    Finished `dev` profile target(s) in 0.07s
 note: nothing was proved, so the program comes with no guarantee.
      Running `target/debug/hello`
 Hello, Rattle! Twice 21 is 42.
