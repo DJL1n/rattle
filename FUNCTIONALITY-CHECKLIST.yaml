@@ -3816,9 +3816,13 @@ rows:
     area: cloud
     feature: "Send logs and metrics to each cloud's monitoring"
     rust: "opentelemetry"
-    openrattle: "No"
+    openrattle: "Yes"
     issue: 1428
-    reason: "Logs are JSON lines and a metrics endpoint exists (cloud-health-metrics); nothing sends them on."
+    origin: fork
+    achieved_at: 2026-12-23
+    evidence: [stack/telemetry/src/lib.rs]
+    test_file: stack/telemetry/src/tests.rs
+    test_name: a_collector_receives_logs_spans_and_metrics
   - id: infra-deploy-action
     area: cloud
     feature: "Deploy from GitHub Actions to each cloud"
