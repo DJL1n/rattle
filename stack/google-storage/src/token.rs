@@ -34,6 +34,11 @@ impl Token {
         }
     }
 
+    /// The token itself, for a client that takes it as text, such as `secret_store::google`.
+    pub fn text(&self) -> &str {
+        &self.0
+    }
+
     /// The value of `Authorization`, for a request to a service of the cloud. It holds the token.
     pub fn header(&self) -> String {
         format!("Bearer {}", self.0)
