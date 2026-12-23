@@ -89,8 +89,8 @@ def release_key_problem(text):
     """What is wrong with the RELEASE_KEY line of an install.sh, or None.
 
     release.yml reads the key from between the single quotes and compares its
-    first two words, and install.yml and these tests replace the whole line, so
-    there is one line of that shape. It is empty until the owner makes the key,
+    first two words, and install.yml, release.yml's trial of the package and
+    these tests replace the whole line, so there is one line of that shape. It is empty until the owner makes the key,
     and afterwards one public key as release.pub has it: TYPE BASE64 COMMENT.
     """
     lines = [line for line in text.splitlines() if line.startswith("RELEASE_KEY=")]

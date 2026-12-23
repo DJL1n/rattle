@@ -51,7 +51,8 @@ EOF
 # .github/workflows/release.yml reads; that workflow refuses to sign with any
 # other key. While the line holds no key, this script refuses to install.
 # The line stays one line, with nothing after the closing quote: release.yml
-# reads it, and install.yml and test_install.py put their own key in its place.
+# reads it, and install.yml, release.yml's trial of the package and
+# test_install.py put their own key in its place.
 RELEASE_KEY=''
 SIGNER='openrattle-release'
 NAMESPACE='openrattle-release'
