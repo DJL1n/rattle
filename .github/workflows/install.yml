@@ -143,6 +143,16 @@ jobs:
           # A free runner has 4 CPUs and 16 GB.
           BAZEL_FLAGS: --jobs=3 --local_resources=memory=HOST_RAM*.5
         run: tools/install/package.sh "$RUNNER_TEMP/release" "ci-${GITHUB_SHA::12}"
+      # package.sh says that the same inputs give the same bytes, whatever the
+      # umask. It reads its own tar back for the files, the licenses and the
+      # modes; this makes the package again under another umask.
+      - name: The package is the same bytes under another umask
+        if: steps.compiler_state.outputs.cold != 'true'
+        env:
+          BAZEL_FLAGS: --jobs=3 --local_resources=memory=HOST_RAM*.5
+        run: |
+          (umask 077 && tools/install/package.sh "$RUNNER_TEMP/again" "ci-${GITHUB_SHA::12}")
+          cmp "$RUNNER_TEMP/release/SHA256SUMS" "$RUNNER_TEMP/again/SHA256SUMS"
       # release.yml signs with the owner's key, which no pull request sees.
       # This run makes a key of its own and gives install.sh its public half,
       # in place of whatever the RELEASE_KEY line holds: nothing while no

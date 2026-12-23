@@ -63,11 +63,11 @@ A port that ships a package adds one line to the platform table in `install.sh` 
 - `rattle`, the compiler that [`bootstrap.yml`](../../.github/workflows/bootstrap.yml) built at the tag's commit, with no seed;
 - `std/`, the code of the standard library's seven crates (`core`, `os`, `access`, `heap`, `global`, `alloc`, `std`), built without proofs as [Building without proofs](../../rattle/README.md#building-without-proofs) does;
 - `cargo-rattle`, as it is at the tag's commit;
-- `VERSION` (the tag, the commit, and the compiler's SHA-256), `LICENSE`, `NOTICE`, and under `licenses/` every license and notice file of `rattle/` and `antt/`, at its path.
+- `VERSION` (the tag, the commit, the compiler's SHA-256 and the platform), `LICENSE`, `NOTICE`, and under `licenses/` every license and notice file of `rattle/` and `antt/`, at its path.
 
 **It does not yet hold every notice of what is linked into the compiler.** `rattle` is linked statically: besides this repository's code it holds the Rust standard library, musl, LLVM's unwinder and the crates that AnTT depends on. [`rattle/bootstrap/notices.sh`](../../rattle/bootstrap/notices.sh) gathers the licenses and notices of all of that into `build/notices`, and says that the folder has to go wherever the compiler goes. No workflow runs that script, so the package has only what is in this repository: musl's and the unwinder's texts are under `licenses/rattle/bootstrap/`, and the Rust standard library's (`COPYRIGHT-library.html` and its license texts) and each outside crate's are missing. What a published release must hold is the owner's decision; until it is made this stays an open step of the checklist's row.
 
-[`package.sh`](package.sh) makes it, and the same inputs give the same bytes, whatever the umask and whatever an earlier build left in `bazel-bin` (checked by running it twice, the second time under another umask: the SHA-256 was the same).
+[`package.sh`](package.sh) makes it, and the same inputs give the same bytes, whatever the umask and whatever an earlier build left in `bazel-bin`. `install.yml` makes it twice, the second time under another umask, and compares the two sums. `package.sh` itself reads its tar back and stops unless the files above, a license under `licenses/` and the modes are there as they must be.
 
 ## What the checks show, and what they don't
 

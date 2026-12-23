@@ -14,7 +14,7 @@
 #     rattle          the compiler
 #     cargo-rattle    stack/cargo-rattle/cargo-rattle
 #     std/            each crate's .rti, .rtc, .rtg, .rtb, .rts and .rto
-#     VERSION         VERSION, the commit, and the compiler's SHA-256
+#     VERSION         VERSION, the commit, the compiler's SHA-256, the platform
 #     LICENSE, NOTICE, licenses/   this repository's, and every third-party
 #                     license file under rattle/ and antt/, at its path
 #
@@ -94,5 +94,25 @@ epoch=$(git -C "$root" log -1 --format=%ct HEAD)
 tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$epoch" \
   --mode='u=rwX,go=rX' -C "$stage" -cf - "$package" | gzip -n -9 > "$out/$package.tar.gz"
 (cd "$out" && sha256sum "$package.tar.gz" > SHA256SUMS)
+
+# What the header promises, read back from the tar: a change above that loses
+# a file, a license or the modes stops here, not on the machine of whoever
+# installs the package.
+names=$(tar -tzf "$out/$package.tar.gz")
+has() { grep -qxF "$package/$1" <<< "$names"; }
+for file in rattle cargo-rattle VERSION LICENSE NOTICE; do
+  has "$file" || die "the package lacks $file"
+done
+for crate in "${crates[@]}"; do
+  for extension in rti rtc rtg rtb rts rto; do
+    has "std/$crate.$extension" || die "the package lacks std/$crate.$extension"
+  done
+done
+[ "$(grep -c "^$package/std/." <<< "$names")" -eq $(( ${#crates[@]} * 6 )) ] ||
+  die "the package's std/ holds more than the six files of each crate"
+grep -qE "^$package/licenses/.*/LICEN[CS]E" <<< "$names" || die "the package holds no license under licenses/"
+modes=$(tar -tzvf "$out/$package.tar.gz" | cut -c1-10 | sort -u | tr '\n' ' ')
+[ "$modes" = "-rw-r--r-- -rwxr-xr-x drwxr-xr-x " ] || die "the package's modes are not 644 and 755 only: $modes"
+
 cat "$out/SHA256SUMS"
 cat "$dest/VERSION"
