@@ -76,8 +76,10 @@ cp "$root/LICENSE" "$dest/LICENSE"
 cp "$root/NOTICE" "$dest/NOTICE"
 # The compiler links AnTT and code ported from other projects, and std holds
 # ported code too: their licenses go with the package, each at its own path.
+# AUTHORS files too: a license that says "Copyright The fast_float authors"
+# names its holders there.
 git -C "$root" ls-files -- rattle antt |
-  grep -E '(^|/)(LICEN[CS]E|COPYING|COPYRIGHT|NOTICE|UNLICENSE)[^/]*$' |
+  grep -E '(^|/)(LICEN[CS]E|COPYING|COPYRIGHT|NOTICE|UNLICENSE|AUTHORS)[^/]*$' |
   grep -vE '(^|/)(tests|examples)/' |
   while IFS= read -r file; do
     mkdir -p "$dest/licenses/$(dirname "$file")"
