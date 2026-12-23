@@ -37,8 +37,8 @@ Options (or the variables in brackets). After the one command they follow
                     signature is checked all the same.
   -h, --help        print this and stop
 
-Only a POSIX shell, curl or wget, tar, gzip, ssh-keygen (OpenSSH 8.1 or
-later) and sha256sum or shasum are needed.
+Only a POSIX shell, curl, tar, gzip, ssh-keygen (OpenSSH 8.1 or later) and
+sha256sum or shasum are needed.
 
 tools/install/README.md in that repository says what the package holds and
 what the checks do and do not show.
@@ -121,6 +121,7 @@ main() {
 
   # ---- tools ------------------------------------------------------------------
   need() { command -v "$1" >/dev/null 2>&1 || die "$1 is needed: $2"; }
+  need curl "to download the package"
   need tar "to unpack the package"
   need gzip "to unpack the package"
   need ssh-keygen "to check the release's signature (it comes with OpenSSH)"
@@ -144,13 +145,7 @@ main() {
     file://*) protocol='file' ;;
     *) die "--base-url must start with https:// or file://, not $base_url" ;;
   esac
-  if command -v curl >/dev/null 2>&1; then
-    fetch() { curl --proto "=$protocol" --tlsv1.2 -fsSL --retry 3 -o "$2" "$1"; }
-  elif command -v wget >/dev/null 2>&1 && [ "$protocol" = https ]; then
-    fetch() { wget -q --https-only --secure-protocol=TLSv1_2 -O "$2" "$1"; }
-  else
-    die "curl is needed to download the package (or wget, for https://)"
-  fi
+  fetch() { curl --proto "=$protocol" --tlsv1.2 -fsSL --retry 3 -o "$2" "$1"; }
 
   [ -n "$home" ] || { [ -n "${HOME:-}" ] || die "HOME is not set: give --home"; home=$HOME/.rattle; }
   [ -n "$bin_dir" ] || { [ -n "${HOME:-}" ] || die "HOME is not set: give --bin-dir"; bin_dir=$HOME/.local/bin; }
