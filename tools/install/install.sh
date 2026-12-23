@@ -126,7 +126,7 @@ trap 'exit 1' HUP INT TERM
 
 # ---- download and check -----------------------------------------------------
 say "downloading SHA256SUMS from $base_url"
-fetch "$base_url/SHA256SUMS" "$work/SHA256SUMS" || die "could not download $base_url/SHA256SUMS"
+fetch "$base_url/SHA256SUMS" "$work/SHA256SUMS" || die "could not download $base_url/SHA256SUMS. If that release has not been published ($REPOSITORY/releases lists them), build the compiler from source (rattle/README.md)"
 fetch "$base_url/SHA256SUMS.sig" "$work/SHA256SUMS.sig" || die "could not download $base_url/SHA256SUMS.sig"
 
 # The signature first: until it checks, SHA256SUMS is only text from the network.

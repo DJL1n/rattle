@@ -122,7 +122,11 @@ jobs:
           # The key in install.sh is the one users' copies check against.
           written=$(sed -n "s/^RELEASE_KEY='\(.*\)'$/\1/p" tools/install/install.sh | cut -d' ' -f1-2)
           ours=$(ssh-keygen -y -f "$key" | cut -d' ' -f1-2)
-          if [ -z "$written" ] || [ "$written" != "$ours" ]; then
+          if [ -z "$written" ]; then
+            echo "::error::tools/install/install.sh at $TAG has no key on its RELEASE_KEY line. The owner sets it by a pull request (rattle/docs/INSTALL.md, Making a release), and the tag must be of a commit that has it"
+            exit 1
+          fi
+          if [ "$written" != "$ours" ]; then
             echo "::error::RELEASE_SIGNING_KEY is not the key whose public half is RELEASE_KEY in tools/install/install.sh"
             exit 1
           fi

@@ -258,6 +258,13 @@ class InstallTest(unittest.TestCase):
         Path(str(self.release / "SHA256SUMS") + ".sig").unlink()
         self.assert_refused(self.run_script(), "could not download")
 
+    def test_a_release_that_is_not_there_is_refused(self):
+        # As between the day the key is written and the first release: nothing to download.
+        shutil.rmtree(self.release)
+        done = self.run_script()
+        self.assert_refused(done, "has not been published")
+        self.assertNotIn("SHA256SUMS.sig", done.stderr, "it went on to the next file")
+
     def test_a_script_with_no_release_key_refuses(self):
         # Emptied here, so the test means the same once the tree's copy has a key.
         script = self.tmp / "install-no-key.sh"
