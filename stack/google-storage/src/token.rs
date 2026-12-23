@@ -5,9 +5,9 @@
 
 use crate::{json, Error};
 use client::request::Request;
-use client::Options;
+use client::{Options, Roots};
 use std::fmt;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 /// A token with less time left than this is replaced. The metadata server gives out the same token until it has five
@@ -105,14 +105,29 @@ impl fmt::Debug for Tokens {
 }
 
 fn ask(url: &str) -> Result<(Token, Duration), Error> {
-    let failed = |error: client::Error| Error::NoToken(format!("the metadata server did not answer: {error:?}"));
-    let request = Request::new("GET", url).and_then(|r| r.header("Metadata-Flavor", "Google")).map_err(failed)?;
-    let options = Options { timeout: Duration::from_secs(10), max_body: 64 * 1024, ..Options::default() };
-    let response = client::send(&request, &options).map_err(failed)?;
+    fetch("the metadata server", Request::new("GET", url).and_then(|r| r.header("Metadata-Flavor", "Google")), None)
+}
+
+/// Sends the request to `who`, which answers with a token.
+pub(crate) fn fetch(who: &str, request: Result<Request, client::Error>, tls: Option<Arc<Roots>>) -> Result<(Token, Duration), Error> {
+    let failed = |error: client::Error| Error::NoToken(format!("{who} did not answer: {error:?}"));
+    let options = Options { timeout: Duration::from_secs(10), max_body: 64 * 1024, tls, ..Options::default() };
+    let response = client::send(&request.map_err(failed)?, &options).map_err(failed)?;
     if response.status != 200 {
-        return Err(Error::NoToken(format!("the metadata server answered {}", response.status)));
+        return Err(Error::NoToken(format!("{who} answered {}{}", response.status, why(&response.body))));
     }
-    read(&response.body).ok_or_else(|| Error::NoToken("the metadata server's answer cannot be read".into()))?
+    read(&response.body).ok_or_else(|| Error::NoToken(format!("the answer of {who} cannot be read")))?
+}
+
+/// The word for a refusal (RFC 6749, 5.2), if there is one. The rest of the answer may repeat what was sent.
+fn why(body: &[u8]) -> String {
+    let answer = json(body);
+    match answer.as_ref().and_then(|a| a.get("error")).and_then(|e| e.as_str()) {
+        // By far the most common reasons, of which the word says nothing.
+        Some("invalid_grant") => " invalid_grant: the key was deleted, or this machine's clock is wrong".into(),
+        Some(word) if word.len() <= 64 && word.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') => format!(" {word}"),
+        _ => String::new(),
+    }
 }
 
 /// `{"access_token": .., "expires_in": SECONDS, "token_type": "Bearer"}`

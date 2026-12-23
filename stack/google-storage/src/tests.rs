@@ -4,8 +4,10 @@
 //! Against a server in this file that answers from a script. Nothing here has spoken to the real service.
 
 use crate::checksum::{crc32c, encoded};
+use crate::service_account::Account;
 use crate::{Bucket, Error, Info, Token, Tokens};
 use client::Options;
+use session::base64url::decode;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -77,6 +79,20 @@ fn hello() -> Info {
 /// `SECRET`, for an hour.
 fn tokens() -> Tokens {
     Tokens::new(|| Ok((Token::new(SECRET)?, Duration::from_secs(3600))))
+}
+
+/// The keys that the tests of `tls` have too.
+#[allow(dead_code)]
+#[path = "../../tls/src/pem_fixtures.rs"]
+mod keys;
+
+/// The key file of an account whose token endpoint is this one.
+fn key_file(endpoint: &str) -> String {
+    let key = keys::RSA_PKCS8.replace('\n', "\\n");
+    format!(
+        r#"{{"type":"service_account","project_id":"p","private_key_id":"key-1","private_key":"{key}",
+        "client_email":"me@p.example","client_id":"1","token_uri":"{endpoint}","universe_domain":"example.org"}}"#
+    )
 }
 
 /// `token-1`, `token-2` and so on, and how many were given out.
@@ -304,6 +320,113 @@ fn the_metadata_server_gives_the_token() {
 }
 
 #[test]
+fn a_key_signs_what_openssl_signs() {
+    let account = Account::read(&key_file("https://oauth2.example/token")).unwrap();
+    let statement = account.statement(1_800_000_010).unwrap();
+    let parts: Vec<&str> = statement.split('.').collect();
+    let text = |part: &str| String::from_utf8(decode(part).unwrap()).unwrap();
+    assert_eq!(text(parts[0]), r#"{"alg":"RS256","typ":"JWT","kid":"key-1"}"#);
+    assert_eq!(
+        text(parts[1]),
+        r#"{"iss":"me@p.example","aud":"https://oauth2.example/token","scope":"https://www.googleapis.com/auth/devstorage.read_write","iat":1800000000,"exp":1800003600}"#
+    );
+    // `openssl dgst -sha256 -sign` of the first two parts, with the same key (OpenSSL 3.5.10).
+    assert_eq!(parts[2], "\
+gyMj91HDwLzmGAVdxUkXNEho8OySNCXnaavwn-qWGtQEoejI-sjPibMx_dRuX2xyPUN8QpIkMBxtOI61sJ7FqoE9s0O0FtVuuoq25HrZb86e4tP7vs\
+bzl8EQ_VCmlsLI2_ml2Lsr9c-Vqkk3M_jhYcb4rkantTvq1jw8ki8EHGSR50ljk9VUPkMASj8qHiARiqs7AsPYkgVu3hJj0NUwbYkFih4ZLhIIjuyC\
+r-dmvbaJfvDSqzv87i524-QGUfwh9HbW8ANZKWe2skS904z7TJ91uiz8kEwAd15IRPMXE0WfDFEY-1NPFlu_fHeOrHfl0-IWCkmmnLrSr47IJOXSjg");
+    assert_eq!(parts.len(), 3);
+}
+
+#[test]
+fn a_name_in_the_key_file_cannot_add_a_claim() {
+    let file = key_file("https://oauth2.example/token").replace("me@p.example", r#"me\",\"sub\":\"boss"#).replace("key-1", r#"k\",\"alg\":\"none"#);
+    let statement = Account::read(&file).unwrap().statement(1_800_000_010).unwrap();
+    let parts: Vec<_> = statement.split('.').map(|part| crate::json(&decode(part).unwrap())).collect();
+    let field = |part: usize, name: &str| parts[part].as_ref().unwrap().get(name).and_then(|v| v.as_str());
+    assert_eq!((field(0, "alg"), field(0, "kid")), (Some("RS256"), Some(r#"k","alg":"none"#)));
+    assert_eq!((field(1, "iss"), field(1, "sub")), (Some(r#"me","sub":"boss"#), None));
+}
+
+#[test]
+fn a_key_file_gives_the_token() {
+    let good = format!(r#"{{"access_token":"{SECRET}","expires_in":3599,"token_type":"Bearer"}}"#);
+    let fake = Fake::new(vec![answer(200, "", &good), answer(200, "", HELLO), answer(200, "", HELLO)]);
+    let bucket = fake.bucket(Tokens::of_key_file(&key_file(&format!("{}/token", fake.address)), None).unwrap());
+    let before = now();
+    assert_eq!((bucket.head("a"), bucket.head("a")), (Ok(hello()), Ok(hello())));
+    let requests = fake.requests();
+    assert!(requests[0].starts_with("POST /token HTTP/1.1\r\n"));
+    assert_eq!(field(&requests[0], "content-type").unwrap(), "application/x-www-form-urlencoded");
+    assert_eq!(field(&requests[1], "authorization").unwrap(), format!("Bearer {SECRET}"));
+    let body = requests[0].split("\r\n\r\n").nth(1).unwrap();
+    let statement = body.strip_prefix("grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=").unwrap();
+    let claims = crate::json(&decode(statement.split('.').nth(1).unwrap()).unwrap()).unwrap();
+    let dated = claims.get("iat").unwrap().as_f64().unwrap() as u64 + 10;
+    assert!((before..=now()).contains(&dated), "{dated}");
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()
+}
+
+#[test]
+fn a_refused_key_says_why_and_never_what_was_sent() {
+    let cases = [
+        (r#"{"error":"invalid_grant","error_description":"Invalid JWT Signature."}"#, "the token endpoint answered 400 invalid_grant: the key was deleted, or this machine's clock is wrong"),
+        (r#"{"error":"invalid_scope","error_description":"secret"}"#, "the token endpoint answered 400 invalid_scope"),
+        (r#"{"error":"a.secret-Statement"}"#, "the token endpoint answered 400"),
+        (&format!(r#"{{"error":"{}"}}"#, "x".repeat(65)), "the token endpoint answered 400"),
+        (r#"{"error":{"code":400}}"#, "the token endpoint answered 400"),
+        ("<html>", "the token endpoint answered 400"),
+    ];
+    for (body, why) in cases {
+        let fake = Fake::new(vec![answer(400, "", body)]);
+        let tokens = Tokens::of_key_file(&key_file(&fake.address), None).unwrap();
+        assert_eq!(tokens.get(), Err(Error::NoToken(why.into())));
+    }
+    // Another host is never told by a redirect what was signed: the fake server would have a second request.
+    let fake = Fake::new(vec![answer(307, "Location: http://127.0.0.1:1/\r\n", "")]);
+    let tokens = Tokens::of_key_file(&key_file(&fake.address), None).unwrap();
+    assert_eq!(tokens.get(), Err(Error::NoToken("the token endpoint answered 307".into())));
+}
+
+#[test]
+fn a_key_file_that_cannot_be_used_is_refused_at_the_start() {
+    let good = key_file("https://oauth2.example/token");
+    Tokens::of_key_file(&good, None).unwrap();
+    let cases = [
+        ("", "", "it is not JSON"),
+        ("service_account", "authorized_user", "it is not the key of a service account"),
+        ("client_email", "other", "it has no client_email"),
+        ("me@p.example", "", "it has no client_email"),
+        ("private_key_id", "other", "it has no private_key_id"),
+        ("\"private_key\"", "\"other\"", "it has no private_key"),
+        ("token_uri", "other", "it has no token_uri"),
+        ("https://oauth2", "http://oauth2", "its token_uri is not an https address"),
+        ("https://oauth2", "file://oauth2", "its token_uri is not an https address"),
+        ("BEGIN PRIVATE", "BEGIN PUBLIC", ""),
+        ("MIIEvgIBADAN", "MIIEvgIBADAO", ""),
+        ("BgkqhkiG", "BgkqhkiH", ""),
+    ];
+    for (old, new, why) in cases {
+        let file = if old.is_empty() { good[1..].to_string() } else { good.replacen(old, new, 1) };
+        let Err(Error::BadKeyFile(found)) = Tokens::of_key_file(&file, None) else { panic!("{old} -> {new}") };
+        assert!(found == why || why.is_empty(), "{old} -> {new}: {found}");
+        assert!(!found.contains("MII") && !found.contains("p52MEtuShp"), "{found}");
+    }
+    // In plain text only to this machine, as for the bucket.
+    Tokens::of_key_file(&key_file("http://127.0.0.1:9000/token"), None).unwrap();
+}
+
+#[test]
+fn without_certificates_to_trust_nothing_is_signed_away() {
+    let tokens = Tokens::of_key_file(&key_file("https://127.0.0.1:1/token"), None).unwrap();
+    let Err(Error::NoToken(why)) = tokens.get() else { panic!() };
+    assert!(why.contains("BadUrl"), "{why}");
+}
+
+#[test]
 fn without_a_token_nothing_is_sent() {
     let sent = Arc::new(Mutex::new(0));
     let asked = sent.clone();
@@ -340,6 +463,7 @@ fn no_part_of_the_code_can_panic_by_construction() {
     for (file, source) in [
         ("checksum.rs", include_str!("checksum.rs")),
         ("lib.rs", include_str!("lib.rs")),
+        ("service_account.rs", include_str!("service_account.rs")),
         ("storage.rs", include_str!("storage.rs")),
         ("token.rs", include_str!("token.rs")),
     ] {
