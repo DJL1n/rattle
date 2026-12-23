@@ -165,7 +165,11 @@ main() {
   if ! ssh-keygen -Y verify -f "$work/allowed_signers" -I "$SIGNER" -n "$NAMESPACE" \
       -s "$work/SHA256SUMS.sig" < "$work/SHA256SUMS" > "$work/verify.log" 2>&1; then
     cat "$work/verify.log" >&2
-    die "the signature of SHA256SUMS does not check against the release key: nothing was installed"
+    # Before OpenSSH 8.1, ssh-keygen has no -Y: it can check no signature.
+    if grep -qiE '(unknown|illegal|invalid) option' "$work/verify.log"; then
+      die "this ssh-keygen cannot check a signature: OpenSSH 8.1 or later is needed. Nothing was installed"
+    fi
+    die "the signature of SHA256SUMS does not check against the release key (ssh-keygen's own words are above): nothing was installed"
   fi
   say "SHA256SUMS is signed by the release key"
 

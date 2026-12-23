@@ -307,6 +307,16 @@ class InstallTest(unittest.TestCase):
         sign(self.key, self.release / "SHA256SUMS", namespace="file")
         self.assert_refused(self.run_script(), "does not check against the release key")
 
+    def test_an_ssh_keygen_too_old_to_check_a_signature_is_named(self):
+        # OpenSSH before 8.1 has no -Y. That is not a bad signature, and must not read as one.
+        fake = self.fake_bin / "ssh-keygen"
+        fake.write_text('#!/bin/sh\necho "unknown option -- Y" >&2\necho "usage: ssh-keygen [-q] ..." >&2\nexit 1\n')
+        fake.chmod(0o755)
+        done = self.run_script()
+        self.assert_refused(done, "OpenSSH 8.1 or later is needed")
+        self.assertIn("unknown option -- Y", done.stderr)
+        self.assertNotIn("does not check against the release key", done.stderr)
+
     def test_a_missing_signature_is_refused(self):
         Path(str(self.release / "SHA256SUMS") + ".sig").unlink()
         self.assert_refused(self.run_script(), "could not download")
