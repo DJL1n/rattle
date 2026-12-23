@@ -591,7 +591,9 @@ class InstallTest(unittest.TestCase):
 
     def test_a_dot_dot_inside_the_package_is_refused(self):
         self.publish(tar_gz(good_entries() + [(PACKAGE + "/../escaped", b"x", 0o644, "file")]))
-        self.assert_refused(self.run_script(), "with ..")
+        done = self.run_script()
+        # busybox tar lists such an entry by the name it would unpack it under, which is outside the package.
+        self.assert_refused(done, "with .." if "with .." in done.stderr else "outside %s/" % PACKAGE)
 
     def test_a_link_or_a_pipe_in_the_package_is_refused(self):
         for kind, target in (("symlink", "/etc/passwd"), ("hardlink", PACKAGE + "/rattle"), ("fifo", None)):
