@@ -30,7 +30,10 @@ def verify(archive, compiler, cargo, tested, tag, commit):
     version = f"{tag}\ncommit {commit}\nrattle sha256 {compiler}\nplatform x86_64-linux\n".encode()
     seen = set()
     directories = set()
-    with tarfile.open(archive, "r|gz") as tar:
+    # GNU tar reads all gzip members. Use GzipFile through r:gz for the
+    # same behavior. The r|gz stream reader can stop after the first
+    # member, missing a later entry that replaces a verified executable.
+    with tarfile.open(archive, "r:gz") as tar:
         for member in tar:
             name = member.name
             parts = name.split("/")
@@ -73,5 +76,5 @@ if __name__ == "__main__":
     _, archive, compiler, cargo, tested, tag, commit = sys.argv
     try:
         verify(Path(archive), compiler, Path(cargo), tested, tag, commit)
-    except (OSError, ValueError, tarfile.TarError) as error:
+    except (EOFError, OSError, ValueError, tarfile.TarError) as error:
         sys.exit(f"verify_package.py: {error}")

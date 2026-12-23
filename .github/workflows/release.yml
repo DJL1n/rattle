@@ -407,10 +407,18 @@ jobs:
       # a user would check. It unpacks the package and links it, into a new
       # home; nothing of the package is run.
       - name: Install the signed files with install.sh
+        env:
+          COMPILER: ${{ needs.package.outputs.compiler_sha256 }}
         run: |
           home=$RUNNER_TEMP/home
           mkdir "$home"
           HOME=$home sh tools/install/install.sh --version "$TAG" --base-url "file://$RUNNER_TEMP/release"
+          # Compare what the system tar actually installed as well.
+          installed=$home/.rattle/rattle-x86_64-linux
+          sum=$(sha256sum "$installed/rattle")
+          [ "${sum%% *}" = "$COMPILER" ] ||
+            { echo "::error::installed compiler differs from the original build"; exit 1; }
+          cmp stack/cargo-rattle/cargo-rattle "$installed/cargo-rattle"
       - name: Upload to a draft release
         env:
           GH_TOKEN: ${{ github.token }}

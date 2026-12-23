@@ -2,6 +2,7 @@
 # Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
 """Offline tests of the exact command release.yml runs before signing."""
+import gzip
 import hashlib
 import io
 import subprocess
@@ -29,7 +30,7 @@ class VerifyPackageTest(unittest.TestCase):
         self.files = {"VERSION": VERSION, "rattle": b"compiler", "cargo-rattle": self.cargo.read_bytes(),
                       "std/std.rti": b"interface"}
 
-    def check(self, error=None, *, extra=None, tested=None, disabled=None):
+    def check(self, error=None, *, extra=None, tested=None, disabled=None, split=False):
         with tarfile.open(self.archive, "w:gz") as tar:
             for name in (ROOT, ROOT + "/std"):
                 entry = tarfile.TarInfo(name)
@@ -43,6 +44,13 @@ class VerifyPackageTest(unittest.TestCase):
                 tar.addfile(entry, io.BytesIO(body))
             if extra is not None:
                 tar.addfile(extra)
+        if split:
+            # Split the tar just before its last header. A reader that stops
+            # after the first gzip member misses a duplicate compiler.
+            data = gzip.decompress(self.archive.read_bytes())
+            with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+                offset = tar.getmembers()[-1].offset
+            self.archive.write_bytes(gzip.compress(data[:offset]) + gzip.compress(data[offset:]))
         # Unless the trial mismatch itself is under test, even a changed
         # archive has a matching sum. The tool checks must stand on their own.
         digest = hashlib.sha256(self.archive.read_bytes()).hexdigest()
@@ -83,6 +91,9 @@ class VerifyPackageTest(unittest.TestCase):
                 body = self.files.pop(name)
                 self.check(f"missing file {name}")
                 self.files[name] = body
+
+    def test_a_second_gzip_member_cannot_replace_the_compiler(self):
+        self.check("duplicate path", extra=tarfile.TarInfo(f"{ROOT}/rattle"), split=True)
 
     def test_duplicate_and_aliased_names_are_refused(self):
         self.check("duplicate path", extra=tarfile.TarInfo(f"{ROOT}/rattle"))
