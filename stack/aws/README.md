@@ -1,7 +1,8 @@
 # aws
 
 One signed JSON call to a service of AWS, for the crates that speak to one:
-[`cloud-db`](../cloud-db/README.md). An app uses those.
+[`cloud-db`](../cloud-db/README.md) and
+[`cloud-jobs`](../cloud-jobs/README.md). An app uses those.
 
 ## Read this first
 

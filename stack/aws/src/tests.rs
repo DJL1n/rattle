@@ -38,7 +38,7 @@ impl Got {
 }
 
 /// Answers one request on `listener` and gives it back.
-fn serve(listener: TcpListener, status: u16, answer: &str) -> Got {
+fn serve(listener: &TcpListener, status: u16, answer: &str) -> Got {
     let (mut stream, _) = listener.accept().unwrap();
     let (mut head, mut byte) = (Vec::new(), [0]);
     while !head.ends_with(b"\r\n\r\n") {
@@ -65,7 +65,7 @@ fn ask(status: u16, answer: &str, session: Option<&str>) -> (Got, Result<Value, 
     let api = Api::at(&address, "dynamodb", KIND, "eu-central-1", keys(session), Arc::new(Roots::new())).unwrap();
     let api = api.clock(|| DATE).limits(Duration::from_secs(10), 100);
     std::thread::scope(|scope| {
-        let served = scope.spawn(move || serve(listener, status, answer));
+        let served = scope.spawn(move || serve(&listener, status, answer));
         let result = api.call(ACTION, &json::decode(r#"{"TableName":"t"}"#).unwrap());
         (served.join().unwrap(), result)
     })
@@ -77,6 +77,20 @@ fn a_call_is_one_post_with_its_action() {
     assert_eq!(answer.unwrap().get("a").and_then(|a| a.as_str()), Some("b"));
     assert_eq!((got.first.as_str(), got.body.as_str()), ("POST / HTTP/1.1", r#"{"TableName":"t"}"#));
     assert_eq!((got.field("content-type"), got.field("x-amz-target")), (Some(KIND), Some(ACTION)));
+}
+
+#[test]
+fn an_answer_with_nothing_in_it_is_for_tell_only() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let api = Api::at(&address, "sqs", KIND, "eu-central-1", keys(None), Arc::new(Roots::new())).unwrap();
+    std::thread::scope(|scope| {
+        scope.spawn(move || [200, 200, 400].map(|status| serve(&listener, status, "")));
+        let asked = Value::Object(Vec::new());
+        assert_eq!(api.call(ACTION, &asked), Err(Error::Unreadable));
+        assert_eq!(api.tell(ACTION, &asked), Ok(()));
+        assert_eq!(api.tell(ACTION, &asked), Err(Error::Refused(400, String::new())));
+    });
 }
 
 #[test]
