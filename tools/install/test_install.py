@@ -255,6 +255,12 @@ class InstallTest(unittest.TestCase):
         self.assert_installed(done)
         self.assertIn("installed v0.0.0-test", done.stderr)
 
+    def test_an_address_is_taken_as_it_is_written(self):
+        # curl reads [ ] and { } in an address as ranges and lists unless it is told not to.
+        odd = self.tmp / "mirror[1]{a,b}"
+        shutil.copytree(self.release, odd)
+        self.assert_installed(self.run_script(options=["--base-url", "file://" + str(odd)]))
+
     def test_a_link_to_a_folder_in_the_bin_folder_is_replaced(self):
         elsewhere = self.tmp / "elsewhere"
         elsewhere.mkdir()

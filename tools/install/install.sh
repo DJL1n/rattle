@@ -163,7 +163,9 @@ main() {
     file://*) protocol='file' ;;
     *) die "--base-url must start with https:// or file://, not $base_url" ;;
   esac
-  fetch() { curl --proto "=$protocol" --tlsv1.2 -fsSL --retry 3 -o "$2" "$1"; }
+  # -g: the address is taken as it is written. Without it curl reads [ ] and
+  # { } in an address as ranges and lists of addresses.
+  fetch() { curl --proto "=$protocol" --tlsv1.2 -gfsSL --retry 3 -o "$2" "$1"; }
 
   [ -n "$home" ] || { [ -n "${HOME:-}" ] || die "HOME is not set: give --home"; home=$HOME/.rattle; }
   [ -n "$bin_dir" ] || { [ -n "${HOME:-}" ] || die "HOME is not set: give --bin-dir"; bin_dir=$HOME/.local/bin; }
