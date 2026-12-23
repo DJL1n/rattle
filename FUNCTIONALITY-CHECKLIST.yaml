@@ -4530,9 +4530,14 @@ rows:
     area: cloud
     feature: "Cloud save on your own server"
     rust: "community crates"
-    openrattle: "No"
+    openrattle: "Yes"
     issue: 1434
-    reason: "No client yet."
+    origin: fork
+    evidence: [stack/cloud-save/src/lib.rs, stack/cloud-save/src/store.rs, stack/cloud-save/src/routes.rs, stack/cloud-save/src/remote.rs]
+    test_file: stack/cloud-save/src/tests.rs
+    test_name: two_devices_over_http_keep_the_contract
+    achieved_at: 2026-12-23
+    reason: "The server and a client for programs; a web page calls the routes itself."
   - id: games-google
     area: cloud
     feature: "Scores and achievements: Google Play Games"
