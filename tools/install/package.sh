@@ -111,7 +111,7 @@ done
 [ "$(grep -c "^$package/std/." <<< "$names")" -eq $(( ${#crates[@]} * 6 )) ] ||
   die "the package's std/ holds more than the six files of each crate"
 grep -qE "^$package/licenses/.*/LICEN[CS]E" <<< "$names" || die "the package holds no license under licenses/"
-modes=$(tar -tzvf "$out/$package.tar.gz" | cut -c1-10 | sort -u | tr '\n' ' ')
+modes=$(tar -tzvf "$out/$package.tar.gz" | cut -c1-10 | LC_ALL=C sort -u | tr '\n' ' ')
 [ "$modes" = "-rw-r--r-- -rwxr-xr-x drwxr-xr-x " ] || die "the package's modes are not 644 and 755 only: $modes"
 
 cat "$out/SHA256SUMS"
