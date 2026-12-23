@@ -356,10 +356,15 @@ jobs:
             cat "$release/SHA256SUMS"
             echo '```'
           } > "$RUNNER_TEMP/notes.md"
+          # A tag with a - in it, such as v0.2.0-rc.1, is drafted as a
+          # pre-release: GitHub never marks one as the latest release, which
+          # is the one install.sh takes when no --version is given.
+          kind=()
+          case $TAG in *-*) kind=(--prerelease) ;; esac
           # --repo, so that gh asks no git in the folder it runs in. --target,
           # so that a tag deleted before the draft is published comes back at
           # this commit: with no target GitHub makes it at the tip of main.
-          gh release create "$TAG" --repo "$GH_REPO" --draft --verify-tag --target "$GITHUB_SHA" \
+          gh release create "$TAG" --repo "$GH_REPO" --draft --verify-tag --target "$GITHUB_SHA" "${kind[@]}" \
             --title "Rattle $TAG" --notes-file "$RUNNER_TEMP/notes.md" \
             "$release/rattle-x86_64-linux.tar.gz" "$release/SHA256SUMS" "$release/SHA256SUMS.sig"
           echo "Drafted $TAG; publishing it is the owner's decision." >> "$GITHUB_STEP_SUMMARY"

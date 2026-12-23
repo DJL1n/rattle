@@ -85,6 +85,8 @@ A port that ships a package adds one line to the platform table in `install.sh` 
 
 Publishing the draft is the owner's decision. A published release also gets its entry in [`RELEASE_NOTES.yaml`](../../RELEASE_NOTES.yaml), which holds one for each release tag, by a pull request.
 
+The one command installs the release that GitHub marks as the latest. A tag with a `-` in it, such as `v0.2.0-rc.1`, is drafted as a pre-release, and GitHub never gives a pre-release that mark. A release of an older line that is published after a newer one would take the mark: when publishing it, the owner deselects "Set as the latest release".
+
 **The signature says who made the package, not who read what is in it.** `release.yml` packages the tag's commit as it is. [`CODEOWNERS`](../../.github/CODEOWNERS) lists the paths where a pull request can merge with no maintainer reading it, and two of them reach the package: `stack/`, which holds `cargo-rattle`, and `antt/crates/`, whose crates build the compiler and are linked into it, and of which only some have an owner. `std/` and the compiler's own sources come from paths that a maintainer reviews. So before tagging, the owner reads what changed in those two folders since the last release: `git log -p <last tag>..<commit> -- stack/cargo-rattle antt/crates`. The first release has no last tag, so there the owner starts from the last commit they have read.
 
 The owner, who has admin access to the repository, sets up the environment and the key once, in this order:
