@@ -18,7 +18,9 @@ line, ReleaseKeyLineTest reads it as it is in the tree.
     python3 -B tools/install/test_install.py
 
 Needs sh, curl, tar, gzip and ssh-keygen, as install.sh does. Runs on Linux
-and macOS; the platform is faked with a `uname` put first on PATH.
+and macOS; the platform is faked with a `uname` put first on PATH. Only
+`uname` is faked: on Linux the script still reads the real /proc/cpuinfo, so
+the machine must be x86-64 with AVX2.
 """
 import hashlib
 import io
@@ -49,12 +51,20 @@ esac
 """
 
 
+def run_tool(command):
+    """Runs a command the tests themselves need and returns what it printed. If it fails, the error holds its words."""
+    done = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    if done.returncode != 0:
+        raise AssertionError("%s exited %d: %s" % (" ".join(command), done.returncode,
+                                                   (done.stderr or done.stdout).strip()))
+    return done.stdout
+
+
 def make_key(folder, name):
     folder = folder / "keys"
     folder.mkdir(exist_ok=True)
     key = folder / name
-    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", name, "-f", str(key)],
-                   check=True, stdin=subprocess.DEVNULL)
+    run_tool(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", name, "-f", str(key)])
     return key, (folder / (name + ".pub")).read_text().strip()
 
 
@@ -97,13 +107,12 @@ def release_key_problem(text):
     return None
 
 
-def sign(key, path):
+def sign(key, path, namespace=NAMESPACE):
     """Writes PATH.sig, as release.yml does."""
     sig = Path(str(path) + ".sig")
     if sig.exists():
         sig.unlink()
-    subprocess.run(["ssh-keygen", "-q", "-Y", "sign", "-f", str(key), "-n", NAMESPACE, str(path)],
-                   check=True, stdin=subprocess.DEVNULL, capture_output=True)
+    run_tool(["ssh-keygen", "-q", "-Y", "sign", "-f", str(key), "-n", namespace, str(path)])
 
 
 def tar_gz(entries):
@@ -184,8 +193,7 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         rattle = self.bin / "rattle"
         self.assertTrue(rattle.is_symlink(), done.stderr)
-        out = subprocess.run([str(rattle), "hello"], capture_output=True, text=True, check=True).stdout
-        self.assertEqual(out, "fake rattle hello\n")
+        self.assertEqual(run_tool([str(rattle), "hello"]), "fake rattle hello\n")
         self.assertTrue((self.home / PACKAGE / "std" / "std.rti").is_file())
         self.assertTrue((self.bin / "cargo-rattle").is_symlink())
 
@@ -209,8 +217,7 @@ class InstallTest(unittest.TestCase):
         self.publish(tar_gz(good_entries(rattle="#!/bin/sh\necho 'new rattle'\n")))
         done = self.run_script()
         self.assertEqual(done.returncode, 0, done.stderr)
-        out = subprocess.run([str(self.bin / "rattle")], capture_output=True, text=True, check=True).stdout
-        self.assertEqual(out, "new rattle\n")
+        self.assertEqual(run_tool([str(self.bin / "rattle")]), "new rattle\n")
         self.assertEqual(sorted(p.name for p in self.home.iterdir()), [PACKAGE])
 
     def test_a_sum_marked_binary_is_read(self):
@@ -277,10 +284,7 @@ class InstallTest(unittest.TestCase):
         self.assert_refused(self.run_script(), "does not check against the release key")
 
     def test_a_signature_in_another_namespace_is_refused(self):
-        sums = self.release / "SHA256SUMS"
-        Path(str(sums) + ".sig").unlink()
-        subprocess.run(["ssh-keygen", "-q", "-Y", "sign", "-f", str(self.key), "-n", "file", str(sums)],
-                       check=True, stdin=subprocess.DEVNULL, capture_output=True)
+        sign(self.key, self.release / "SHA256SUMS", namespace="file")
         self.assert_refused(self.run_script(), "does not check against the release key")
 
     def test_a_missing_signature_is_refused(self):
