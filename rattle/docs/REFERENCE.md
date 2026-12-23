@@ -555,7 +555,6 @@ The READMEs of [`core`](../library/core/README.md) and [`std`](../library/std/RE
 - `unused_imports`: a private import that nothing names in its file or in the modules below it. A trait and a named impl work without being named. So it is silent about a name with a capital from another crate, except for some types of `std`.
 - `unused_mut`: a `mut` variable that nothing changes. It knows no types, so a call of nearly any method counts as a change.
 - `unused_must_use`: a call `name(..);`, `self.name(..);` or `Self::name(..);` of the crate's own function that returns a `Result` or is `#[must_use]`. It is silent about any other method, and about functions of other crates.
-
 - `deprecated`: a use of the crate's own item, macro, variant or function of an `impl` that is `#[deprecated]`. It finds one that a path, an import, `self.name(..)` or `Self::name` leads to, but no field, no method of a trait or of another value, no function that isn't called right there, and nothing that a glob brings in or that another crate has. What is itself deprecated may use it.
 - `unfulfilled_lint_expectations`: an `#[expect(..)]` of `unused_variables`, `unused_mut` or `dead_code` where `lint` finds no such thing. It is silent about a type's `dead_code`, as `lint` doesn't look at fields and variants, and about each other name, as other crates matter there.
 
