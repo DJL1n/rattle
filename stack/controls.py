@@ -1599,7 +1599,7 @@ CONTROLS = [
      'if asked != id)', 'if asked.len() != id.len())',
      "google_and_azure_refuse_an_answer_about_something_else"),
     ("secret-store", "secret-store/src/google.rs",
-     '!= Some(crc32c(&value))', '== None::<u32>',
+     '!= Some(crc32c(&value))', '.map(|_: u32| crc32c(b"")) != Some(crc32c(b""))',
      "google_answers_are_held_to_their_checksum"),
     ("secret-store", "secret-store/src/google.rs",
      'if let Some(sum) = payload.and_then(|payload| payload.get("dataCrc32c")) {',
