@@ -706,6 +706,7 @@ class InstallTest(unittest.TestCase):
     def test_a_package_with_no_compiler_is_refused(self):
         self.publish(tar_gz([e for e in good_entries() if not e[0].endswith("/rattle")]))
         self.assert_refused(self.run_script(), "has no %s/rattle" % PACKAGE)
+        self.assertFalse(self.home.exists())
 
     def test_a_package_without_an_executable_cargo_rattle_is_refused(self):
         entries = [e for e in good_entries() if not e[0].endswith("/cargo-rattle")]
@@ -713,6 +714,8 @@ class InstallTest(unittest.TestCase):
             with self.subTest(replacement=replacement):
                 self.publish(tar_gz(entries + replacement))
                 self.assert_refused(self.run_script(), "has no %s/cargo-rattle" % PACKAGE)
+                if not replacement:
+                    self.assertFalse(self.home.exists())
 
     def test_an_unknown_platform_is_refused(self):
         for os_name, arch in [("Linux", "riscv64"), ("Linux", "aarch64"), ("FreeBSD", "amd64"), ("Plan9", "x86_64")]:
