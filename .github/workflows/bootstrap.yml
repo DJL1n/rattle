@@ -119,6 +119,11 @@ jobs:
         run: python3 -B .github/scripts/bootstrap_half.py second 170
       # A compiler that is given saves whoever changes the compiler the
       # hours of stage 1: ./bootstrap.sh PATH, in rattle/.
+      # release.yml packages this artifact for a release. It finds it by this
+      # name, in a run that was started by hand or by the schedule, and it
+      # counts on what this file does today: the compiler is built from this
+      # commit's sources, and nothing is restored from the Actions cache
+      # (tools/install/README.md, "Making a release").
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rattle-${{ github.sha }}${{ matrix.suffix }}
