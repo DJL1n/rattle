@@ -1,0 +1,52 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Reading an integer that isn't 0 in any radix.
+
+use super::NonZero;
+use crate::num::{IntErrorKind, ParseIntError};
+
+macro_rules! unsigned {
+    ($($T:ident $most:tt),*) => {$(
+        impl NonZero<$T> {
+            /// It panics unless the radix is from 2 to 36.
+            pub fn from_str_radix(text: &str, radix: u32) -> Result<Self, ParseIntError>
+                ensures parses {
+                    (n : ℕ) → result ≡ Ok n ↔ (n ≢ 0 × specs.radix.ReadsAs radix text.now n × n ≤ $most )
+                }
+                ensures radix { specs.radix.IsRadix radix }
+                panics_only_if { ¬ specs.radix.IsRadix radix }
+            {
+                NonZero::new($T::from_str_radix(text, radix)?).ok_or(ParseIntError::of(IntErrorKind::Zero))
+            }
+        }
+    )*};
+}
+
+macro_rules! signed {
+    ($zero:expr; $($T:ident $most:tt),*) => {$(
+        impl NonZero<$T> {
+            /// It panics unless the radix is from 2 to 36.
+            pub fn from_str_radix(text: &str, radix: u32) -> Result<Self, ParseIntError>
+                ensures parses {
+                    (value : ℤ)
+                    → result ≡ Ok value ↔ (value ≢ $zero × specs.radix.ReadsAsInteger radix $most text.now value)
+                }
+                ensures radix { specs.radix.IsRadix radix }
+                panics_only_if { ¬ specs.radix.IsRadix radix }
+            {
+                NonZero::new($T::from_str_radix(text, radix)?).ok_or(ParseIntError::of(IntErrorKind::Zero))
+            }
+        }
+    )*};
+}
+
+unsigned!(
+    u8 (2 ^ 8 - 1), u16 (2 ^ 16 - 1), u32 (2 ^ 32 - 1), u64 (2 ^ 64 - 1), u128 (2 ^ 128 - 1),
+    usize (2 ^ usize_bits - 1)
+);
+signed!(
+    specs::Numbers::Int::signed_zero;
+    i8 (2 ^ 7 - 1), i16 (2 ^ 15 - 1), i32 (2 ^ 31 - 1), i64 (2 ^ 63 - 1), i128 (2 ^ 127 - 1),
+    isize ((2 ^ usize_bits - 1) / 2)
+);
