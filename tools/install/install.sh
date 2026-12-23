@@ -223,6 +223,11 @@ main() {
 
   mkdir "$work/unpacked"
   tar -xzf "$work/$archive" -C "$work/unpacked"
+  # The same again on what came out, however this tar lists a link: files and
+  # folders only, and each file under one name.
+  odd=$(find "$work/unpacked" ! -type f ! -type d && find "$work/unpacked" -type f -links +1) ||
+    die "could not look through what $archive unpacked into: nothing was installed"
+  [ -z "$odd" ] || die "$archive unpacked into something other than files and folders: nothing was installed"
   new=$work/unpacked/$package
   { [ -f "$new/rattle" ] && [ -x "$new/rattle" ]; } || die "$archive has no $package/rattle: nothing was installed"
   [ -f "$new/std/std.rti" ] || die "$archive has no $package/std/std.rti: nothing was installed"

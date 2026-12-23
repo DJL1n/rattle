@@ -597,7 +597,7 @@ class InstallTest(unittest.TestCase):
         for kind, target in (("symlink", "/etc/passwd"), ("hardlink", PACKAGE + "/rattle"), ("fifo", None)):
             with self.subTest(kind=kind):
                 self.publish(tar_gz(good_entries() + [(PACKAGE + "/std/odd", target, 0o644, kind)]))
-                self.assert_refused(self.run_script(), "other than files and folders")
+                self.assert_refused(self.run_script(), "holds something other than files and folders")
 
     @unittest.skipUnless(shutil.which("busybox"), "no busybox on this machine")
     def test_with_busybox_tar_a_release_installs_and_a_hard_link_is_refused(self):
@@ -608,7 +608,18 @@ class InstallTest(unittest.TestCase):
         self.assert_installed(self.run_script())
         shutil.rmtree(self.tmp / "home")
         self.publish(tar_gz(good_entries() + [(PACKAGE + "/std/link", PACKAGE + "/rattle", 0o644, "hardlink")]))
-        self.assert_refused(self.run_script(), "other than files and folders")
+        self.assert_refused(self.run_script(), "holds something other than files and folders")
+
+    def test_a_link_that_shows_only_once_unpacked_is_refused(self):
+        # A tar whose listing shows nothing of a link that it then makes: what came out is looked at too.
+        real = shutil.which("tar")
+        for kind, make in (("symlink", 'ln -s /etc/passwd "$into/%s/std/hidden"' % PACKAGE),
+                           ("hard link", 'ln "$into/%s/rattle" "$into/%s/std/twin"' % (PACKAGE, PACKAGE))):
+            with self.subTest(kind=kind):
+                fake = self.fake_bin / "tar"
+                fake.write_text('#!/bin/sh\n"%s" "$@" || exit\ncase $1 in -xzf) into=$4; %s ;; esac\n' % (real, make))
+                fake.chmod(0o755)
+                self.assert_refused(self.run_script(), "unpacked into something other than files and folders")
 
     def test_a_package_with_no_compiler_is_refused(self):
         self.publish(tar_gz([e for e in good_entries() if not e[0].endswith("/rattle")]))
