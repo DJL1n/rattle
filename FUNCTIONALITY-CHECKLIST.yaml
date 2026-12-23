@@ -228,7 +228,7 @@ rows:
     rust: "Reproducible rustc builds"
     openrattle: "No"
     issue: 233
-    reason: "Two machines got the same bytes from source at 163b03906 (rattle/docs/bootstrap-linux.md). It stays No: no test repeats the bootstrap and compares its hash."
+    reason: "Two machines got the same bytes from source at 163b03906 (rattle/docs/bootstrap-linux.md). The weekly bootstrap.yml now builds it twice and compares the bytes. It stays No until that has passed once."
   - id: compiler-llvm-backend
     area: compiler
     feature: "Cross-compile to every Rust target through an LLVM backend (unproved)"
@@ -4170,9 +4170,14 @@ rows:
     area: cloud
     feature: "AI models hosted by a cloud, called from a server"
     rust: "the cloud SDKs"
-    openrattle: "No"
+    openrattle: "Yes"
+    origin: fork
+    evidence: [stack/ai-models/src/lib.rs, stack/ai-models/src/stream.rs, stack/ai-models/README.md]
+    test_file: stack/ai-models/src/tests.rs
+    test_name: a_recorded_answer_is_read_whole_and_streamed
     issue: 1431
-    reason: "No client yet."
+    reason: "The chat completions API, whole or streamed, tested against answers recorded from vLLM; no answer of a hosted service has been read yet."
+    achieved_at: 2026-12-23
   - id: infra-spanner
     area: cloud
     feature: "Google Cloud: Spanner database"
