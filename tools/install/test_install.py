@@ -225,7 +225,7 @@ class InstallTest(unittest.TestCase):
         self.assert_installed(done)
         self.assertIn("is signed by the release key", done.stderr)
         self.assertIn("matches SHA256SUMS", done.stderr)
-        self.assertIn("installed v0.0.0-test", done.stderr)
+        self.assertIn("rattle install: installed v0.0.0-test in %s" % (self.home / PACKAGE), done.stderr.splitlines())
 
     def test_a_second_install_replaces_the_first(self):
         self.assert_installed(self.run_script())
@@ -258,7 +258,7 @@ class InstallTest(unittest.TestCase):
     def test_the_script_piped_into_sh_installs(self):
         done = self.run_script(piped=True)
         self.assert_installed(done)
-        self.assertIn("installed v0.0.0-test", done.stderr)
+        self.assertIn("rattle install: installed v0.0.0-test in %s" % (self.home / PACKAGE), done.stderr.splitlines())
 
     def test_with_no_address_given_the_files_come_from_the_release_on_github(self):
         # No test reaches GitHub. A stand-in `curl` serves the release's files at GitHub's addresses,
@@ -360,7 +360,7 @@ class InstallTest(unittest.TestCase):
         done = self.run_script()
         self.assert_installed(done)
         self.assertIn("could not remove %s" % left, done.stderr)
-        self.assertIn("installed v0.0.0-test", done.stderr)
+        self.assertIn("rattle install: installed v0.0.0-test in %s" % (self.home / PACKAGE), done.stderr.splitlines())
         self.assertEqual(sorted(p.name for p in self.home.iterdir()), sorted([left.name, PACKAGE]))
 
     @unittest.skipIf(os.geteuid() == 0, "root can remove anything")
@@ -375,7 +375,7 @@ class InstallTest(unittest.TestCase):
             self.addCleanup((folder / "std").chmod, 0o755)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("the old one could not be removed", done.stderr)
-        self.assertIn("installed v0.0.0-test", done.stderr)
+        self.assertIn("rattle install: installed v0.0.0-test in %s" % (self.home / PACKAGE), done.stderr.splitlines())
         self.assertEqual(run_tool([str(self.bin / "rattle")]), "new rattle\n")
         self.assertEqual(len(aside), 1, str(aside))
 
@@ -391,7 +391,7 @@ class InstallTest(unittest.TestCase):
             with self.subTest(piped=piped):
                 done = self.run_script(piped=piped, extra=["--version", "v0.0.0-test"])
                 self.assert_installed(done)
-                self.assertIn("installed v0.0.0-test", done.stderr)
+                self.assertIn("rattle install: installed v0.0.0-test in %s" % (self.home / PACKAGE), done.stderr.splitlines())
 
     def test_help_lists_every_option_and_installs_nothing(self):
         options = re.findall(r"^ +(--[a-z-]+)\)", self.script.read_text(), re.MULTILINE)
@@ -447,9 +447,10 @@ class InstallTest(unittest.TestCase):
         self.assertNotIn("downloading", done.stderr)
 
     def test_an_ssh_keygen_too_old_to_check_a_signature_is_named(self):
-        # OpenSSH before 8.1 has no -Y. That is not a bad signature, and must not read as one. These are
-        # the words of OpenSSH 7.6 on Ubuntu 18.04 and of 7.9 on Alpine 3.9, whose C libraries differ.
-        for words in ("unknown option -- Y", "ssh-keygen: unrecognized option: Y"):
+        # OpenSSH before 8.1 has no -Y. The first two messages come from OpenSSH 7.6 on Ubuntu 18.04
+        # and 7.9 on Alpine 3.9. Check the two other wordings the script recognizes as well.
+        for words in ("unknown option -- Y", "ssh-keygen: unrecognized option: Y",
+                      "ssh-keygen: illegal option -- Y", "ssh-keygen: invalid option -- Y"):
             with self.subTest(words=words):
                 fake = self.fake_bin / "ssh-keygen"
                 fake.write_text('#!/bin/sh\necho "%s" >&2\necho "usage: ssh-keygen [-q] ..." >&2\nexit 1\n' % words)
