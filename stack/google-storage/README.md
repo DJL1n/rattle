@@ -7,7 +7,7 @@ Google Cloud Storage from a server: get, put, head and delete an object over the
 | Module | What | Notes |
 |---|---|---|
 | `storage` | `Bucket`, `Info`, `Object` | `get`, `put`, `put_if`, `head`, `delete` |
-| `token` | `Token`, `Tokens` | `Tokens::of_this_machine()` asks the metadata server, `Tokens::of_key_file` signs with an account's key; `Tokens::new` takes a function of yours |
+| `token` | `Token`, `Tokens` | `Tokens::of_this_machine()` asks the metadata server, `Tokens::of_key_file` signs with an account's key, `Tokens::of_key_file_for` for another service than this one; `Tokens::new` takes a function of yours |
 | `checksum` | `crc32c`, `encoded` | What the service calls `x-goog-hash` |
 
 ```rust

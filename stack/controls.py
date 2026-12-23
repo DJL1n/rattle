@@ -1631,6 +1631,12 @@ CONTROLS = [
     ("secret-store", "secret-store/src/oracle.rs",
      "(request-target): post {target}", "(request-target): POST {target}",
      "a_request_to_oracle_is_signed_with_the_key"),
+    ("google-storage", "google-storage/src/service_account.rs",
+     "scope: scope.to_string(), ..Account", "scope: scope.replace(\"cloud-platform\", \"devstorage.read_write\"), ..Account",
+     "a_key_file_can_ask_for_another_scope"),
+    ("google-storage", "google-storage/src/service_account.rs",
+     "::json::quote(&self.scope, &mut claims);", "claims.push_str(&format!(\"\\\"{}\\\"\", self.scope));",
+     "a_key_file_can_ask_for_another_scope"),
     # google-storage: who gets the token, what a name can reach, and what arrives.
     ("google-storage", "google-storage/src/checksum.rs",
      "0x82f6_3b78", "0xedb8_8320",
@@ -1780,6 +1786,8 @@ CONTROLS = [
     ("google-storage", "google-storage/src/token.rs",
      "Some(\"invalid_grant\") => \" invalid_grant: the key was deleted, or this machine's clock is wrong\"", "Some(\"invalid_grant\") => \" invalid_grant\"",
      "a_refused_key_says_why_and_never_what_was_sent"),
+    # google-storage: who gets the token, what a name can reach, and what arrives.
+    # google-storage: what an account signs, for whom, and what is said when it is refused.
     ("cbindgen", "cbindgen/src/parse.rs",
      "                let mut inside = self.until(';');\n                self.eat_sign(';');\n                inside.until('=');\n                inside.eat_sign('=');\n                Some(Kind::Alias(inside.ty()))", "                self.until('=');\n                self.eat_sign('=');\n                Some(Kind::Alias(self.ty()))",
      "text_that_only_looks_like_code_is_no_code"),
