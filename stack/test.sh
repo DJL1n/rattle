@@ -86,6 +86,7 @@ CRATES=(
   "ui-server:ui_server:ui,ui_state,http,server,client,no_panic"
   "ui-live:ui_live:ui,ui_state,ui_web,json,http,ws,server,client"
   "deploy:deploy:"
+  "publish-site:publish_site:crypto,tls,x509,client,object_store,files,assets,datetime"
   "cbindgen:cbindgen:"
   "serverless:serverless:http,json,server,client"
   "gpu-core:gpu_core:"
