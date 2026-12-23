@@ -71,8 +71,8 @@ staged=''
 old=''
 cleanup() {
   trap '' HUP INT QUIT PIPE TERM
-  if [ -n "$old" ] && [ -e "$old" ]; then
-    if [ -e "$home/$package" ]; then rm -rf "$old" || :; else mv "$old" "$home/$package" || :; fi
+  if [ -n "$old" ] && { [ -e "$old" ] || [ -L "$old" ]; }; then
+    if [ -e "$home/$package" ] || [ -L "$home/$package" ]; then rm -rf "$old" || :; else mv "$old" "$home/$package" || :; fi
   fi
   [ -z "$staged" ] || rm -rf "$staged" || :
   [ -z "$work" ] || rm -rf "$work" || :
@@ -230,21 +230,33 @@ main() {
     fi
   done
   mkdir -p "$home" "$bin_dir"
-  # What an earlier run left when it was stopped too hard to clean up.
-  rm -rf "$home/.$package.new."*
+  # What an earlier run left when it was stopped too hard to clean up. Each
+  # name ends in the number of the process that made it, and a run that is
+  # still going keeps what is its own: two runs in one home do not undo each
+  # other. A leftover that cannot be removed stops nothing.
+  for left in "$home/.$package.new."* "$home/.$package.old."*; do
+    pid=${left##*.}
+    case $pid in ''|*[!0-9]*) continue ;; esac
+    if [ "$pid" = "$$" ] || kill -0 "$pid" 2>/dev/null || [ -e "/proc/$pid" ]; then continue; fi
+    rm -rf "$left" || say "warning: could not remove $left, which an earlier run left behind (rm's own words are above)"
+  done
   # Moved within $home, so each step is a rename: a broken download never
   # leaves half a package where the old one was. Between the two renames no
   # package is there, so `cleanup` puts the old one back if the script stops
-  # then.
+  # then. A name that ends in this process's own number is this run's, and
+  # goes before the name is used.
   staged=$home/.$package.new.$$
+  rm -rf "$staged"
   cp -R "$new" "$staged"
-  if [ -e "$home/$package" ]; then
+  # A link whose target is gone is in the way too, and -e does not see it.
+  if [ -e "$home/$package" ] || [ -L "$home/$package" ]; then
+    rm -rf "$home/.$package.old.$$"
     old=$home/.$package.old.$$
     mv "$home/$package" "$old"
   fi
   mv "$staged" "$home/$package"
   staged=''
-  rm -rf "$home/.$package.old."*
+  [ -z "$old" ] || rm -rf "$old" || say "warning: the new package is in place, but the old one could not be removed from $old (rm's own words are above)"
   old=''
 
   for tool in rattle cargo-rattle; do

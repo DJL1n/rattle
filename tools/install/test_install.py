@@ -31,6 +31,7 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -261,10 +262,90 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(list(elsewhere.iterdir()), [])
 
     def test_what_a_stopped_run_left_behind_is_removed(self):
+        # Each name ends in the number of the process that made it. No process has these: they are
+        # above the largest number that Linux or macOS gives one.
         self.home.mkdir(parents=True)
-        for name in (".%s.new.123" % PACKAGE, ".%s.old.456" % PACKAGE):
+        for name in (".%s.new.4194998" % PACKAGE, ".%s.old.4194999" % PACKAGE):
             (self.home / name / "std").mkdir(parents=True)
         self.assert_installed(self.run_script())
+        self.assertEqual(sorted(p.name for p in self.home.iterdir()), [PACKAGE])
+
+    def test_what_a_run_that_is_still_going_holds_is_left_alone(self):
+        # This test's own process stands for the other run: it is alive for as long as the script runs.
+        self.home.mkdir(parents=True)
+        theirs = [".%s.new.%d" % (PACKAGE, os.getpid()), ".%s.old.%d" % (PACKAGE, os.getpid())]
+        for name in theirs:
+            (self.home / name / "std").mkdir(parents=True)
+        self.assert_installed(self.run_script())
+        self.assertEqual(sorted(p.name for p in self.home.iterdir()), sorted(theirs + [PACKAGE]))
+
+    def test_two_runs_in_one_home_do_not_undo_each_other(self):
+        self.assert_installed(self.run_script())
+        self.publish(tar_gz(good_entries(rattle="#!/bin/sh\necho 'new rattle'\n")))
+        # The first run stops at the end of its `cp`, its package staged whole, until the second run
+        # has come and gone: the stand-in copies, then waits for a file that the test makes.
+        copied, go = self.tmp / "copied", self.tmp / "go"
+        fake_cp = self.fake_bin / "cp"
+        fake_cp.write_text('#!/bin/sh\n"%s" "$@" || exit\n[ ! -e "%s" ] || exit 0\n: > "%s"\n'
+                           'tries=0\nwhile [ ! -e "%s" ] && [ "$tries" -lt 60 ]; do sleep 1; tries=$((tries + 1)); done\n'
+                           % (shutil.which("cp"), copied, copied, go))
+        fake_cp.chmod(0o755)
+        first = subprocess.Popen(["sh", str(self.script), "--base-url", self.release.as_uri()], env=self.environment(),
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            for _ in range(300):
+                if copied.exists() or first.poll() is not None:
+                    break
+                time.sleep(0.1)
+            self.assertTrue(copied.exists() and first.poll() is None, "the first run did not get as far as its copy")
+            second = self.run_script()
+            self.assertEqual(second.returncode, 0, second.stderr)
+            go.write_text("")
+            _, errors = first.communicate(timeout=120)
+        finally:
+            go.write_text("")
+            if first.poll() is None:
+                first.kill()
+                first.communicate()
+        self.assertEqual(first.returncode, 0, errors)
+        self.assertEqual(run_tool([str(self.bin / "rattle")]), "new rattle\n")
+        self.assertEqual(sorted(p.name for p in self.home.iterdir()), [PACKAGE])
+
+    @unittest.skipIf(os.geteuid() == 0, "root can remove anything")
+    def test_a_leftover_that_cannot_be_removed_stops_nothing(self):
+        self.home.mkdir(parents=True)
+        left = self.home / (".%s.old.4194997" % PACKAGE)
+        (left / "std").mkdir(parents=True)
+        (left / "std" / "std.rti").write_text("interface")
+        (left / "std").chmod(0o555)
+        self.addCleanup((left / "std").chmod, 0o755)
+        done = self.run_script()
+        self.assert_installed(done)
+        self.assertIn("could not remove %s" % left, done.stderr)
+        self.assertIn("installed v0.0.0-test", done.stderr)
+        self.assertEqual(sorted(p.name for p in self.home.iterdir()), sorted([left.name, PACKAGE]))
+
+    @unittest.skipIf(os.geteuid() == 0, "root can remove anything")
+    def test_an_old_package_that_cannot_be_removed_does_not_undo_the_new_one(self):
+        self.assert_installed(self.run_script())
+        locked = self.home / PACKAGE / "std"
+        locked.chmod(0o555)
+        self.publish(tar_gz(good_entries(rattle="#!/bin/sh\necho 'new rattle'\n")))
+        done = self.run_script()
+        aside = [p for p in self.home.iterdir() if p.name != PACKAGE]
+        for folder in aside:
+            self.addCleanup((folder / "std").chmod, 0o755)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("the old one could not be removed", done.stderr)
+        self.assertIn("installed v0.0.0-test", done.stderr)
+        self.assertEqual(run_tool([str(self.bin / "rattle")]), "new rattle\n")
+        self.assertEqual(len(aside), 1, str(aside))
+
+    def test_a_dangling_link_where_the_package_goes_is_replaced(self):
+        self.home.mkdir(parents=True)
+        (self.home / PACKAGE).symlink_to(self.tmp / "gone")
+        self.assert_installed(self.run_script())
+        self.assertFalse((self.home / PACKAGE).is_symlink())
         self.assertEqual(sorted(p.name for p in self.home.iterdir()), [PACKAGE])
 
     def test_the_release_asked_for_is_installed(self):
