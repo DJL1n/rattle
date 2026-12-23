@@ -3750,9 +3750,9 @@ rows:
     area: cloud
     feature: "Publish a static site to storage behind a CDN"
     rust: "community tools"
-    openrattle: "No"
-    issue: 1427
-    reason: "Static pages build (ui-ssg); no command publishes them."
+    openrattle: "Yes"
+    origin: fork
+    evidence: [stack/publish-site/src/tests.rs, stack/publish-site/README.md]
   - id: infra-metrics-export
     area: cloud
     feature: "Send logs and metrics to each cloud's monitoring"

@@ -66,6 +66,7 @@ words:
   - {"word": "postgres", "meaning": "PostgreSQL"}
   - {"word": "primitives", "meaning": "Basic building blocks"}
   - {"word": "proofs", "meaning": "Proofs"}
+  - {"word": "publish", "meaning": "Send files to the place where others get them, as in `cargo publish`"}
   - {"word": "pwa", "meaning": "Progressive web app"}
   - {"word": "rattle", "meaning": "Rattle, the language"}
   - {"word": "redis", "meaning": "The Redis key-value server, and clients for its protocol"}
@@ -78,6 +79,7 @@ words:
   - {"word": "server", "meaning": "The side that answers requests"}
   - {"word": "serverless", "meaning": "Functions run by a cloud on demand"}
   - {"word": "session", "meaning": "User sessions and cookies"}
+  - {"word": "site", "meaning": "A website, as a folder of files"}
   - {"word": "src", "meaning": "Source"}
   - {"word": "state", "meaning": "App state"}
   - {"word": "terminal", "meaning": "A text terminal"}
