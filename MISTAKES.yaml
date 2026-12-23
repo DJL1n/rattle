@@ -77,6 +77,10 @@ enforcement:
   - workflow:.github/workflows/codeql.yml
   common-feature-shown-as-only-one-has-it:
   - test:.github/scripts/test_support_matrix.py::test_sign_in_is_its_own_table_with_a_row_for_each_provider
+  design-note-keeps-0000:
+  - test:.github/scripts/test_naming.py::test_a_second_design_note_without_its_number_is_refused
+  - test:.github/scripts/test_naming.py::test_a_design_note_missing_from_the_index_is_refused
+  - lint:.github/scripts/naming.py
   edits-split-into-wrong-pr:
   - workflow:.github/workflows/antt.yml
   env-signal-across-forkserver:
@@ -390,6 +394,10 @@ lessons:
     cause: Signing in with GitHub and with Entra ID were listed under "only one provider has it", though nearly every provider offers sign-in (the owner, 22 Dec 2026)
     prevention: Sign-in has its own table with a row for each provider; a feature that several providers offer is compared across them and never goes in the table of things only one has
     guards: [.github/scripts/test_support_matrix.py test_sign_in_is_its_own_table_with_a_row_for_each_provider]
+  design-note-keeps-0000:
+    cause: Sixteen accepted design notes kept the placeholder number 0000 after they landed, so their names said nothing about where they were decided, and the index listed one note out of seventeen (22 Dec 2026)
+    prevention: Rename a design note to its pull request's number and add its row to rfcs/README.md before it lands; at most one note at a time waits for its number
+    guards: [.github/scripts/naming.py rfc_errors in the repo checks job, .github/scripts/test_naming.py]
   edits-split-into-wrong-pr:
     cause: 'The lib.rs and call.rs edits for the con.rs rename landed on the ci-platform-lanes branch (#30) instead of #34, so both failed with E0583'
     prevention: Before committing on a topic branch, check git diff --cached --stat names only that topic's files
