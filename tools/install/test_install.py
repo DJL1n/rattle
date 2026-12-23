@@ -317,7 +317,7 @@ class InstallTest(unittest.TestCase):
         self.assert_installed(self.run_script())
         self.assertEqual(sorted(p.name for p in self.home.iterdir()), sorted(theirs + [PACKAGE]))
 
-    def test_two_runs_in_one_home_do_not_undo_each_other(self):
+    def test_two_runs_in_one_home_leave_each_others_staged_files_alone(self):
         self.assert_installed(self.run_script())
         self.publish(tar_gz(good_entries(rattle="#!/bin/sh\necho 'new rattle'\n")))
         # The first run stops at the end of its `cp`, its package staged whole, until the second run

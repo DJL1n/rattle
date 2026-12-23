@@ -85,6 +85,8 @@ trap cleanup EXIT
 trap 'cleanup; exit 1' HUP INT QUIT PIPE TERM
 
 main() {
+  # An empty RATTLE_VERSION takes the default (the latest release), like an
+  # unset one. An explicit --version needs a name.
   version=${RATTLE_VERSION:-}
   home=${RATTLE_HOME:-}
   bin_dir=${RATTLE_BIN_DIR:-}
@@ -250,9 +252,9 @@ main() {
   done
   mkdir -p "$home" "$bin_dir"
   # What an earlier run left when it was stopped too hard to clean up. Each
-  # name ends in the number of the process that made it, and a run that is
-  # still going keeps what is its own: two runs in one home do not undo each
-  # other. A leftover that cannot be removed stops nothing.
+  # name ends in the number of the process that made it. Leave its files
+  # alone while that process is visible. This does not lock the two renames
+  # below or see processes on another host that shares this home.
   for left in "$home/.$package.new."* "$home/.$package.old."*; do
     pid=${left##*.}
     case $pid in ''|*[!0-9]*) continue ;; esac
