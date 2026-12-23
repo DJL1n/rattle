@@ -62,8 +62,12 @@
 # never replaced. So a cache can hold a compiler that nobody built from these
 # sources. Its key leaves out antt/ as well, which is linked into the
 # compiler. An artifact belongs to the run that made it, and a run of
-# bootstrap.yml at this commit ran this commit's bootstrap.yml. With no such
-# run the package job stops and says to run bootstrap.yml on the tag first.
+# bootstrap.yml that was started by hand or by its schedule at this commit ran
+# this commit's bootstrap.yml. A run for a pull request does not count: it is
+# listed at the pull request's head commit, but runs the file as merged into
+# the base branch, which anyone who may push a branch can write. With no run
+# that counts the package job stops and says to run bootstrap.yml on the tag
+# first.
 name: release
 
 on:
@@ -122,16 +126,17 @@ jobs:
       - name: The compiler needs a CPU with AVX2, as rattle/README.md says
         run: grep -q avx2 /proc/cpuinfo || { echo "::error::this runner lacks the AVX2 rattle/README.md requires"; exit 1; }
       - uses: bazelbuild/setup-bazelisk@b39c379c82683a5f25d34f0d062761f62693e0b2 # v3.0.0
-      # The run is found by its workflow file and its commit, so it ran this
-      # commit's bootstrap.yml, and the artifact is that run's own (the top of
-      # this file says why not the cache).
+      # The run is found by its workflow file, its commit and what started
+      # it. Started by hand or by the schedule, it ran this commit's
+      # bootstrap.yml, and the artifact is that run's own (the top of this
+      # file says why not the cache, and why not a run for a pull request).
       - name: Take the compiler that bootstrap.yml built at this commit
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           run=$(gh api "repos/$GH_REPO/actions/workflows/bootstrap.yml/runs?head_sha=$GITHUB_SHA&status=success&per_page=100" \
-            --jq "[.workflow_runs[] | select(.head_sha == \"$GITHUB_SHA\" and .conclusion == \"success\" and .path == \".github/workflows/bootstrap.yml\")][0].id // empty")
+            --jq "[.workflow_runs[] | select(.head_sha == \"$GITHUB_SHA\" and .conclusion == \"success\" and (.event == \"workflow_dispatch\" or .event == \"schedule\"))][0].id // empty")
           if [ -z "$run" ]; then
             echo "::error::bootstrap.yml has no successful run at $GITHUB_SHA, the commit of $TAG. Run bootstrap.yml on $TAG first (tools/install/README.md, Making a release, has the command), then run this workflow again"
             exit 1
@@ -141,7 +146,7 @@ jobs:
           mkdir -p rattle/build
           install -m 755 "$RUNNER_TEMP/compiler/rattle" rattle/build/rattle
           sum=$(sha256sum rattle/build/rattle | cut -d' ' -f1)
-          echo "The compiler is the artifact \`rattle-$GITHUB_SHA\` of [run $run of bootstrap.yml]($GITHUB_SERVER_URL/$GH_REPO/actions/runs/$run). Its SHA-256 is \`$sum\`." >> "$GITHUB_STEP_SUMMARY"
+          echo "The compiler is the artifact \`rattle-$GITHUB_SHA\` of [run $run of bootstrap.yml]($GITHUB_SERVER_URL/$GH_REPO/actions/runs/$run), which was started by hand or by its schedule at this commit. Its SHA-256 is \`$sum\`." >> "$GITHUB_STEP_SUMMARY"
       - name: Make the package
         env:
           BAZEL_FLAGS: --jobs=3 --local_resources=memory=HOST_RAM*.5
