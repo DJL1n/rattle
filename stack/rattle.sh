@@ -4,8 +4,8 @@
 #
 # rattle.sh PACKAGE [CRATE...]: builds the crates of stack/ with the Rattle compiler, and runs their tests.
 #
-# test.sh does the same with rustc. This one is for the compiler that Rattle is: the stack is plain Rust that
-# Rattle takes as it is (a .rs file is in the Rust dialect), so what rustc builds and Rattle refuses, or
+# test.sh does the same with rustc. This one is for the compiler that Rattle is: the stack is written in
+# Rattle's Rust dialect (its .rs files), which rustc reads too, so what rustc builds and Rattle refuses, or
 # builds and runs differently, is a fault in one of them, and this finds it.
 #
 # PACKAGE is a folder with rattle (the compiler) and std/ (the standard library, built: core.rti,
