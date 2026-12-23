@@ -90,7 +90,10 @@ main() {
   base_url=${RATTLE_BASE_URL:-}
   while [ $# -gt 0 ]; do
     case $1 in
-      --version) [ $# -ge 2 ] || die "--version needs a value"; version=$2; shift 2 ;;
+      # An empty one is a mistake, as in `--version "$PIN"` with PIN not set:
+      # it must not quietly mean the latest release, which is not checked
+      # against a name.
+      --version) { [ $# -ge 2 ] && [ -n "$2" ]; } || die "--version needs a release, such as v0.1.0"; version=$2; shift 2 ;;
       --home) [ $# -ge 2 ] || die "--home needs a value"; home=$2; shift 2 ;;
       --bin-dir) [ $# -ge 2 ] || die "--bin-dir needs a value"; bin_dir=$2; shift 2 ;;
       --base-url) [ $# -ge 2 ] || die "--base-url needs a value"; base_url=$2; shift 2 ;;

@@ -443,6 +443,14 @@ class InstallTest(unittest.TestCase):
         self.assert_refused(done, "is v0.0.0-test, not the v0.0.1 that was asked for")
         self.assertIn("matches SHA256SUMS", done.stderr)
 
+    def test_an_empty_release_name_is_refused(self):
+        # As `--version "$PIN"` with PIN not set. It must not quietly mean the latest release.
+        for options in (["--version", ""], ["--version"]):
+            with self.subTest(options=options):
+                done = self.run_script(extra=options)
+                self.assert_refused(done, "--version needs a release")
+                self.assertNotIn("downloading", done.stderr)
+
     def test_a_package_that_names_no_release_is_refused_when_one_is_asked_for(self):
         self.publish(tar_gz([e for e in good_entries() if not e[0].endswith("/VERSION")]))
         self.assert_refused(self.run_script(extra=["--version", "v0.0.0-test"]), "has no %s/VERSION" % PACKAGE)
