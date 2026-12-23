@@ -13,14 +13,15 @@
 #   rattle-x86_64-linux/
 #     rattle          the compiler
 #     cargo-rattle    stack/cargo-rattle/cargo-rattle
-#     std/            each crate's .rti, .rtc, .rtg, .rtb, .rts and objects
+#     std/            each crate's .rti, .rtc, .rtg, .rtb, .rts and .rto
 #     VERSION         VERSION, the commit, and the compiler's SHA-256
 #     LICENSE, NOTICE, licenses/   this repository's, and every third-party
 #                     license file under rattle/ and antt/, at its path
 #
-# The tar is the same bytes for the same inputs: sorted names, owner 0,
-# times set to the commit's. Signing SHA256SUMS is release.yml's job, not this
-# script's. BAZEL_FLAGS adds words to `bazel build` (a disk cache, --jobs).
+# The tar is the same bytes for the same inputs: sorted names, owner 0, modes
+# that do not depend on the umask, times set to the commit's. Signing
+# SHA256SUMS is release.yml's job, not this script's. BAZEL_FLAGS adds words
+# to `bazel build` (a disk cache, --jobs).
 set -euo pipefail
 
 if [ $# -ne 2 ]; then
@@ -60,14 +61,13 @@ chmod 755 "$dest/rattle" "$dest/cargo-rattle"
 # interface and layouts that a crate above is checked against, the bodies and
 # exports that -O3 and generics read, and the objects that `build` links (a
 # library's .rts is a link to its -O3 object, so it is copied as a file).
+# The group builds all six for a library, so each must be there, and nothing
+# else is taken: bazel-bin can hold what an earlier build left.
 for crate in "${crates[@]}"; do
-  for extension in rti rtc rtg rtb rts rto baseline.rto; do
+  for extension in rti rtc rtg rtb rts rto; do
     file=$built/$crate/$crate.$extension
-    if [ -e "$file" ]; then
-      cp -L "$file" "$dest/std/$crate.$extension"
-    else
-      case $extension in rti|rtc|rtg|rts) die "Bazel did not write $file" ;; esac
-    fi
+    [ -e "$file" ] || die "Bazel did not write $file"
+    cp -L "$file" "$dest/std/$crate.$extension"
   done
 done
 chmod 644 "$dest"/std/*
@@ -90,7 +90,7 @@ printf '%s\ncommit %s\nrattle sha256 %s\nplatform %s\n' "$version" "$commit" "$s
 
 epoch=$(git -C "$root" log -1 --format=%ct HEAD)
 tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$epoch" \
-  --mode='u+w,go-w' -C "$stage" -cf - "$package" | gzip -n -9 > "$out/$package.tar.gz"
+  --mode='u=rwX,go=rX' -C "$stage" -cf - "$package" | gzip -n -9 > "$out/$package.tar.gz"
 (cd "$out" && sha256sum "$package.tar.gz" > SHA256SUMS)
 cat "$out/SHA256SUMS"
 cat "$dest/VERSION"

@@ -65,7 +65,7 @@ A port that ships a package adds one line to the platform table in `install.sh` 
 - `cargo-rattle`;
 - `VERSION` (the tag, the commit, and the compiler's SHA-256), `LICENSE`, `NOTICE`, and under `licenses/` every license and notice file of `rattle/` and `antt/`, at its path.
 
-[`package.sh`](package.sh) makes it, and the same inputs give the same bytes (checked by running it twice: the SHA-256 was the same).
+[`package.sh`](package.sh) makes it, and the same inputs give the same bytes, whatever the umask and whatever an earlier build left in `bazel-bin` (checked by running it twice, the second time under another umask: the SHA-256 was the same).
 
 ## What the checks show, and what they don't
 
