@@ -163,8 +163,10 @@ fn a_collector_that_hangs_does_not_slow_the_app() {
 
 #[test]
 fn what_never_arrives_is_counted() {
-    // Nothing listens on this port any more.
-    let address = format!("http://{}", TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap());
+    // It closes each connection without an answer.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || listener.incoming().for_each(drop));
     let registry = Registry::new();
     let exporter = Exporter::start(settings(&address), &registry).unwrap();
     let logger = Logger::new(Sink::new(exporter.copy(io::sink())), Level::Info);

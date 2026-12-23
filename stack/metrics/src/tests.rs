@@ -306,12 +306,12 @@ fn a_snapshot_has_the_values_of_each_bucket_alone() {
     r.counter_vec("c_total", HELP, &["route"]).unwrap().with(&["/"]).unwrap().add(2);
     r.gauge("g", HELP).unwrap().set(-0.5);
     let h = r.histogram("h", HELP, &[1.0, 5.0]).unwrap();
-    [1.0, 2.0, 3.0, 9.0].iter().for_each(|x| h.observe(*x));
+    [0.5, 2.0, 3.0, 9.0].iter().for_each(|x| h.observe(*x));
     let of = |name: &str, labels, reading| Family { name: name.into(), help: HELP.into(), series: vec![Series { labels, reading }] };
     let expected = [
         of("c_total", vec![("route".to_string(), "/".to_string())], Reading::Counter(2)),
         of("g", Vec::new(), Reading::Gauge(-0.5)),
-        of("h", Vec::new(), Reading::Histogram { bounds: vec![1.0, 5.0], counts: vec![1, 2, 1], sum: 15.0 }),
+        of("h", Vec::new(), Reading::Histogram { bounds: vec![1.0, 5.0], counts: vec![1, 2, 1], sum: 14.5 }),
     ];
     let mut all = r.snapshot();
     all.retain(|family| !family.name.starts_with("metrics_"));
