@@ -69,7 +69,7 @@ impl Archive {
             entries,
             align,
         } = self;
-        Ok(archive_of(writer.finish(align), &entries))
+        archive_of(writer.finish(align), &entries).ok_or(Error::TooLargeToArchive)
     }
 
     /// It counts from the start of the table, which comes right before the program.
@@ -117,8 +117,9 @@ impl Archive {
     }
 }
 
-/// An archive's first member lists the symbols that make a linker take the others.
-fn archive_of(object: Vec<u8>, entries: &[Entry]) -> Vec<u8> {
+/// An archive's first member lists the symbols that make a linker take the others. It counts them, and
+/// says where the second member starts, in 32 bits.
+fn archive_of(object: Vec<u8>, entries: &[Entry]) -> Option<Vec<u8>> {
     let (mut names, mut count) = (Vec::new(), 0usize);
     for entry in entries {
         if entry.is_export {
@@ -131,6 +132,9 @@ fn archive_of(object: Vec<u8>, entries: &[Entry]) -> Vec<u8> {
     let object_at = (MAGIC.len() + MEMBER_BYTES)
         .saturating_add(index_bytes)
         .saturating_add(index_bytes % 2);
+    if count > u32::MAX as usize || object_at > u32::MAX as usize {
+        return None;
+    }
     let mut index = (count as u32).to_be_bytes().to_vec();
     for entry in entries {
         if entry.is_export {
@@ -142,7 +146,7 @@ fn archive_of(object: Vec<u8>, entries: &[Entry]) -> Vec<u8> {
     let mut file = MAGIC.as_bytes().to_vec();
     push_member(&mut file, "/", index);
     push_member(&mut file, "rattle.o/", object);
-    file
+    Some(file)
 }
 
 /// It has no date and no owner, so that the same program gives the same archive.
