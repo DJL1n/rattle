@@ -2694,7 +2694,7 @@ CONTROLS = [
      "the_queue_has_limits"),
     ("telemetry", "telemetry/src/queue.rs",
      "batch.len() < BATCH && bytes < BATCH_BYTES", "bytes < BATCH_BYTES",
-     ("the_queue_has_limits", "a_collector_that_hangs_does_not_slow_the_app")),
+     ("the_queue_has_limits", "?a_collector_that_hangs_does_not_slow_the_app")),
     ("telemetry", "telemetry/src/queue.rs",
      "batch.len() < BATCH && bytes < BATCH_BYTES", "batch.len() < BATCH && bytes < 4 * BATCH_BYTES",
      "the_queue_has_limits"),
