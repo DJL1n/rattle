@@ -37,8 +37,8 @@ Options (or the variables in brackets). After the one command they follow
                     signature is checked all the same.
   -h, --help        print this and stop
 
-You need a POSIX shell, curl, tar, gzip, find, ssh-keygen (OpenSSH 8.1 or
-later) and either sha256sum or shasum.
+You need a POSIX shell, curl, tar, gzip, find, readlink, ssh-keygen
+(OpenSSH 8.1 or later) and either sha256sum or shasum.
 
 tools/install/README.md in that repository says what the package holds and
 what the checks do and do not show.
@@ -60,6 +60,57 @@ REPOSITORY='https://github.com/openrattleorg/rattle'
 
 say() { printf 'rattle install: %s\n' "$*" >&2; }
 die() { say "error: $*"; exit 1; }
+
+# Resolve an absolute path before making any folders. Follow each link before
+# the next .., even when the last part of the path does not exist yet. Given
+# the resolved home and bin folder, check every step through a chain of links
+# too. The path must not depend on a name we are about to replace.
+physical() (
+  rest=$1
+  dir=''
+  hops=0
+  while [ -n "$rest" ]; do
+    rest=${rest#/}
+    part=${rest%%/*}
+    rest=${rest#"$part"}
+    case $part in
+      ''|.) ;;
+      ..) dir=${dir%/*} ;;
+      *)
+        next=$dir/$part
+        if [ "$#" -gt 1 ]; then
+          case $next in
+            "$2$package"|"$2.$package.new."*|"$2.$package.old."*|"${3}rattle"|"${3}cargo-rattle")
+              die "the installation paths overlap at $next: give another --home or --bin-dir" ;;
+          esac
+        fi
+        if [ -L "$next" ]; then
+          hops=$((hops + 1))
+          [ "$hops" -le 40 ] || die "too many links in $1"
+          # Keep any trailing newline in the name. Strip only readlink's newline and our dot.
+          target=$(readlink "$next" && printf .) || die "cannot read the link $next"
+          case $target in /*) dir='' ;; esac
+          rest=${target%??}$rest
+        else
+          dir=$next
+        fi ;;
+    esac
+  done
+  printf '%s/\n' "$dir"
+)
+
+# A familiar name alone gives us no right to remove anything in this home.
+managed() {
+  [ -d "$1" ] && [ ! -L "$1" ] &&
+    [ -f "$1/.rattle-install" ] && [ ! -L "$1/.rattle-install" ] &&
+    IFS= read -r owner < "$1/.rattle-install" && [ "$owner" = "$package" ]
+}
+
+check_destination() {
+  if [ -e "$1" ] && ! managed "$1"; then
+    die "$1 was not installed by this script: move it, or give another --home"
+  fi
+}
 
 # What the script leaves behind when it ends, while it can still run a
 # command: nothing of its own. `work` holds the downloads, `staged` a package
@@ -137,6 +188,7 @@ main() {
   need tar "to unpack the package"
   need gzip "to unpack the package"
   need find "to check the unpacked files"
+  need readlink "to check the installation paths"
   need ssh-keygen "to check the release's signature (it comes with OpenSSH)"
   # Before OpenSSH 8.1, ssh-keygen has no -Y: it can check no signature. It is
   # asked now, with nothing to verify, so that what it says is its own: a
@@ -236,6 +288,7 @@ main() {
   { [ -f "$new/rattle" ] && [ -x "$new/rattle" ]; } || die "$archive has no $package/rattle: nothing was installed"
   { [ -f "$new/cargo-rattle" ] && [ -x "$new/cargo-rattle" ]; } || die "$archive has no $package/cargo-rattle executable: nothing was installed"
   [ -f "$new/std/std.rti" ] || die "$archive has no $package/std/std.rti: nothing was installed"
+  [ ! -e "$new/.rattle-install" ] || die "$archive holds .rattle-install, which only this script writes"
   # Every release is signed by the same key, and SHA256SUMS names no version:
   # an older release passes every check above at a newer one's address. The
   # package's own VERSION, which the sum covers, says which release it is.
@@ -246,8 +299,14 @@ main() {
   fi
 
   # ---- install ----------------------------------------------------------------
+  root=$(physical "$home")
+  links=$(physical "$bin_dir")
+  physical "$home" "$root" "$links" > /dev/null
+  physical "$bin_dir" "$root" "$links" > /dev/null
+  # Before mkdir -p, a missing part before .. can hide an existing file.
+  check_destination "$root$package"
   for tool in rattle cargo-rattle; do
-    if [ -e "$bin_dir/$tool" ] && [ ! -L "$bin_dir/$tool" ]; then
+    if [ -e "$links$tool" ] && [ ! -L "$links$tool" ]; then
       die "$bin_dir/$tool is there and is not a link, so it is not ours to replace: move it, or give --bin-dir"
     fi
   done
@@ -257,22 +316,27 @@ main() {
   # alone while that process is visible. This does not lock the two renames
   # below or see processes on another host that shares this home.
   for left in "$home/.$package.new."* "$home/.$package.old."*; do
-    pid=${left##*.}
-    case $pid in ''|*[!0-9]*) continue ;; esac
+    suffix=${left#"$home/.$package."}
+    pid=${suffix#*.}
+    case $pid in ''|0*|*[!0-9]*) continue ;; esac
+    managed "$left" || continue
     if [ "$pid" = "$$" ] || kill -0 "$pid" 2>/dev/null || [ -e "/proc/$pid" ]; then continue; fi
     rm -rf "$left" || say "warning: could not remove $left, which an earlier run left behind (rm's own words are above)"
   done
   # Moved within $home, so each step is a rename: a broken download never
   # leaves half a package where the old one was. Between the two renames no
   # package is there, so `cleanup` puts the old one back if the script stops
-  # then. A name that ends in this process's own number is this run's, and
-  # goes before the name is used.
+  # then. Process numbers are reused. Neither name is ours until we take it.
+  mkdir "$home/.$package.new.$$"
   staged=$home/.$package.new.$$
-  rm -rf "$staged"
-  cp -R "$new" "$staged"
+  printf '%s\n' "$package" > "$staged/.rattle-install"
+  cp -R "$new/." "$staged"
   # A link whose target is gone is in the way too, and -e does not see it.
   if [ -e "$home/$package" ] || [ -L "$home/$package" ]; then
-    rm -rf "$home/.$package.old.$$"
+    check_destination "$home/$package"
+    if [ -e "$home/.$package.old.$$" ] || [ -L "$home/.$package.old.$$" ]; then
+      die "$home/.$package.old.$$ is already there"
+    fi
     old=$home/.$package.old.$$
     mv "$home/$package" "$old"
   fi
@@ -282,12 +346,12 @@ main() {
   old=''
 
   for tool in rattle cargo-rattle; do
-    if [ -f "$home/$package/$tool" ]; then
+    if [ -L "$bin_dir/$tool" ]; then
       # The old link goes first: `ln -sf` follows a link to a folder, and
       # puts the new link inside that folder.
       rm -f "$bin_dir/$tool"
-      ln -s "$home/$package/$tool" "$bin_dir/$tool"
     fi
+    ln -s "$home/$package/$tool" "$bin_dir/$tool"
   done
 
   if [ -f "$home/$package/VERSION" ]; then

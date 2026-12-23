@@ -14,7 +14,7 @@ curl --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/openrattl
 
 [`install.sh`](install.sh) picks the package for this machine, downloads `SHA256SUMS` and its signature from the latest release, checks the signature against the release key written in the script, checks the package's SHA-256 against `SHA256SUMS`, and unpacks it into `~/.rattle/rattle-x86_64-linux`. It then links `rattle` and `cargo-rattle` into `~/.local/bin`, and says so if that folder is not on `PATH`. If a check fails it stops before it changes anything. `--version v0.1.0` takes another release, `--home DIR` and `--bin-dir DIR` other folders, and `--help` lists the rest. After the one command, options follow `sh -s --`, as in `… | sh -s -- --version v0.1.0`.
 
-It needs a POSIX shell, `curl`, `tar`, `gzip`, `find`, `sha256sum` (or `shasum`), and `ssh-keygen` from OpenSSH 8.1 or later, which checks the signature. To use the compiler you also need Python 3.11 or later for `cargo-rattle`. Rust, Bazel and a C compiler are not needed.
+It needs a POSIX shell, `curl`, `tar`, `gzip`, `find`, `readlink`, `sha256sum` (or `shasum`), and `ssh-keygen` from OpenSSH 8.1 or later, which checks the signature. To use the compiler you also need Python 3.11 or later for `cargo-rattle`. Rust, Bazel and a C compiler are not needed.
 
 This is a real run, on x86-64 Linux, of a package made by `package.sh` and signed with a key made for the test, installed from a folder (`--base-url file://…`) because no release exists yet. The `install.sh` it ran is a copy with that test key on its `RELEASE_KEY` line: the script in this repository has no key yet and installs nothing.
 
@@ -45,6 +45,8 @@ rattle build --unproved --crate-name hello --output hello \
     $(for c in core os access heap global alloc std; do echo $c=$std/$c.rti; done) \
     hello=main.rt,core,std
 ```
+
+Keep your own files outside the package folder. The script writes `.rattle-install` there and replaces the whole folder on an upgrade. If a file or an unmarked folder already occupies that path, move it or choose another `--home`. Keep `--bin-dir` outside the package, even through links. The script can replace existing links for the two commands. It leaves ordinary files at those paths alone and asks for another location.
 
 Run one install at a time in a given home. There is no lock between the two renames that replace the package. Cleanup checks for a live process by its number, which only works on the same host and in the same PID namespace.
 

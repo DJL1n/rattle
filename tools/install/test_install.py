@@ -19,7 +19,7 @@ line, ReleaseKeyLineTest reads it as it is in the tree.
 
     python3 -B tools/install/test_install.py
 
-Needs sh, curl, tar, gzip, find and ssh-keygen, as install.sh does. Runs on Linux
+Needs sh, curl, tar, gzip, find, readlink and ssh-keygen, as install.sh does. Runs on Linux
 and macOS; the platform is faked with a `uname` put first on PATH. Every
 test fakes `uname`, and a few put one more stand-in beside it and say so:
 `mv`, `rm`, `cp`, `tar`, `curl` or `ssh-keygen`. Nothing else is faked: on
@@ -302,18 +302,18 @@ class InstallTest(unittest.TestCase):
     def test_what_a_stopped_run_left_behind_is_removed(self):
         # Each name ends in the number of the process that made it. No process has these: they are
         # above the largest number that Linux or macOS gives one.
-        self.home.mkdir(parents=True)
+        self.assert_installed(self.run_script())
         for name in (".%s.new.4194998" % PACKAGE, ".%s.old.4194999" % PACKAGE):
-            (self.home / name / "std").mkdir(parents=True)
+            shutil.copytree(self.home / PACKAGE, self.home / name)
         self.assert_installed(self.run_script())
         self.assertEqual(sorted(p.name for p in self.home.iterdir()), [PACKAGE])
 
     def test_what_a_run_that_is_still_going_holds_is_left_alone(self):
         # This test's own process stands for the other run: it is alive for as long as the script runs.
-        self.home.mkdir(parents=True)
+        self.assert_installed(self.run_script())
         theirs = [".%s.new.%d" % (PACKAGE, os.getpid()), ".%s.old.%d" % (PACKAGE, os.getpid())]
         for name in theirs:
-            (self.home / name / "std").mkdir(parents=True)
+            shutil.copytree(self.home / PACKAGE, self.home / name)
         self.assert_installed(self.run_script())
         self.assertEqual(sorted(p.name for p in self.home.iterdir()), sorted(theirs + [PACKAGE]))
 
@@ -351,10 +351,9 @@ class InstallTest(unittest.TestCase):
 
     @unittest.skipIf(os.geteuid() == 0, "root can remove anything")
     def test_a_leftover_that_cannot_be_removed_stops_nothing(self):
-        self.home.mkdir(parents=True)
+        self.assert_installed(self.run_script())
         left = self.home / (".%s.old.4194997" % PACKAGE)
-        (left / "std").mkdir(parents=True)
-        (left / "std" / "std.rti").write_text("interface")
+        shutil.copytree(self.home / PACKAGE, left)
         (left / "std").chmod(0o555)
         self.addCleanup((left / "std").chmod, 0o755)
         done = self.run_script()
@@ -404,6 +403,7 @@ class InstallTest(unittest.TestCase):
                 self.assertEqual(lines[0], "Installs the Rattle compiler from a release of openrattleorg/rattle:")
                 self.assertEqual(lines[-1], "what the checks do and do not show.")
                 self.assertRegex(done.stdout, r"\bfind\b")
+                self.assertRegex(done.stdout, r"\breadlink\b")
                 self.assertEqual([line.split()[0] for line in lines if line.startswith("  --")], options)
                 self.assertFalse((self.tmp / "home").exists())
 
@@ -436,15 +436,22 @@ class InstallTest(unittest.TestCase):
         sign(self.key, self.release / "SHA256SUMS", namespace="file")
         self.assert_refused(self.run_script(), "does not check against the release key")
 
-    def test_a_missing_find_is_reported_before_any_download(self):
-        # Put everything needed to download and unpack the package on PATH, except find.
+    def assert_missing_tool(self, missing):
+        # Put everything needed to download and unpack the package on PATH, except one tool.
         checksum = "sha256sum" if shutil.which("sha256sum") else "shasum"
-        for tool in ("sh", "grep", "curl", "tar", "gzip", "ssh-keygen", checksum,
+        for tool in ("sh", "grep", "curl", "tar", "gzip", "find", "readlink", "ssh-keygen", checksum,
                      "mktemp", "rm", "awk", "cut", "mkdir"):
-            (self.fake_bin / tool).symlink_to(shutil.which(tool))
+            if tool != missing:
+                (self.fake_bin / tool).symlink_to(shutil.which(tool))
         done = self.run_script(env={"PATH": str(self.fake_bin)})
-        self.assert_refused(done, "find is needed")
+        self.assert_refused(done, missing + " is needed")
         self.assertNotIn("downloading", done.stderr)
+
+    def test_a_missing_find_is_reported_before_any_download(self):
+        self.assert_missing_tool("find")
+
+    def test_a_missing_readlink_is_reported_before_any_download(self):
+        self.assert_missing_tool("readlink")
 
     def test_an_ssh_keygen_too_old_to_check_a_signature_is_named(self):
         # OpenSSH before 8.1 has no -Y. The first two messages come from OpenSSH 7.6 on Ubuntu 18.04
@@ -668,6 +675,139 @@ class InstallTest(unittest.TestCase):
         self.assertIn("is not a link", done.stderr)
         self.assertEqual((self.bin / "rattle").read_text(), "mine\n")
         self.assertFalse((self.home / PACKAGE).exists())
+
+    def test_an_unrelated_file_or_folder_at_the_package_path_is_left_alone(self):
+        for kind in ("file", "folder", "link"):
+            with self.subTest(kind=kind):
+                home = self.tmp / kind
+                home.mkdir()
+                target = home / PACKAGE
+                if kind == "link":
+                    target.symlink_to(self.release)
+                if kind == "folder":
+                    target.mkdir()
+                mine = target if kind == "file" else target / "mine"
+                mine.write_text("mine")
+                done = self.run_script(extra=["--home", str(home)])
+                self.assertNotEqual(done.returncode, 0, done.stderr)
+                self.assertIn("not installed by this script", done.stderr)
+                self.assertEqual(mine.read_text(), "mine")
+                self.assertEqual(target.is_symlink(), kind == "link")
+                self.assertFalse(os.path.lexists(self.bin / "rattle"))
+
+    def test_lookalikes_of_a_stopped_runs_folders_are_left_alone(self):
+        self.assert_installed(self.run_script())
+        # Even a copy of the installation with a longer name may be someone's own backup.
+        backup = self.home / (".%s.old.backup.4194999" % PACKAGE)
+        shutil.copytree(self.home / PACKAGE, backup)
+        mine = self.home / (".%s.new.4194999" % PACKAGE)
+        mine.mkdir()
+        (mine / "notes").write_text("mine")
+        link = self.home / (".%s.old.4194998" % PACKAGE)
+        link.symlink_to(backup)
+        self.assert_installed(self.run_script())
+        self.assertTrue((backup / "rattle").is_file())
+        self.assertEqual((mine / "notes").read_text(), "mine")
+        self.assertTrue(link.is_symlink())
+
+    def test_a_missing_folder_before_dot_dot_cannot_hide_a_file(self):
+        for option, name in (("--home", PACKAGE), ("--bin-dir", "rattle")):
+            with self.subTest(option=option):
+                parent = self.tmp / option
+                parent.mkdir()
+                mine = parent / name
+                mine.write_text("mine")
+                done = self.run_script(extra=[option, str(parent / "missing" / "..")])
+                self.assertNotEqual(done.returncode, 0, done.stderr)
+                self.assertEqual(mine.read_text(), "mine")
+                self.assertFalse((parent / "missing").exists())
+                self.assertFalse((self.home / PACKAGE).exists())
+
+    def test_the_install_marker_must_be_a_file_for_this_platform(self):
+        self.publish(tar_gz(good_entries() + [(PACKAGE + "/.rattle-install", b"mine", 0o644, "file")]))
+        self.assert_refused(self.run_script(), "holds .rattle-install")
+        self.publish(tar_gz(good_entries()))
+        self.assert_installed(self.run_script())
+        marker = self.home / PACKAGE / ".rattle-install"
+        self.assertEqual(marker.read_text(), PACKAGE + "\n")
+        marker.write_text("rattle-another-platform\n")
+        done = self.run_script()
+        self.assertNotEqual(done.returncode, 0, done.stderr)
+        self.assertIn("not installed by this script", done.stderr)
+        self.assertEqual(marker.read_text(), "rattle-another-platform\n")
+        elsewhere = self.tmp / "marker"
+        marker.rename(elsewhere)
+        elsewhere.write_text(PACKAGE + "\n")
+        marker.symlink_to(elsewhere)
+        done = self.run_script()
+        self.assertNotEqual(done.returncode, 0, done.stderr)
+        self.assertIn("not installed by this script", done.stderr)
+        self.assertTrue(marker.is_symlink())
+
+    def test_a_reused_process_number_does_not_let_the_script_take_a_file(self):
+        self.assert_installed(self.run_script())
+        for kind in ("new", "old"):
+            with self.subTest(kind=kind):
+                # exec keeps this shell's process number, so the file has this run's exact name.
+                prefix = self.home / (".%s.%s." % (PACKAGE, kind))
+                done = subprocess.run(["sh", "-c", 'echo mine > "$1$$" || exit 1; shift; exec sh "$@"',
+                                       "prepare", str(prefix), str(self.script), "--base-url", self.release.as_uri()],
+                                      env=self.environment(), capture_output=True, text=True)
+                self.assertNotEqual(done.returncode, 0, done.stderr)
+                self.assertEqual([p.read_text() for p in self.home.glob(prefix.name + "*")], ["mine\n"])
+                self.assertEqual(run_tool([str(self.bin / "rattle")]), "fake rattle\n")
+
+    def test_a_bin_folder_in_the_package_is_refused_before_creating_either(self):
+        for path in ("home/" + PACKAGE, "home/" + PACKAGE + "/bin",
+                     "alias/./home/" + PACKAGE, "alias/child/../home/" + PACKAGE, "nested/../home/" + PACKAGE):
+            with self.subTest(path=path):
+                parent = Path(tempfile.mkdtemp(dir=self.tmp))
+                (parent / "alias").symlink_to(".")
+                (parent / "child").mkdir()
+                (parent / "nested").symlink_to("alias/child")
+                home = parent / "home"
+                done = self.run_script(extra=["--home", str(home), "--bin-dir", "%s/%s" % (parent, path)])
+                self.assertNotEqual(done.returncode, 0, done.stderr)
+                self.assertIn("overlap", done.stderr)
+                self.assertFalse(home.exists())
+
+    def test_a_home_below_a_link_to_be_installed_is_refused(self):
+        done = self.run_script(extra=["--home", str(self.bin / "cargo-rattle" / "home")])
+        self.assertNotEqual(done.returncode, 0, done.stderr)
+        self.assertIn("overlap", done.stderr)
+        self.assertFalse(self.bin.exists())
+
+    def test_a_home_reached_through_a_bin_link_is_refused(self):
+        elsewhere = self.tmp / "elsewhere"
+        elsewhere.mkdir()
+        self.bin.mkdir(parents=True)
+        link = self.bin / "rattle"
+        link.symlink_to(elsewhere)
+        alias = self.tmp / "alias"
+        alias.symlink_to(link)
+        for entry in (link, alias):
+            with self.subTest(entry=entry):
+                done = self.run_script(extra=["--home", str(entry / "home")])
+                self.assertNotEqual(done.returncode, 0, done.stderr)
+                self.assertIn("overlap", done.stderr)
+        self.assertEqual(os.readlink(link), str(elsewhere))
+        self.assertEqual(list(elsewhere.iterdir()), [])
+
+    def test_a_bin_folder_reached_through_the_old_package_is_refused(self):
+        self.assert_installed(self.run_script())
+        elsewhere = self.tmp / "elsewhere"
+        elsewhere.mkdir()
+        link = self.home / PACKAGE / "bin"
+        link.symlink_to(elsewhere)
+        alias = self.tmp / "alias"
+        alias.symlink_to(link)
+        for entry in (link, alias):
+            with self.subTest(entry=entry):
+                done = self.run_script(extra=["--bin-dir", str(entry)])
+                self.assertNotEqual(done.returncode, 0, done.stderr)
+                self.assertIn("overlap", done.stderr)
+        self.assertEqual(os.readlink(link), str(elsewhere))
+        self.assertEqual(list(elsewhere.iterdir()), [])
 
 
 class ThisMachineTest(unittest.TestCase):
