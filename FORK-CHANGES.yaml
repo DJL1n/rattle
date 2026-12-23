@@ -765,20 +765,6 @@ files:
   - {"path": "antt/crates/antt-core/src/files.rs", "change": "edited", "why": "Read a GNU archive that starts with a symbol index (anthropics/rattle#1455)"}
   - {"path": "antt/crates/antt-core/tests/core/forged.rs", "change": "edited", "why": "Tests for a GNU archive's symbol index, leading or misplaced (anthropics/rattle#1455)"}
   - {"path": "antt/docs/core-checker.md", "change": "edited", "why": "Say that an archive's leading symbol index is not read (anthropics/rattle#1455)"}
-  - {"path": "rattle/library/third_party/rust/std/src/sync/mutex/condvar.rt", "change": "edited", "why": "`mod timed` for `wait_timeout`, `wait_timeout_while` and `WaitTimeoutResult` (#1356)"}
-  - {"path": "rattle/library/third_party/rust/std/src/sync/mutex.rt", "change": "edited", "why": "Export `WaitTimeoutResult` (#1356)"}
-  - {"path": "rattle/library/std/src/sync.rt", "change": "edited", "why": "Export `WaitTimeoutResult` (#1356)"}
-  - {"path": "rattle/library/std/proofs/Concurrency/Sync/Condvar.antt", "change": "edited", "why": "The proof of `MutexGuard::wait_at_most`, the timed twin of `wait` (#1356)"}
-  - {"path": "rattle/library/std/proofs/Lib.antt", "change": "edited", "why": "Export that proof (#1356)"}
-  - {"path": "rattle/library/std/proofs/Invariants/Sync.antt", "change": "edited", "why": "The loop invariant of `Condvar::wait_timeout_while` (#1356)"}
-  - {"path": "rattle/library/std/proofs/Invariants.antt", "change": "edited", "why": "Export it (#1356)"}
-  - {"path": "rattle/library/std/README.md", "change": "edited", "why": "The plain `Condvar` has `wait_timeout` and `wait_timeout_while` (#1356)"}
-  - {"path": "rattle/library/std/specs/Allows.antt", "change": "edited", "why": "The timed waits of the plain `Condvar` read the clock (#1356)"}
-  - {"path": "antt/crates/antt-core/src/lib.rs", "change": "edited", "why": "Reject a leading plus in size arguments, as antt check does"}
-  - {"path": "antt/crates/antt-core/tests/core/honest.rs", "change": "edited", "why": "Check that all three size options reject a leading plus with exit status 2"}
-  - {"path": "rattle/tests/language/long_tuples/src/main.rt", "change": "edited", "why": "The default of a tuple is that of one with twelve fields, the most that has `Default` (#1493)"}
-  - {"path": "rattle/tests/language/long_tuples/stdout", "change": "edited", "why": "The output of that line (#1493)"}
-  - {"path": "rattle/tests/library/net/BUILD.bazel", "change": "edited", "why": "The test `unix_sockets`: listeners and datagrams named by paths (#1493)"}
   - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "Volatile reads and writes are supported (#886); statics in `extern` blocks are supported (#886 statics); #228 unions are no longer missing; AsyncFn, AsyncFnMut and AsyncFnOnce, and their limits (#225); what `repr(C)` and `repr(packed)` accept (#229)"}
   - {"path": "rattle/docs/GUIDE.md", "change": "edited", "why": "AsyncFn bounds (#225); `repr(packed)` is no longer listed as missing (#229); #228 unions are no longer missing"}
   - {"path": "rattle/compiler/resolve/src/attributes.rt", "change": "edited", "why": "`packed` and `packed(N)` in a `repr` (#229)"}
@@ -923,6 +909,22 @@ files:
   - {"path": "rattle/compiler/traits/proofs/Invariants.antt", "change": "edited", "why": "Names the module for a union's fields (#228)"}
   - {"path": "rattle/compiler/driver/src/passes.rt", "change": "edited", "why": "Checks the fields of each union (#228)"}
   - {"path": "rattle/compiler/traits/proofs/Answers/Check.antt", "change": "edited", "why": "Names the module for a union's fields (#228)"}
+  - {"path": "rattle/library/third_party/rust/std/src/sync/mutex/condvar.rt", "change": "edited", "why": "`mod timed` for `wait_timeout`, `wait_timeout_while` and `WaitTimeoutResult` (#1356)"}
+  - {"path": "rattle/library/third_party/rust/std/src/sync/mutex.rt", "change": "edited", "why": "Export `WaitTimeoutResult` (#1356)"}
+  - {"path": "rattle/library/std/src/sync.rt", "change": "edited", "why": "Export `WaitTimeoutResult` (#1356)"}
+  - {"path": "rattle/library/std/proofs/Concurrency/Sync/Condvar.antt", "change": "edited", "why": "The proof of `MutexGuard::wait_at_most`, the timed twin of `wait` (#1356)"}
+  - {"path": "rattle/library/std/proofs/Lib.antt", "change": "edited", "why": "Export that proof (#1356)"}
+  - {"path": "rattle/library/std/proofs/Invariants/Sync.antt", "change": "edited", "why": "The loop invariant of `Condvar::wait_timeout_while` (#1356)"}
+  - {"path": "rattle/library/std/proofs/Invariants.antt", "change": "edited", "why": "Export it (#1356)"}
+  - {"path": "rattle/library/std/README.md", "change": "edited", "why": "The plain `Condvar` has `wait_timeout` and `wait_timeout_while` (#1356)"}
+  - {"path": "rattle/library/std/specs/Allows.antt", "change": "edited", "why": "The timed waits of the plain `Condvar` read the clock (#1356)"}
+  - {"path": "antt/crates/antt-core/src/lib.rs", "change": "edited", "why": "Reject a leading plus in size arguments, as antt check does"}
+  - {"path": "antt/crates/antt-core/tests/core/honest.rs", "change": "edited", "why": "Check that all three size options reject a leading plus with exit status 2"}
+  - {"path": "rattle/tests/language/long_tuples/src/main.rt", "change": "edited", "why": "The default of a tuple is that of one with twelve fields, the most that has `Default` (#1493)"}
+  - {"path": "rattle/tests/language/long_tuples/stdout", "change": "edited", "why": "The output of that line (#1493)"}
+  - {"path": "rattle/tests/library/net/BUILD.bazel", "change": "edited", "why": "The test `unix_sockets`: listeners and datagrams named by paths (#1493)"}
+  - {"path": "rattle/compiler/syntax/expand/tests/src/lib.rt", "change": "edited", "why": "The tests of a derived impl's header, `derived_headers` (#113)"}
+  - {"path": "rattle/compiler/syntax/expand/tests/src/nesting.rt", "change": "edited", "why": "`expand` is shared with the tests of a derived impl's header (#113)"}
   - {"path": "rattle/library/std/proofs/Collections/Heap.antt", "change": "edited", "why": "A `BinaryHeap` takes an allocator (#238)"}
   - {"path": "rattle/library/std/proofs/Collections/Mending.antt", "change": "edited", "why": "A `BinaryHeap` takes an allocator (#238)"}
   - {"path": "rattle/library/std/proofs/Collections/Ordered/Cloning.antt", "change": "edited", "why": "A `BinaryHeap` takes an allocator (#238)"}
