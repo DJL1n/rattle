@@ -6,8 +6,8 @@
 #     outside the package and an unknown platform must each be refused with
 #     nothing installed. With the real `uname`, Linux gets past the platform
 #     and macOS is refused: no package runs there until #290.
-#   - hello: on a clean Linux machine, makes the package with package.sh as
-#     release.yml does, signs it with a key made for this run, installs it with
+#   - hello: on a clean Linux machine, makes the package with package.sh,
+#     runs release.yml's verifier, signs it with a temporary key, installs it with
 #     install.sh into a new home, and builds and runs hello world with what it
 #     installed (hello.sh). The compiler comes from the cache that
 #     bootstrap.yml fills, as in crypto-proofs.yml; with nothing cached a pull
@@ -142,12 +142,18 @@ jobs:
             echo "::error::no cached compiler: no package was made or installed, and a run on main must make one"
             exit 1
           fi
-      - name: Make the package, as release.yml does
+      - name: Make the package and run the release verifier
         if: steps.compiler_state.outputs.cold != 'true'
         env:
           # A free runner has 4 CPUs and 16 GB.
           BAZEL_FLAGS: --jobs=3 --local_resources=memory=HOST_RAM*.5
-        run: tools/install/package.sh "$RUNNER_TEMP/release" "ci-${GITHUB_SHA::12}"
+        run: |
+          compiler=$(sha256sum rattle/build/rattle)
+          tag=ci-${GITHUB_SHA::12}
+          tools/install/package.sh "$RUNNER_TEMP/release" "$tag"
+          read -r digest _ < "$RUNNER_TEMP/release/SHA256SUMS"
+          python3 -I -B tools/install/verify_package.py "$RUNNER_TEMP/release/rattle-x86_64-linux.tar.gz" \
+            "${compiler%% *}" stack/cargo-rattle/cargo-rattle "$digest" "$tag" "$GITHUB_SHA"
       # package.sh says that the same inputs give the same bytes, whatever the
       # umask. It reads its own tar back for the files, the licenses and the
       # modes; this makes the package again under another umask.
