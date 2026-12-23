@@ -3827,13 +3827,11 @@ rows:
     area: cloud
     feature: "Send logs and metrics to each cloud's monitoring"
     rust: "opentelemetry"
-    openrattle: "Yes"
+    openrattle: "No"
     issue: 1428
-    origin: fork
-    achieved_at: 2026-12-23
-    evidence: [stack/telemetry/src/lib.rs]
-    test_file: stack/telemetry/src/tests.rs
-    test_name: a_collector_receives_logs_spans_and_metrics
+    reason: "stack/telemetry sends logs and spans and metrics with OTLP over HTTP, tested against a collector on one machine. It has never sent to the monitoring of a cloud."
+    done_steps: [a queue with a limit and one sending thread, lost lines are counted]
+    open_steps: [a run against the monitoring of each cloud]
   - id: infra-deploy-action
     area: cloud
     feature: "Deploy from GitHub Actions to each cloud"
