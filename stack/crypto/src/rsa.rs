@@ -1,6 +1,6 @@
 //! RSA signature verification: PKCS#1 v1.5 and PSS (RFC 8017), with SHA-256, SHA-384
-//! and SHA-512. Verification only: there is no private-key operation, no key
-//! generation and no encryption.
+//! and SHA-512. Verification only: signing, which holds a secret, is in
+//! [`crate::rsa_sign`]. There is no key generation and no encryption.
 //!
 //! # Public data only, so clarity before constant time
 //!
@@ -96,7 +96,7 @@ impl Hash {
         false
     }
 
-    fn digest(self, data: &[u8]) -> Vec<u8> {
+    pub(crate) fn digest(self, data: &[u8]) -> Vec<u8> {
         match self {
             Hash::Sha256 => sha256(data).to_vec(),
             Hash::Sha384 => sha384(data).to_vec(),
@@ -105,7 +105,7 @@ impl Hash {
     }
 
     /// The DER `DigestInfo` up to the digest (RFC 8017, section 9.2, note 1).
-    fn digest_info_prefix(self) -> &'static [u8] {
+    pub(crate) fn digest_info_prefix(self) -> &'static [u8] {
         match self {
             Hash::Sha256 => &[
                 0x30, 0x31, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0x00, 0x04, 0x20,
@@ -124,14 +124,14 @@ impl Hash {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PublicKey {
     /// The modulus, 64-bit limbs, least significant first, with no zero limb at the top.
-    n: Vec<u64>,
+    pub(crate) n: Vec<u64>,
     /// The number of bytes of the modulus.
-    byte_len: usize,
+    pub(crate) byte_len: usize,
     /// The number of bits of the modulus.
     bits: usize,
     e: u32,
     /// `-n^-1 mod 2^64`, for the Montgomery product.
-    n0: u64,
+    pub(crate) n0: u64,
 }
 
 impl PublicKey {
@@ -194,7 +194,7 @@ impl PublicKey {
     }
 
     /// `R^2 mod n` for `R = 2^(64 k)`, by doubling 1 mod n `2 * 64 * k` times.
-    fn r_squared(&self) -> Vec<u64> {
+    pub(crate) fn r_squared(&self) -> Vec<u64> {
         let k = self.n.len();
         let mut a = vec![0u64; k];
         a[0] = 1;
@@ -215,7 +215,7 @@ impl PublicKey {
 
     /// The Montgomery product `a * b / R mod n` for `a, b < n` (the CIOS method of
     /// Koc, Acar and Kaliski, 1996): the result is below `n`.
-    fn mont_mul(&self, a: &[u64], b: &[u64]) -> Vec<u64> {
+    pub(crate) fn mont_mul(&self, a: &[u64], b: &[u64]) -> Vec<u64> {
         let k = self.n.len();
         // t has k + 2 limbs: the running sum stays below 2n * 2^64 at every step.
         let mut t = vec![0u64; k + 2];
@@ -343,7 +343,7 @@ fn limbs_from_be(bytes: &[u8]) -> Vec<u64> {
     limbs
 }
 
-fn limbs_to_be(limbs: &[u64], len: usize) -> Vec<u8> {
+pub(crate) fn limbs_to_be(limbs: &[u64], len: usize) -> Vec<u8> {
     (0..len).rev().map(|i| limbs.get(i / 8).map_or(0, |l| (l >> (8 * (i % 8))) as u8)).collect()
 }
 
