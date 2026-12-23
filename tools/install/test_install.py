@@ -9,7 +9,8 @@ is that key, and runs it with --base-url file://... The planted faults (a
 changed package, a changed SHA256SUMS, a signature by another key, a missing
 signature or line, an entry outside the package, an unknown platform) must
 each stop the script before it installs anything. So must a script whose
-download was cut short, and a swap that fails must leave the old package.
+download was cut short, and a swap that fails, or that a signal stops, must
+leave the old package.
 
 The copy takes the test's key in place of whatever the RELEASE_KEY line of
 install.sh holds, so these tests pass unchanged while that line is empty and
@@ -19,9 +20,11 @@ line, ReleaseKeyLineTest reads it as it is in the tree.
     python3 -B tools/install/test_install.py
 
 Needs sh, curl, tar, gzip and ssh-keygen, as install.sh does. Runs on Linux
-and macOS; the platform is faked with a `uname` put first on PATH. Only
-`uname` is faked: on Linux the script still reads the real /proc/cpuinfo, so
-the machine must be x86-64 with AVX2.
+and macOS; the platform is faked with a `uname` put first on PATH. Every
+test fakes `uname`, and a few put one more stand-in beside it and say so:
+`mv`, `rm`, `cp`, `tar`, `curl` or `ssh-keygen`. Nothing else is faked: on
+Linux the script still reads the real /proc/cpuinfo, so the machine must be
+x86-64 with AVX2.
 """
 import hashlib
 import io
@@ -44,6 +47,8 @@ ARCHIVE = PACKAGE + ".tar.gz"
 KEY_LINE = re.compile(r"^RELEASE_KEY=.*$", re.MULTILINE)
 
 FAKE_RATTLE = "#!/bin/sh\necho 'fake rattle' \"$@\"\n"
+# VERSION as package.sh writes it: the release, the commit, the compiler's sum, the platform.
+VERSION = "v0.0.0-test\ncommit %s\nrattle sha256 %s\nplatform x86_64-linux\n" % ("0" * 40, "0" * 64)
 FAKE_UNAME = """#!/bin/sh
 case "$1" in
   -s) echo "$FAKE_OS" ;;
@@ -147,7 +152,7 @@ def good_entries(rattle=FAKE_RATTLE):
         (PACKAGE + "/cargo-rattle", b"#!/bin/sh\necho 'fake cargo-rattle'\n", 0o755, "file"),
         (PACKAGE + "/std", None, 0o755, "dir"),
         (PACKAGE + "/std/std.rti", b"interface", 0o644, "file"),
-        (PACKAGE + "/VERSION", b"v0.0.0-test\n", 0o644, "file"),
+        (PACKAGE + "/VERSION", VERSION.encode(), 0o644, "file"),
     ]
 
 
@@ -254,6 +259,30 @@ class InstallTest(unittest.TestCase):
         done = self.run_script(piped=True)
         self.assert_installed(done)
         self.assertIn("installed v0.0.0-test", done.stderr)
+
+    def test_with_no_address_given_the_files_come_from_the_release_on_github(self):
+        # No test reaches GitHub. A stand-in `curl` serves the release's files at GitHub's addresses,
+        # refuses every other address, and writes down how it was called.
+        calls = self.tmp / "curl-calls"
+        fake = self.fake_bin / "curl"
+        fake.write_text('#!/bin/sh\nprintf \'%%s\\n\' "$*" >> "%s"\n'
+                        'while [ $# -gt 1 ]; do [ "$1" != -o ] || out=$2; shift; done\n'
+                        'case $1 in\n'
+                        '  "$SERVED_AT"/*) exec cp "%s/${1##*/}" "$out" ;;\n'
+                        'esac\n'
+                        'echo "curl: (22) nothing at $1" >&2\nexit 22\n' % (calls, self.release))
+        fake.chmod(0o755)
+        site = "https://github.com/openrattleorg/rattle/releases"
+        for options, served_at in (([], site + "/latest/download"),
+                                   (["--version", "v0.0.0-test"], site + "/download/v0.0.0-test")):
+            with self.subTest(options=options):
+                calls.write_text("")
+                self.assert_installed(self.run_script(options=options, env={"SERVED_AT": served_at}))
+                lines = calls.read_text().splitlines()
+                self.assertEqual([line.rsplit(" ", 1)[1] for line in lines],
+                                 ["%s/%s" % (served_at, name) for name in ("SHA256SUMS", "SHA256SUMS.sig", ARCHIVE)])
+                for line in lines:
+                    self.assertTrue(line.startswith("--proto =https --tlsv1.2 "), line)
 
     def test_an_address_is_taken_as_it_is_written(self):
         # curl reads [ ] and { } in an address as ranges and lists unless it is told not to.
