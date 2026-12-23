@@ -251,6 +251,15 @@ class InstallTest(unittest.TestCase):
         self.assert_installed(done)
         self.assertIn("installed v0.0.0-test", done.stderr)
 
+    def test_a_link_to_a_folder_in_the_bin_folder_is_replaced(self):
+        elsewhere = self.tmp / "elsewhere"
+        elsewhere.mkdir()
+        self.bin.mkdir(parents=True)
+        (self.bin / "rattle").symlink_to(elsewhere)
+        self.assert_installed(self.run_script())
+        self.assertEqual(os.readlink(self.bin / "rattle"), str(self.home / PACKAGE / "rattle"))
+        self.assertEqual(list(elsewhere.iterdir()), [])
+
     def test_what_a_stopped_run_left_behind_is_removed(self):
         self.home.mkdir(parents=True)
         for name in (".%s.new.123" % PACKAGE, ".%s.old.456" % PACKAGE):

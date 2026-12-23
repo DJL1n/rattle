@@ -243,7 +243,10 @@ main() {
 
   for tool in rattle cargo-rattle; do
     if [ -f "$home/$package/$tool" ]; then
-      ln -sf "$home/$package/$tool" "$bin_dir/$tool"
+      # The old link goes first: `ln -sf` follows a link to a folder, and
+      # puts the new link inside that folder.
+      rm -f "$bin_dir/$tool"
+      ln -s "$home/$package/$tool" "$bin_dir/$tool"
     fi
   done
 
