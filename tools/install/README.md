@@ -1,8 +1,8 @@
 # Installing a prebuilt compiler
 
-*This page is Open Rattle's, not upstream's (#1371).*
+*This page is Open Rattle's, not upstream's (#1371). It is kept beside the script, under `tools/`, where the owner reads a change before it merges: it holds the command that people paste into a shell, and the steps that make the release key.*
 
-**No release has been published yet.** Everything below is ready for the first one, which is the owner's decision. Until then, build the compiler from source as [the README](../README.md#building-from-source) says. `install.sh` installs nothing: its release key is empty until the owner makes the key, and after that there is nothing to download until the first release is published.
+**No release has been published yet.** Everything below is ready for the first one, which is the owner's decision. Until then, build the compiler from source as [the README](../../rattle/README.md#building-from-source) says. `install.sh` installs nothing: its release key is empty until the owner makes the key, and after that there is nothing to download until the first release is published.
 
 ## One command
 
@@ -12,7 +12,7 @@ On x86-64 Linux with AVX2:
 curl --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/openrattleorg/rattle/main/tools/install/install.sh | sh
 ```
 
-[`tools/install/install.sh`](../../tools/install/install.sh) picks the package for this machine, downloads `SHA256SUMS` and its signature from the latest release, checks the signature against the release key written in the script, checks the package's SHA-256 against `SHA256SUMS`, and unpacks it into `~/.rattle/rattle-x86_64-linux`. It then links `rattle` and `cargo-rattle` into `~/.local/bin`, and says so if that folder is not on `PATH`. If a check fails it stops before it changes anything. `--version v0.1.0` takes another release, `--home DIR` and `--bin-dir DIR` other folders, and `--help` lists the rest. After the one command, options follow `sh -s --`, as in `… | sh -s -- --version v0.1.0`.
+[`install.sh`](install.sh) picks the package for this machine, downloads `SHA256SUMS` and its signature from the latest release, checks the signature against the release key written in the script, checks the package's SHA-256 against `SHA256SUMS`, and unpacks it into `~/.rattle/rattle-x86_64-linux`. It then links `rattle` and `cargo-rattle` into `~/.local/bin`, and says so if that folder is not on `PATH`. If a check fails it stops before it changes anything. `--version v0.1.0` takes another release, `--home DIR` and `--bin-dir DIR` other folders, and `--help` lists the rest. After the one command, options follow `sh -s --`, as in `… | sh -s -- --version v0.1.0`.
 
 It needs only a POSIX shell, `curl` (or `wget`), `tar`, `gzip`, `sha256sum` (or `shasum`), and `ssh-keygen` from OpenSSH 8.1 or later, which checks the signature. To use the compiler you also need Python 3.11 or later for `cargo-rattle`. Rust, Bazel and a C compiler are not needed.
 
@@ -26,7 +26,7 @@ rattle install: downloading rattle-x86_64-linux.tar.gz
 rattle install: rattle-x86_64-linux.tar.gz matches SHA256SUMS
 rattle install: installed v0.0.0-test in /root/work-ordev3/home/.rattle/rattle-x86_64-linux
 rattle install: rattle and cargo-rattle are on PATH, in /root/work-ordev3/home/.local/bin
-rattle install: next: cargo-rattle new hello && cd hello && cargo-rattle run   (rattle/docs/INSTALL.md)
+rattle install: next: cargo-rattle new hello && cd hello && cargo-rattle run   (tools/install/README.md)
 $ cargo-rattle new hello && cd hello && cargo-rattle run
      Created binary (application) `hello` package
    Compiling hello v0.1.0 (/root/work-ordev3/home/hello)
@@ -61,17 +61,17 @@ A port that ships a package adds one line to the platform table in `install.sh` 
 `rattle-x86_64-linux/` holds what [`stack/rattle.sh`](../../stack/rattle.sh) and `cargo-rattle` call a compiler package:
 
 - `rattle`, the compiler that [`bootstrap.yml`](../../.github/workflows/bootstrap.yml) built from the tag's sources, with no seed;
-- `std/`, the code of the standard library's seven crates (`core`, `os`, `access`, `heap`, `global`, `alloc`, `std`), built without proofs as [Building without proofs](../README.md#building-without-proofs) does;
+- `std/`, the code of the standard library's seven crates (`core`, `os`, `access`, `heap`, `global`, `alloc`, `std`), built without proofs as [Building without proofs](../../rattle/README.md#building-without-proofs) does;
 - `cargo-rattle`;
 - `VERSION` (the tag, the commit, and the compiler's SHA-256), `LICENSE`, `NOTICE`, and under `licenses/` every license and notice file of `rattle/` and `antt/`, at its path.
 
-[`tools/install/package.sh`](../../tools/install/package.sh) makes it, and the same inputs give the same bytes (checked by running it twice: the SHA-256 was the same).
+[`package.sh`](package.sh) makes it, and the same inputs give the same bytes (checked by running it twice: the SHA-256 was the same).
 
 ## What the checks show, and what they don't
 
 - **The signature** shows that `SHA256SUMS` was signed with the release key. Only a run on a tag `v*` that the owner approved can read that key ([Making a release](#making-a-release)). The sum then ties the package to it. Both together show that the package is the one the release workflow made. They don't show that the compiler is correct.
-- **The compiler is unverified.** It links AnTT and musl and was built without checking proofs ([the README](../README.md#bootstrapping)), and nobody has rechecked its backend's proofs for a release with AnTT alone ([the recheck](../bootstrap/recheck/README.md)).
-- **`std/` is built without proofs**, so a program built with `--unproved`, as above, has no theorem. A proved build still goes through Bazel in a checkout ([Getting started](../README.md#getting-started)), with this compiler at `rattle/build/rattle`.
+- **The compiler is unverified.** It links AnTT and musl and was built without checking proofs ([the README](../../rattle/README.md#bootstrapping)), and nobody has rechecked its backend's proofs for a release with AnTT alone ([the recheck](../../rattle/bootstrap/recheck/README.md)).
+- **`std/` is built without proofs**, so a program built with `--unproved`, as above, has no theorem. A proved build still goes through Bazel in a checkout ([Getting started](../../rattle/README.md#getting-started)), with this compiler at `rattle/build/rattle`.
 - **An older release** is signed by the same key, so someone who controls the download can serve an older version in place of the latest. `--version` names the one you want, and `~/.rattle/rattle-x86_64-linux/VERSION` says which one you have.
 
 ## Making a release
@@ -105,4 +105,4 @@ The first must show `"can_admins_bypass": false` and a rule of type `required_re
 
 ## How this is tested
 
-[`install.yml`](../../.github/workflows/install.yml) runs [`tools/install/test_install.py`](../../tools/install/test_install.py) on clean Linux and macOS runners. It installs a stand-in release signed with a key made for the test, with the script as a file and piped into `sh` as the one command runs it, and plants faults that must each stop the script with nothing installed: a package changed after signing, a `SHA256SUMS` changed after signing, a signature by another key or in another namespace, a missing signature, a missing or doubled line, a link or a path outside the package, and an unknown platform. The tests put their own key in place of whatever the `RELEASE_KEY` line of `install.sh` holds, so they need no change when the owner writes the real key there, and one of them checks that line as it is in the tree: empty, or one public key. On a clean Linux runner `install.yml` also makes the real package with `package.sh`, installs it with `install.sh`, and builds and runs hello world with what it installed ([`tools/install/hello.sh`](../../tools/install/hello.sh)).
+[`install.yml`](../../.github/workflows/install.yml) runs [`test_install.py`](test_install.py) on clean Linux and macOS runners. It installs a stand-in release signed with a key made for the test, with the script as a file and piped into `sh` as the one command runs it, and plants faults that must each stop the script with nothing installed: a package changed after signing, a `SHA256SUMS` changed after signing, a signature by another key or in another namespace, a missing signature, a missing or doubled line, a link or a path outside the package, and an unknown platform. The tests put their own key in place of whatever the `RELEASE_KEY` line of `install.sh` holds, so they need no change when the owner writes the real key there, and one of them checks that line as it is in the tree: empty, or one public key. On a clean Linux runner `install.yml` also makes the real package with `package.sh`, installs it with `install.sh`, and builds and runs hello world with what it installed ([`hello.sh`](hello.sh)).

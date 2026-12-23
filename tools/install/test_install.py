@@ -174,7 +174,7 @@ class InstallTest(unittest.TestCase):
         sign(signer or self.key, self.release / "SHA256SUMS")
 
     def run_script(self, os_name="Linux", arch="x86_64", script=None, extra=(), piped=False, options=None):
-        """Runs the script as a file, or PIPED into sh as the one command of INSTALL.md runs it."""
+        """Runs the script as a file, or PIPED into sh as the one command of README.md runs it."""
         env = dict(os.environ)
         env.update({"FAKE_OS": os_name, "FAKE_ARCH": arch, "HOME": str(self.tmp / "home"),
                     "PATH": "%s%s%s" % (self.fake_bin, os.pathsep, os.environ["PATH"])})
@@ -254,7 +254,7 @@ class InstallTest(unittest.TestCase):
                 self.assertEqual((done.returncode, done.stderr), (0, ""))
                 lines = done.stdout.splitlines()
                 self.assertEqual(lines[0], "Installs the Rattle compiler from a release of openrattleorg/rattle:")
-                self.assertEqual(lines[-1], "later) and sha256sum or shasum are needed.")
+                self.assertEqual(lines[-1], "what the checks do and do not show.")
                 self.assertEqual([line.split()[0] for line in lines if line.startswith("  --")], options)
                 self.assertFalse((self.tmp / "home").exists())
 

@@ -4,8 +4,8 @@
 #
 # Installs the Rattle compiler from a release of openrattleorg/rattle (#1371).
 # `usage` below says what it does, its options and what it needs, and --help
-# prints it. rattle/docs/INSTALL.md says what the package holds and what the
-# checks do and do not show.
+# prints it. README.md beside this script says what the package holds and
+# what the checks do and do not show.
 set -eu
 
 # Text in the script, not a comment read back from "$0": piped into sh, as the
@@ -34,6 +34,9 @@ Options (or the variables in brackets). After the one command they follow
 
 Only a POSIX shell, curl or wget, tar, gzip, ssh-keygen (OpenSSH 8.1 or
 later) and sha256sum or shasum are needed.
+
+tools/install/README.md in that repository says what the package holds and
+what the checks do and do not show.
 EOF
 }
 
@@ -222,4 +225,4 @@ case ":${PATH:-}:" in
      # shellcheck disable=SC2016 # $PATH is for the profile to expand
      printf '    export PATH="%s:$PATH"\n' "$bin_dir" >&2 ;;
 esac
-say "next: cargo-rattle new hello && cd hello && cargo-rattle run   (rattle/docs/INSTALL.md)"
+say "next: cargo-rattle new hello && cd hello && cargo-rattle run   (tools/install/README.md)"
