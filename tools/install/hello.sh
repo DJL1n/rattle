@@ -9,6 +9,10 @@
 # unless each program prints what it should.
 set -euo pipefail
 
+# cargo-rattle takes a compiler named by $RATTLE_COMPILER, and a std named by
+# $RATTLE_STD, before the ones on PATH. This is a test of the ones on PATH.
+unset RATTLE_COMPILER RATTLE_STD
+
 rattle=$(command -v rattle) || { echo "hello.sh: rattle is not on PATH" >&2; exit 1; }
 command -v cargo-rattle > /dev/null || { echo "hello.sh: cargo-rattle is not on PATH" >&2; exit 1; }
 # install.sh links rattle into the bin folder; std/ is beside the file it links to.
@@ -20,10 +24,14 @@ trap 'rm -rf "$work"' EXIT
 cd "$work"
 
 expect() {  # EXPECTED COMMAND...: runs it and compares what it prints
-  local expected=$1 got
+  local expected=$1 got status=0
   shift
-  got=$("$@")
+  got=$("$@") || status=$?
   printf '%s\n' "$got"
+  if [ "$status" -ne 0 ]; then
+    echo "hello.sh: $* exited with $status after printing the above" >&2
+    exit 1
+  fi
   if [ "$got" != "$expected" ]; then
     echo "hello.sh: $* printed the above, not: $expected" >&2
     exit 1
