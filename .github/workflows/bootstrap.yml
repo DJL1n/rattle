@@ -119,16 +119,20 @@ jobs:
         run: python3 -B .github/scripts/bootstrap_half.py second 170
       # A compiler that is given saves whoever changes the compiler the
       # hours of stage 1: ./bootstrap.sh PATH, in rattle/.
-      # release.yml packages this artifact for a release. It finds it by this
-      # name, in a run that was started by hand or by the schedule, and it
-      # counts on what this file does today: the compiler is built from this
-      # commit's sources, and nothing is restored from the Actions cache
-      # (tools/install/README.md, "Making a release").
+      # release.yml takes the artifact of "stages 2 to 5" on the first
+      # attempt of a manual or scheduled run. Keep these builds independent
+      # of the Actions cache and ahead of jobs that run test programs.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: compiler
         with:
           name: rattle-${{ github.sha }}${{ matrix.suffix }}
           path: ${{ matrix.folder }}/rattle/build/rattle
+          if-no-files-found: error
           retention-days: 30
+      # release.yml reads this step's name from the jobs API. The two
+      # outputs identify the zip. Print the sum of the file inside it too.
+      - name: Compiler artifact ${{ steps.compiler.outputs.artifact-id }} ${{ steps.compiler.outputs.artifact-digest }}
+        run: sha256sum rattle/build/rattle
       # The proof workflows take their compiler from the cache, and none of them
       # can build the first one (#640, #1214). Path and key are the ones they
       # look for. A run on main fills it for every branch.
@@ -158,10 +162,12 @@ jobs:
           path: two
       - run: python3 -B .github/scripts/same_bytes.py one/rattle two/rattle
 
-  # The new compiler on the programs of rattle/tests (#1493): it is of exactly
-  # this commit, and no pull request's lane has one that is.
+  # Test the programs of rattle/tests (#1493) with the cached compiler.
+  # Compare both uploads before running any test program. A failed
+  # comparison still lets us see the program results, as before.
   programs:
-    needs: second
+    needs: [second, same]
+    if: "!cancelled() && needs.second.result == 'success'"
     uses: ./.github/workflows/rattle-programs.yml
     permissions:
       contents: read
