@@ -387,7 +387,8 @@ finds files.rs \
     './outer/mod.rs:2:4 warning: function `dead` is never used [dead_code]' \
     './outer/below.rs:3:11 warning: unused variable: `a` [unused_variables]'
 
-# An `expect` allows what it names, and one with nothing to expect is reported.
+# An `expect` allows what it names, and one with nothing to expect is reported. The first line is not: the
+# file has macros, and what they make may have one.
 cat > expected.rs <<'END'
 #![expect(unused_mut)]
 #[expect(unused_variables)]
@@ -433,10 +434,10 @@ fn main() {
 }
 END
 finds expected.rs \
-    'expected.rs:1:11 warning: this expects `unused_mut`, and `lint` finds none here [unfulfilled_lint_expectations]' \
     'expected.rs:2:10 warning: this expects `unused_variables`, and `lint` finds none here [unfulfilled_lint_expectations]' \
     'expected.rs:7:14 warning: this expects `unused_variables`, and `lint` finds none here [unfulfilled_lint_expectations]' \
     'expected.rs:15:10 warning: this expects `dead_code`, and `lint` finds none here [unfulfilled_lint_expectations]'
+grep -qxF '2 | #[expect(unused_variables)]' printed || { echo "the attribute isn't shown"; cat printed; exit 1; }
 
 cat > strict.rs <<'END'
 #![deny(unfulfilled_lint_expectations)]
@@ -523,7 +524,7 @@ END
         "$file:9:20 warning: use of deprecated struct \`Old\` [deprecated]" \
         "$file:28:40 warning: use of deprecated function \`new\`: use \`open\` [deprecated]" \
         "$file:28:53 warning: use of deprecated function \`size\` [deprecated]" \
-        "$file:30:16 warning: use of deprecated struct \`Old\` [deprecated]" \
+        "$file:30:21 warning: use of deprecated struct \`Old\` [deprecated]" \
         "$file:30:65 warning: use of deprecated struct \`Old\` [deprecated]" \
         "$file:40:5 warning: use of deprecated function \`go\`: use \`new\` [deprecated]" \
         "$file:41:10 warning: use of deprecated struct \`Old\` [deprecated]" \
@@ -531,7 +532,8 @@ END
         "$file:44:22 warning: use of deprecated constant \`LIMIT\`: too small [deprecated]" \
         "$file:45:39 warning: use of deprecated variant \`Second\`: use \`First\` [deprecated]" \
         "$file:46:29 warning: use of deprecated function \`new\`: use \`open\` [deprecated]" \
-        "$file:47:25 warning: use of deprecated constant \`LIMIT\`: too small [deprecated]"
+        "$file:47:25 warning: use of deprecated constant \`LIMIT\`: too small [deprecated]" \
+        "$file:48:5 warning: use of deprecated function \`may_use\` [deprecated]"
 
     # Something else has the name in each of these.
     cat > un$file <<'END'
@@ -566,11 +568,13 @@ fn main() {
     drop((old, Kind::Item, Kind::Other, generic(1)));
     drop((hidden, inner, imported));
 }
-#[cfg(any())]
-fn left_out() { old() }
 END
     finds un$file
 done
+
+# Only a `.rs` file has other conditions than `cfg(test)`.
+printf '#[deprecated]\nfn old() {}\n#[cfg(any())]\nfn left_out() { old() }\n' > left.rs
+finds left.rs
 
 printf '#![deny(deprecated)]\n#[deprecated]\nfn old() {}\nfn main() { old() }\n' > refused.rs
 fails refused.rs 'refused.rs:4:13 error: use of deprecated function `old` [deprecated]'
@@ -579,8 +583,9 @@ fails refused.rs 'refused.rs:4:13 error: use of deprecated function `old` [depre
 cat > proved.rt <<'END'
 #[deprecated]
 pub struct Old;
-pub fn go(ghost it: { Old }, number: u32) -> u32
-    requires { Old }
+pub fn go(number: u32) -> u32
+    ghost it: { Old }
+    requires { it ≡ it }
     ensures { result ≡ number }
 {
     number

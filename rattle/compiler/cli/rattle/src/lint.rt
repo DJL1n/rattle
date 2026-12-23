@@ -14,7 +14,7 @@ mod page;
 mod results;
 mod tokens;
 
-use base::{ItemId, Span};
+use base::{ItemId, SourceFile, Span};
 use cli::arguments::Arguments;
 use cli::steps::open_lazily;
 use cli::{disk, render};
@@ -129,6 +129,8 @@ pub fn run(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
         }
         placed.sort_by_key(|it| it.1.span.start());
 
+        // The module's own source has spaces where an attribute was erased.
+        let written = SourceFile::new(String::from(page.text)).ok();
         for (at, it) in &placed {
             let label = match level_of(it.lint, &page.settings_at(*at)).0 {
                 Level::Allow => continue,
@@ -143,7 +145,8 @@ pub fn run(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
             };
             report.push_str(&format!("{label}: {} [{}]\n", it.message, it.lint.name()));
             let module = page.module;
-            report.push_str(&render::excerpt(module.path(), module.source(), it.span, None));
+            let source = written.as_ref().unwrap_or(module.source());
+            report.push_str(&render::excerpt(module.path(), source, it.span, None));
             report.push('\n');
         }
     }
@@ -161,7 +164,7 @@ pub fn run(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
 }
 
 #[never_panics]
-fn unread(path: &str, source: &base::SourceFile, span: Span) -> String {
+fn unread(path: &str, source: &SourceFile, span: Span) -> String {
     render::diagnostic(
         path,
         source,
