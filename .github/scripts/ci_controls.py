@@ -160,7 +160,8 @@ CONTROLS = [
      "test_automerge_bot", "test_two_changes_that_only_break_together_are_held"),
     # A refused checklist pull request leaves the bot's run green, so nobody hears of it.
     ("scripts/automerge_bot.py", "    return 1 if refused else 0\n", "    return 0\n",
-     "test_automerge_bot", "test_a_refused_checklist_fails_the_run_after_the_merging"),
+     "test_automerge_bot", ("test_a_refused_checklist_fails_the_run_after_the_merging",
+                            "test_a_refused_checklist_still_starts_main_gates_and_is_reported")),
     # The author of a pull request that conflicts in code is told to wait for a maintainer.
     (G, "    if all(f in SELF_MERGING for f in files):\n", "    if files:\n",
      "test_automerge_gate", ("test_a_conflict_in_code_is_the_authors_move",
