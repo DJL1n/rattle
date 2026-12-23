@@ -167,7 +167,7 @@ jobs:
           home=$RUNNER_TEMP/home
           mkdir "$home"
           cd "$home"
-          HOME=$home sh "$RUNNER_TEMP/install.sh" --base-url "file://$RUNNER_TEMP/release"
+          HOME=$home sh "$RUNNER_TEMP/install.sh" --version "ci-${GITHUB_SHA::12}" --base-url "file://$RUNNER_TEMP/release"
           echo "$home/.local/bin" >> "$GITHUB_PATH"
           echo "INSTALLED_HOME=$home" >> "$GITHUB_ENV"
       - name: Build and run hello world with what was installed

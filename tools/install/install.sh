@@ -24,7 +24,8 @@ before it changes anything when one of those checks fails.
 
 Options (or the variables in brackets). After the one command they follow
 `sh -s --`, as in `... | sh -s -- --version v0.1.0`:
-  --version TAG     a release, such as v0.1.0 (RATTLE_VERSION; default: the latest)
+  --version TAG     a release, such as v0.1.0 (RATTLE_VERSION; default: the
+                    latest). A package that is another release is refused.
   --home DIR        where packages are unpacked (RATTLE_HOME; default: ~/.rattle)
   --bin-dir DIR     where the links go (RATTLE_BIN_DIR; default: ~/.local/bin)
   --base-url URL    where the release's files are, in place of GitHub's
@@ -188,6 +189,14 @@ tar -xzf "$work/$archive" -C "$work/unpacked"
 new=$work/unpacked/$package
 { [ -f "$new/rattle" ] && [ -x "$new/rattle" ]; } || die "$archive has no $package/rattle: nothing was installed"
 [ -f "$new/std/std.rti" ] || die "$archive has no $package/std/std.rti: nothing was installed"
+# Every release is signed by the same key, and SHA256SUMS names no version:
+# an older release passes every check above at a newer one's address. The
+# package's own VERSION, which the sum covers, says which release it is.
+if [ -n "$version" ]; then
+  [ -f "$new/VERSION" ] || die "$archive has no $package/VERSION, so it cannot be shown to be $version: nothing was installed"
+  packaged=$(head -n 1 "$new/VERSION")
+  [ "$packaged" = "$version" ] || die "$archive is $packaged, not the $version that was asked for: nothing was installed"
+fi
 
 # ---- install ----------------------------------------------------------------
 for tool in rattle cargo-rattle; do

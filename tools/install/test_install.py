@@ -245,6 +245,13 @@ class InstallTest(unittest.TestCase):
         self.assert_installed(done)
         self.assertIn("installed v0.0.0-test", done.stderr)
 
+    def test_the_release_asked_for_is_installed(self):
+        for piped in (False, True):
+            with self.subTest(piped=piped):
+                done = self.run_script(piped=piped, extra=["--version", "v0.0.0-test"])
+                self.assert_installed(done)
+                self.assertIn("installed v0.0.0-test", done.stderr)
+
     def test_help_lists_every_option_and_installs_nothing(self):
         options = re.findall(r"^    (--[a-z-]+)\)", self.script.read_text(), re.MULTILINE)
         self.assertEqual(options, ["--version", "--home", "--bin-dir", "--base-url"])
@@ -297,6 +304,18 @@ class InstallTest(unittest.TestCase):
         done = self.run_script()
         self.assert_refused(done, "has not been published")
         self.assertNotIn("SHA256SUMS.sig", done.stderr, "it went on to the next file")
+
+    def test_another_release_than_the_one_asked_for_is_refused(self):
+        # As when an older release's files are served at a newer one's address: the signature and the sum check.
+        done = self.run_script(extra=["--version", "v0.0.1"])
+        self.assert_refused(done, "is v0.0.0-test, not the v0.0.1 that was asked for")
+        self.assertIn("matches SHA256SUMS", done.stderr)
+
+    def test_a_package_that_names_no_release_is_refused_when_one_is_asked_for(self):
+        self.publish(tar_gz([e for e in good_entries() if not e[0].endswith("/VERSION")]))
+        self.assert_refused(self.run_script(extra=["--version", "v0.0.0-test"]), "has no %s/VERSION" % PACKAGE)
+        # With no release asked for, the same package installs.
+        self.assert_installed(self.run_script())
 
     def test_a_script_with_no_release_key_refuses(self):
         # Emptied here, so the test means the same once the tree's copy has a key.

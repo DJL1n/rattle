@@ -163,7 +163,7 @@ jobs:
           sed "s|^RELEASE_KEY=.*$|RELEASE_KEY='$key'|" tools/install/install.sh > "$trial/install.sh"
           grep -qxF "RELEASE_KEY='$key'" "$trial/install.sh" ||
             { echo "::error::the copy of install.sh did not take this run's key"; exit 1; }
-          (cd "$trial/home" && HOME=$trial/home sh "$trial/install.sh" --base-url "file://$trial/release")
+          (cd "$trial/home" && HOME=$trial/home sh "$trial/install.sh" --version "$TAG" --base-url "file://$trial/release")
           export PATH="$trial/home/.local/bin:$PATH"
           [ "$(command -v rattle)" = "$trial/home/.local/bin/rattle" ]
           HOME=$trial/home bash tools/install/hello.sh
@@ -247,7 +247,7 @@ jobs:
         run: |
           home=$RUNNER_TEMP/home
           mkdir "$home"
-          HOME=$home sh tools/install/install.sh --base-url "file://$RUNNER_TEMP/release"
+          HOME=$home sh tools/install/install.sh --version "$TAG" --base-url "file://$RUNNER_TEMP/release"
       - name: Upload to a draft release
         env:
           GH_TOKEN: ${{ github.token }}
