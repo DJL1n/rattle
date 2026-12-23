@@ -1,0 +1,96 @@
+#!/bin/bash
+# Copyright 2026 Open Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# package.sh OUT VERSION: makes the compiler package that install.sh installs (#1371).
+#
+# Run from anywhere in a checkout whose rattle/build/rattle is a compiler built
+# from that checkout. Builds the code of the standard library's seven crates
+# with Bazel (no proofs, as rattle/README.md's "Building without proofs" does),
+# and writes OUT/rattle-x86_64-linux.tar.gz and OUT/SHA256SUMS. The package is
+# what stack/rattle.sh and cargo-rattle call a compiler package:
+#
+#   rattle-x86_64-linux/
+#     rattle          the compiler
+#     cargo-rattle    stack/cargo-rattle/cargo-rattle
+#     std/            each crate's .rti, .rtc, .rtg, .rtb, .rts and objects
+#     VERSION         VERSION, the commit, and the compiler's SHA-256
+#     LICENSE, NOTICE, licenses/   this repository's, and every third-party
+#                     license file under rattle/ and antt/, at its path
+#
+# The tar is the same bytes for the same inputs: sorted names, owner 0,
+# times set to the commit's. Signing SHA256SUMS is release.yml's job, not this
+# script's. BAZEL_FLAGS adds words to `bazel build` (a disk cache, --jobs).
+set -euo pipefail
+
+if [ $# -ne 2 ]; then
+  echo "usage: package.sh OUT VERSION" >&2
+  exit 2
+fi
+mkdir -p "$1"
+out=$(cd "$1" && pwd)
+version=$2
+root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
+platform=x86_64-linux
+package=rattle-$platform
+crates=(core os access heap global alloc std)
+compiler=$root/rattle/build/rattle
+
+die() { echo "package.sh: $*" >&2; exit 1; }
+{ [ -f "$compiler" ] && [ -x "$compiler" ]; } || die "no compiler at $compiler: bootstrap one, or restore it, first"
+case $version in
+  ""|*[!A-Za-z0-9._+-]*) die "VERSION must be letters, digits and . _ + - only, not '$version'" ;;
+esac
+
+labels=()
+for crate in "${crates[@]}"; do labels+=("//library/$crate"); done
+# shellcheck disable=SC2086 # BAZEL_FLAGS is words
+(cd "$root/rattle" && bazel build ${BAZEL_FLAGS:-} --output_groups=code "${labels[@]}")
+built=$root/rattle/bazel-bin/library
+
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+dest=$stage/$package
+mkdir -p "$dest/std"
+cp "$compiler" "$dest/rattle"
+cp "$root/stack/cargo-rattle/cargo-rattle" "$dest/cargo-rattle"
+chmod 755 "$dest/rattle" "$dest/cargo-rattle"
+
+# The code output group of rattle_library (rattle/bazel/rules.bzl): the
+# interface and layouts that a crate above is checked against, the bodies and
+# exports that -O3 and generics read, and the objects that `build` links (a
+# library's .rts is a link to its -O3 object, so it is copied as a file).
+for crate in "${crates[@]}"; do
+  for extension in rti rtc rtg rtb rts rto baseline.rto; do
+    file=$built/$crate/$crate.$extension
+    if [ -e "$file" ]; then
+      cp -L "$file" "$dest/std/$crate.$extension"
+    else
+      case $extension in rti|rtc|rtg|rts) die "Bazel did not write $file" ;; esac
+    fi
+  done
+done
+chmod 644 "$dest"/std/*
+
+cp "$root/LICENSE" "$dest/LICENSE"
+cp "$root/NOTICE" "$dest/NOTICE"
+# The compiler links AnTT and code ported from other projects, and std holds
+# ported code too: their licenses go with the package, each at its own path.
+git -C "$root" ls-files -- rattle antt |
+  grep -E '(^|/)(LICEN[CS]E|COPYING|COPYRIGHT|NOTICE|UNLICENSE)[^/]*$' |
+  grep -vE '(^|/)(tests|examples)/' |
+  while IFS= read -r file; do
+    mkdir -p "$dest/licenses/$(dirname "$file")"
+    cp "$root/$file" "$dest/licenses/$file"
+  done
+
+commit=$(git -C "$root" rev-parse HEAD)
+sha=$(sha256sum "$compiler" | cut -d' ' -f1)
+printf '%s\ncommit %s\nrattle sha256 %s\nplatform %s\n' "$version" "$commit" "$sha" "$platform" > "$dest/VERSION"
+
+epoch=$(git -C "$root" log -1 --format=%ct HEAD)
+tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$epoch" \
+  --mode='u+w,go-w' -C "$stage" -cf - "$package" | gzip -n -9 > "$out/$package.tar.gz"
+(cd "$out" && sha256sum "$package.tar.gz" > SHA256SUMS)
+cat "$out/SHA256SUMS"
+cat "$dest/VERSION"

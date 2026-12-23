@@ -1,0 +1,165 @@
+# The compiler's install script and package (#1371), on clean machines.
+#
+#   - script: tools/install/test_install.py on Linux and macOS. A stand-in
+#     release, signed with a key made for the test, must install; a changed
+#     package, a changed SHA256SUMS, a signature by another key, an entry
+#     outside the package and an unknown platform must each be refused with
+#     nothing installed. With the real `uname`, Linux gets past the platform
+#     and macOS is refused: no package runs there until #290.
+#   - hello: on a clean Linux machine, makes the package with package.sh as
+#     release.yml does, signs it with a key made for this run, installs it with
+#     install.sh into a new home, and builds and runs hello world with what it
+#     installed (hello.sh). The compiler comes from the cache that
+#     bootstrap.yml fills, as in crypto-proofs.yml; with nothing cached a pull
+#     request passes with a notice that nothing was built, and a run on main or
+#     by hand fails.
+name: install
+
+on:
+  pull_request:
+    paths:
+      - "tools/install/**"
+      - ".github/workflows/install.yml"
+      - ".github/workflows/release.yml"
+  schedule:
+    # Mondays, after bootstrap.yml's Sunday run has had time to fill the cache.
+    - cron: "41 11 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: install-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Nothing starts for a pull request nobody ran the checks on (pr_box.py).
+  ready:
+    name: the author ran the checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: The base's copy of the box check, never the pull request's own
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          sparse-checkout: .github
+          persist-credentials: false
+      - name: Its author ran tools/check.py (the line in the description)
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          [ -f base/.github/scripts/pr_box.py ] || { echo "::notice::pr_box.py is not on the base yet"; exit 0; }
+          python3 -B base/.github/scripts/pr_box.py "$PR"
+
+  script:
+    needs: ready
+    name: install.sh on ${{ matrix.os }}
+    if: github.event_name != 'schedule' || github.repository == 'openrattleorg/rattle'
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Lint the scripts
+        if: runner.os == 'Linux'
+        run: |
+          shellcheck -s sh tools/install/install.sh
+          shellcheck tools/install/package.sh tools/install/hello.sh
+          dash -n tools/install/install.sh
+      - name: The tests, with their planted faults
+        run: python3 -B tools/install/test_install.py -v
+
+  hello:
+    needs: ready
+    name: install the package and build hello world
+    if: github.event_name != 'schedule' || github.repository == 'openrattleorg/rattle'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The compiler needs a CPU with AVX2, as rattle/README.md says
+        run: grep -q avx2 /proc/cpuinfo || { echo "::error::this runner lacks the AVX2 rattle/README.md requires"; exit 1; }
+      - uses: bazelbuild/setup-bazelisk@b39c379c82683a5f25d34f0d062761f62693e0b2 # v3.0.0
+      # bootstrap.yml's path and key. A pull request may take one built from
+      # earlier sources (the restore key); release.yml takes only an exact one.
+      - name: Restore the compiler that bootstrap.yml built
+        id: compiler
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: rattle/build/rattle
+          key: compiler-${{ runner.os }}-${{ hashFiles('rattle/**', 'x86-model/**') }}
+          restore-keys: compiler-${{ runner.os }}-
+      - name: Say whether there is a compiler to package
+        id: compiler_state
+        env:
+          EVENT: ${{ github.event_name }}
+          MATCHED: ${{ steps.compiler.outputs.cache-matched-key }}
+        run: |
+          if [ -x rattle/build/rattle ]; then
+            echo "Packaged the compiler cached as \`$MATCHED\`." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          {
+            echo "## Nothing was installed"
+            echo
+            echo "No compiler is cached (bootstrap.yml fills the cache), so no package was made, installed or run. This run says nothing about them."
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$EVENT" = pull_request ]; then
+            echo "::notice::no cached compiler: no package was made or installed (see the job summary)"
+            echo "cold=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::no cached compiler: no package was made or installed, and a run on main must make one"
+            exit 1
+          fi
+      - name: Make the package, as release.yml does
+        if: steps.compiler_state.outputs.cold != 'true'
+        env:
+          # A free runner has 4 CPUs and 16 GB.
+          BAZEL_FLAGS: --jobs=3 --local_resources=memory=HOST_RAM*.5
+        run: tools/install/package.sh "$RUNNER_TEMP/release" "ci-${GITHUB_SHA::12}"
+      # release.yml signs with the owner's key, which no pull request sees.
+      # This run makes a key of its own and gives install.sh its public half.
+      - name: Sign SHA256SUMS with a key made for this run
+        if: steps.compiler_state.outputs.cold != 'true'
+        run: |
+          ssh-keygen -q -t ed25519 -N "" -C install-test -f "$RUNNER_TEMP/key"
+          ssh-keygen -q -Y sign -f "$RUNNER_TEMP/key" -n openrattle-release "$RUNNER_TEMP/release/SHA256SUMS"
+          key=$(cat "$RUNNER_TEMP/key.pub")
+          grep -c "^RELEASE_KEY=''$" tools/install/install.sh | grep -qx 1
+          sed "s|^RELEASE_KEY=''$|RELEASE_KEY='$key'|" tools/install/install.sh > "$RUNNER_TEMP/install.sh"
+          rm "$RUNNER_TEMP/key"
+      # A new home, as on a machine that never had Rattle: the defaults
+      # (~/.rattle and ~/.local/bin) are used, and nothing of the checkout.
+      - name: Install with install.sh
+        if: steps.compiler_state.outputs.cold != 'true'
+        run: |
+          home=$RUNNER_TEMP/home
+          mkdir "$home"
+          cd "$home"
+          HOME=$home sh "$RUNNER_TEMP/install.sh" --base-url "file://$RUNNER_TEMP/release"
+          echo "$home/.local/bin" >> "$GITHUB_PATH"
+          echo "INSTALLED_HOME=$home" >> "$GITHUB_ENV"
+      - name: Build and run hello world with what was installed
+        if: steps.compiler_state.outputs.cold != 'true'
+        run: |
+          [ "$(command -v rattle)" = "$INSTALLED_HOME/.local/bin/rattle" ]
+          HOME=$INSTALLED_HOME bash tools/install/hello.sh
+          echo "Installed the package with install.sh, then built and ran hello world." >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,283 @@
+#!/usr/bin/env python3
+# Copyright 2026 Open Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+"""Tests of install.sh (#1371), with a stand-in release on disk.
+
+Each test makes a release folder (a package, SHA256SUMS and its signature,
+signed with a key made for the test), a copy of install.sh whose RELEASE_KEY
+is that key, and runs it with --base-url file://... The planted faults (a
+changed package, a changed SHA256SUMS, a signature by another key, a missing
+signature or line, an entry outside the package, an unknown platform) must
+each stop the script before it installs anything.
+
+    python3 -B tools/install/test_install.py
+
+Needs sh, curl, tar, gzip and ssh-keygen, as install.sh does. Runs on Linux
+and macOS; the platform is faked with a `uname` put first on PATH.
+"""
+import hashlib
+import io
+import os
+import shutil
+import subprocess
+import tarfile
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+SCRIPT = HERE / "install.sh"
+NAMESPACE = "openrattle-release"
+PACKAGE = "rattle-x86_64-linux"
+ARCHIVE = PACKAGE + ".tar.gz"
+
+FAKE_RATTLE = "#!/bin/sh\necho 'fake rattle' \"$@\"\n"
+FAKE_UNAME = """#!/bin/sh
+case "$1" in
+  -s) echo "$FAKE_OS" ;;
+  -m) echo "$FAKE_ARCH" ;;
+  *) echo "$FAKE_OS" ;;
+esac
+"""
+
+
+def make_key(folder, name):
+    folder = folder / "keys"
+    folder.mkdir(exist_ok=True)
+    key = folder / name
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", name, "-f", str(key)],
+                   check=True, stdin=subprocess.DEVNULL)
+    return key, (folder / (name + ".pub")).read_text().strip()
+
+
+def sign(key, path):
+    """Writes PATH.sig, as release.yml does."""
+    sig = Path(str(path) + ".sig")
+    if sig.exists():
+        sig.unlink()
+    subprocess.run(["ssh-keygen", "-q", "-Y", "sign", "-f", str(key), "-n", NAMESPACE, str(path)],
+                   check=True, stdin=subprocess.DEVNULL, capture_output=True)
+
+
+def tar_gz(entries):
+    """A .tar.gz of [(name, bytes or None for a folder, mode, kind)]."""
+    data = io.BytesIO()
+    with tarfile.open(fileobj=data, mode="w:gz") as tar:
+        for name, body, mode, kind in entries:
+            info = tarfile.TarInfo(name)
+            info.mode = mode
+            if kind == "dir":
+                info.type = tarfile.DIRTYPE
+                tar.addfile(info)
+            elif kind == "symlink":
+                info.type = tarfile.SYMTYPE
+                info.linkname = body
+                tar.addfile(info)
+            else:
+                info.size = len(body)
+                tar.addfile(info, io.BytesIO(body))
+    return data.getvalue()
+
+
+def good_entries(rattle=FAKE_RATTLE):
+    return [
+        (PACKAGE, None, 0o755, "dir"),
+        (PACKAGE + "/rattle", rattle.encode(), 0o755, "file"),
+        (PACKAGE + "/cargo-rattle", b"#!/bin/sh\necho 'fake cargo-rattle'\n", 0o755, "file"),
+        (PACKAGE + "/std", None, 0o755, "dir"),
+        (PACKAGE + "/std/std.rti", b"interface", 0o644, "file"),
+        (PACKAGE + "/VERSION", b"v0.0.0-test\n", 0o644, "file"),
+    ]
+
+
+class InstallTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="rattle-install-test."))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.key, self.public = make_key(self.tmp, "release")
+        self.release = self.tmp / "release"
+        self.release.mkdir()
+        self.home = self.tmp / "home" / ".rattle"
+        self.bin = self.tmp / "home" / ".local" / "bin"
+        # The script under test, with the test's key in place of the release key.
+        text = SCRIPT.read_text()
+        lines = [line for line in text.splitlines() if line.startswith("RELEASE_KEY=")]
+        self.assertEqual(lines, ["RELEASE_KEY=''"], "install.sh must have one empty RELEASE_KEY line")
+        self.script = self.tmp / "install.sh"
+        self.script.write_text(text.replace("RELEASE_KEY=''", "RELEASE_KEY='%s'" % self.public, 1))
+        fake = self.tmp / "fake-bin"
+        fake.mkdir()
+        (fake / "uname").write_text(FAKE_UNAME)
+        (fake / "uname").chmod(0o755)
+        self.fake_bin = fake
+        self.publish(tar_gz(good_entries()))
+
+    def publish(self, archive, sums=None, signer=None):
+        """Writes a release: the package, SHA256SUMS (its sum, unless `sums` is given) and a signature."""
+        (self.release / ARCHIVE).write_bytes(archive)
+        if sums is None:
+            sums = "%s  %s\n" % (hashlib.sha256(archive).hexdigest(), ARCHIVE)
+        (self.release / "SHA256SUMS").write_text(sums)
+        sign(signer or self.key, self.release / "SHA256SUMS")
+
+    def run_script(self, os_name="Linux", arch="x86_64", script=None, extra=()):
+        env = dict(os.environ)
+        env.update({"FAKE_OS": os_name, "FAKE_ARCH": arch, "HOME": str(self.tmp / "home"),
+                    "PATH": "%s%s%s" % (self.fake_bin, os.pathsep, os.environ["PATH"])})
+        for name in ("RATTLE_VERSION", "RATTLE_HOME", "RATTLE_BIN_DIR", "RATTLE_BASE_URL"):
+            env.pop(name, None)
+        command = ["sh", str(script or self.script), "--base-url", self.release.as_uri()] + list(extra)
+        return subprocess.run(command, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+
+    def assert_installed(self, done):
+        self.assertEqual(done.returncode, 0, done.stderr)
+        rattle = self.bin / "rattle"
+        self.assertTrue(rattle.is_symlink(), done.stderr)
+        out = subprocess.run([str(rattle), "hello"], capture_output=True, text=True, check=True).stdout
+        self.assertEqual(out, "fake rattle hello\n")
+        self.assertTrue((self.home / PACKAGE / "std" / "std.rti").is_file())
+        self.assertTrue((self.bin / "cargo-rattle").is_symlink())
+
+    def assert_refused(self, done, words):
+        self.assertNotEqual(done.returncode, 0, done.stderr)
+        self.assertIn(words, done.stderr)
+        self.assertFalse(os.path.lexists(self.bin / "rattle"), "installed despite: " + done.stderr)
+        self.assertFalse((self.home / PACKAGE).exists(), "unpacked despite: " + done.stderr)
+
+    # ---- what works -------------------------------------------------------
+
+    def test_a_good_release_installs_and_rattle_runs_from_the_bin_folder(self):
+        done = self.run_script()
+        self.assert_installed(done)
+        self.assertIn("is signed by the release key", done.stderr)
+        self.assertIn("matches SHA256SUMS", done.stderr)
+        self.assertIn("installed v0.0.0-test", done.stderr)
+
+    def test_a_second_install_replaces_the_first(self):
+        self.assert_installed(self.run_script())
+        self.publish(tar_gz(good_entries(rattle="#!/bin/sh\necho 'new rattle'\n")))
+        done = self.run_script()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        out = subprocess.run([str(self.bin / "rattle")], capture_output=True, text=True, check=True).stdout
+        self.assertEqual(out, "new rattle\n")
+        self.assertEqual(sorted(p.name for p in self.home.iterdir()), [PACKAGE])
+
+    def test_a_sum_marked_binary_is_read(self):
+        archive = (self.release / ARCHIVE).read_bytes()
+        self.publish(archive, sums="%s *%s\n" % (hashlib.sha256(archive).hexdigest(), ARCHIVE))
+        self.assert_installed(self.run_script())
+
+    def test_other_lines_of_sha256sums_are_passed_over(self):
+        archive = (self.release / ARCHIVE).read_bytes()
+        sums = "%s  rattle-arm64-macos.tar.gz\n%s  %s\n" % ("0" * 64, hashlib.sha256(archive).hexdigest(), ARCHIVE)
+        self.publish(archive, sums=sums)
+        self.assert_installed(self.run_script())
+
+    # ---- planted faults ---------------------------------------------------
+
+    def test_a_package_changed_after_signing_is_refused(self):
+        archive = (self.release / ARCHIVE).read_bytes()
+        changed = tar_gz(good_entries(rattle="#!/bin/sh\necho 'planted'\n"))
+        self.assertNotEqual(archive, changed)
+        (self.release / ARCHIVE).write_bytes(changed)
+        self.assert_refused(self.run_script(), "but SHA256SUMS says")
+
+    def test_a_sha256sums_changed_after_signing_is_refused(self):
+        changed = tar_gz(good_entries(rattle="#!/bin/sh\necho 'planted'\n"))
+        (self.release / ARCHIVE).write_bytes(changed)
+        # The sum now matches the planted package, but the signature is of the old text.
+        (self.release / "SHA256SUMS").write_text("%s  %s\n" % (hashlib.sha256(changed).hexdigest(), ARCHIVE))
+        self.assert_refused(self.run_script(), "does not check against the release key")
+
+    def test_a_signature_by_another_key_is_refused(self):
+        other, _ = make_key(self.tmp, "other")
+        self.publish(tar_gz(good_entries(rattle="#!/bin/sh\necho 'planted'\n")), signer=other)
+        self.assert_refused(self.run_script(), "does not check against the release key")
+
+    def test_a_signature_in_another_namespace_is_refused(self):
+        sums = self.release / "SHA256SUMS"
+        Path(str(sums) + ".sig").unlink()
+        subprocess.run(["ssh-keygen", "-q", "-Y", "sign", "-f", str(self.key), "-n", "file", str(sums)],
+                       check=True, stdin=subprocess.DEVNULL, capture_output=True)
+        self.assert_refused(self.run_script(), "does not check against the release key")
+
+    def test_a_missing_signature_is_refused(self):
+        Path(str(self.release / "SHA256SUMS") + ".sig").unlink()
+        self.assert_refused(self.run_script(), "could not download")
+
+    def test_a_script_with_no_release_key_refuses(self):
+        done = self.run_script(script=SCRIPT)
+        self.assert_refused(done, "has no release key yet")
+
+    def test_a_package_missing_from_sha256sums_is_refused(self):
+        archive = (self.release / ARCHIVE).read_bytes()
+        self.publish(archive, sums="%s  rattle-arm64-macos.tar.gz\n" % hashlib.sha256(archive).hexdigest())
+        self.assert_refused(self.run_script(), "has no line for " + ARCHIVE)
+
+    def test_two_lines_for_the_package_are_refused(self):
+        archive = (self.release / ARCHIVE).read_bytes()
+        line = "%s  %s\n" % (hashlib.sha256(archive).hexdigest(), ARCHIVE)
+        self.publish(archive, sums=line + line)
+        self.assert_refused(self.run_script(), "more than one line")
+
+    def test_an_entry_outside_the_package_is_refused_even_when_signed(self):
+        self.publish(tar_gz(good_entries() + [("../escaped", b"x", 0o644, "file")]))
+        self.assert_refused(self.run_script(), "outside " + PACKAGE)
+        self.assertFalse((self.tmp / "home" / "escaped").exists())
+
+    def test_a_dot_dot_inside_the_package_is_refused(self):
+        self.publish(tar_gz(good_entries() + [(PACKAGE + "/../escaped", b"x", 0o644, "file")]))
+        self.assert_refused(self.run_script(), "with ..")
+
+    def test_a_link_in_the_package_is_refused(self):
+        self.publish(tar_gz(good_entries() + [(PACKAGE + "/std/link", "/etc/passwd", 0o777, "symlink")]))
+        self.assert_refused(self.run_script(), "other than files and folders")
+
+    def test_a_package_with_no_compiler_is_refused(self):
+        self.publish(tar_gz([e for e in good_entries() if not e[0].endswith("/rattle")]))
+        self.assert_refused(self.run_script(), "has no %s/rattle" % PACKAGE)
+
+    def test_an_unknown_platform_is_refused(self):
+        for os_name, arch in [("Linux", "riscv64"), ("Linux", "aarch64"), ("FreeBSD", "amd64"), ("Plan9", "x86_64")]:
+            with self.subTest(os=os_name, arch=arch):
+                self.assert_refused(self.run_script(os_name, arch), "there is no package for %s on %s" % (os_name, arch))
+
+    def test_macos_is_refused_with_its_issue(self):
+        for arch in ("arm64", "x86_64"):
+            with self.subTest(arch=arch):
+                self.assert_refused(self.run_script("Darwin", arch), "#290")
+
+    def test_a_plain_http_address_is_refused(self):
+        done = self.run_script(extra=["--base-url", "http://example.invalid/release"])
+        self.assert_refused(done, "must start with https:// or file://")
+
+    def test_a_file_in_the_bin_folder_that_is_not_a_link_is_left_alone(self):
+        self.bin.mkdir(parents=True)
+        (self.bin / "rattle").write_text("mine\n")
+        done = self.run_script()
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("is not a link", done.stderr)
+        self.assertEqual((self.bin / "rattle").read_text(), "mine\n")
+        self.assertFalse((self.home / PACKAGE).exists())
+
+
+class ThisMachineTest(unittest.TestCase):
+    """The real `uname`: x86-64 Linux gets past the platform, and macOS is refused."""
+
+    def test_this_machine(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = dict(os.environ, HOME=tmp)
+            done = subprocess.run(["sh", str(SCRIPT), "--base-url", Path(tmp).as_uri()], env=env,
+                                  capture_output=True, text=True, stdin=subprocess.DEVNULL)
+            self.assertNotEqual(done.returncode, 0)
+            system, machine = os.uname().sysname, os.uname().machine
+            if system == "Darwin":
+                self.assertIn("no package for macOS yet", done.stderr)
+            elif system == "Linux" and machine == "x86_64":
+                self.assertIn("has no release key yet", done.stderr)
+            else:
+                self.assertIn("there is no package for", done.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

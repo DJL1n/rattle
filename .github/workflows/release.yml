@@ -1,0 +1,148 @@
+# Makes a draft release of the compiler from a tag (#1371). Publishing it is
+# the owner's decision: this workflow stops at the draft.
+#
+#     git tag v0.1.0 <a commit of main> && git push origin v0.1.0
+#     gh workflow run release.yml --ref v0.1.0
+#
+# It is started by hand on the tag, not by the push of the tag: in this
+# repository only main starts runs on a push (test_ci_queue.py). Running on
+# the tag means the workflow, the scripts and the sources are all the tag's,
+# and the cache it reads is the tag's or main's.
+#
+# It makes rattle-x86_64-linux.tar.gz with tools/install/package.sh, writes
+# SHA256SUMS and signs it with `ssh-keygen -Y sign`, installs the result with
+# the tag's own tools/install/install.sh (which checks the signature against
+# the key written in it, and the sum), builds and runs hello world with what
+# it installed, and only then uploads the three files to a draft release.
+#
+# What the owner sets up once (rattle/docs/INSTALL.md, "Making a release"):
+#   - an ed25519 key: `ssh-keygen -t ed25519 -C openrattle-release -f release`;
+#   - its public half as RELEASE_KEY in tools/install/install.sh, by a pull request;
+#   - its private half as the secret RELEASE_SIGNING_KEY of the environment
+#     `release`, which can be limited to tags v* and to the owner's approval.
+# This workflow refuses to sign when the secret is missing, or when its public
+# half is not the one in install.sh.
+#
+# The compiler is the one bootstrap.yml built from exactly these sources, from
+# its cache; nothing else is taken. With no such entry it stops and says to
+# run bootstrap.yml on the tag first.
+name: release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  draft:
+    name: package, sign and draft the release
+    if: github.repository == 'openrattleorg/rattle'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: release
+    permissions:
+      # To make the draft release and upload to it.
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: The run is on a tag like v0.1.0
+        run: |
+          [[ $GITHUB_REF =~ ^refs/tags/v[0-9][0-9A-Za-z.+-]*$ ]] ||
+            { echo "::error::run this on a tag like v0.1.0 (gh workflow run release.yml --ref v0.1.0), not on $GITHUB_REF"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tag is a commit of main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha=$(git rev-parse HEAD)
+          status=$(gh api "repos/$GH_REPO/compare/main...$sha" --jq .status)
+          case $status in
+            identical|behind) echo "$TAG is $sha, on main" ;;
+            *) echo "::error::$TAG ($sha) is not a commit of main (compare: $status)"; exit 1 ;;
+          esac
+      - name: The compiler needs a CPU with AVX2, as rattle/README.md says
+        run: grep -q avx2 /proc/cpuinfo || { echo "::error::this runner lacks the AVX2 rattle/README.md requires"; exit 1; }
+      - uses: bazelbuild/setup-bazelisk@b39c379c82683a5f25d34f0d062761f62693e0b2 # v3.0.0
+      # bootstrap.yml's path and key, with no restore key: a compiler built
+      # from other sources is never released as this one.
+      - name: Restore the compiler that bootstrap.yml built from these sources
+        id: compiler
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: rattle/build/rattle
+          key: compiler-${{ runner.os }}-${{ hashFiles('rattle/**', 'x86-model/**') }}
+      - name: Stop if there is none
+        if: steps.compiler.outputs.cache-hit != 'true'
+        run: |
+          echo "::error::bootstrap.yml has not built a compiler from $TAG's sources. Run it on $TAG (gh workflow run bootstrap.yml --ref $TAG), then run this workflow again"
+          exit 1
+      - name: Make the package
+        env:
+          BAZEL_FLAGS: --jobs=3 --local_resources=memory=HOST_RAM*.5
+        run: tools/install/package.sh "$RUNNER_TEMP/release" "$TAG"
+      - name: Sign SHA256SUMS with the release key
+        env:
+          SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          if [ -z "$SIGNING_KEY" ]; then
+            echo "::error::the environment release has no secret RELEASE_SIGNING_KEY; rattle/docs/INSTALL.md says how the owner makes it"
+            exit 1
+          fi
+          umask 077
+          key=$RUNNER_TEMP/signing-key
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$SIGNING_KEY" > "$key"
+          # The key in install.sh is the one users' copies check against.
+          written=$(sed -n "s/^RELEASE_KEY='\(.*\)'$/\1/p" tools/install/install.sh | cut -d' ' -f1-2)
+          ours=$(ssh-keygen -y -f "$key" | cut -d' ' -f1-2)
+          if [ -z "$written" ] || [ "$written" != "$ours" ]; then
+            echo "::error::RELEASE_SIGNING_KEY is not the key whose public half is RELEASE_KEY in tools/install/install.sh"
+            exit 1
+          fi
+          ssh-keygen -q -Y sign -f "$key" -n openrattle-release "$RUNNER_TEMP/release/SHA256SUMS"
+      # The tag's own install.sh, unchanged: what a user runs, checking what
+      # a user would check.
+      - name: Install it with install.sh
+        run: |
+          home=$RUNNER_TEMP/home
+          mkdir "$home"
+          HOME=$home sh tools/install/install.sh --base-url "file://$RUNNER_TEMP/release"
+          echo "$home/.local/bin" >> "$GITHUB_PATH"
+          echo "INSTALLED_HOME=$home" >> "$GITHUB_ENV"
+      - name: Build and run hello world with what was installed
+        run: |
+          [ "$(command -v rattle)" = "$INSTALLED_HOME/.local/bin/rattle" ]
+          HOME=$INSTALLED_HOME bash tools/install/hello.sh
+      - name: Upload to a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd "$RUNNER_TEMP/release"
+          version=$(tar -xzOf rattle-x86_64-linux.tar.gz rattle-x86_64-linux/VERSION)
+          {
+            echo "A draft made by release.yml from $TAG. Install with:"
+            echo
+            echo '```sh'
+            echo "curl --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/$GH_REPO/$TAG/tools/install/install.sh | sh -s -- --version $TAG"
+            echo '```'
+            echo
+            echo "The compiler was bootstrapped from source by bootstrap.yml and is unverified: rattle/docs/INSTALL.md says what that means."
+            echo
+            echo '```'
+            echo "$version"
+            cat SHA256SUMS
+            echo '```'
+          } > "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" --draft --verify-tag --title "Rattle $TAG" --notes-file "$RUNNER_TEMP/notes.md" \
+            rattle-x86_64-linux.tar.gz SHA256SUMS SHA256SUMS.sig
+          echo "Drafted $TAG; publishing it is the owner's decision." >> "$GITHUB_STEP_SUMMARY"

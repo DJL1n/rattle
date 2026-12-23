@@ -1,0 +1,210 @@
+#!/bin/sh
+# Copyright 2026 Open Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Installs the Rattle compiler from a release of openrattleorg/rattle (#1371):
+#
+#     curl --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/openrattleorg/rattle/main/tools/install/install.sh | sh
+#
+# It picks the package for this machine, downloads SHA256SUMS and its
+# signature, checks the signature against the release key below, checks the
+# package's SHA-256 against SHA256SUMS, unpacks it into ~/.rattle and links
+# `rattle` and `cargo-rattle` into ~/.local/bin. It stops before it changes
+# anything when one of those checks fails. rattle/docs/INSTALL.md says what
+# the package holds and what the checks do and do not show.
+#
+# Options (or the variables in brackets):
+#   --version TAG     a release, such as v0.1.0 (RATTLE_VERSION; default: the latest)
+#   --home DIR        where packages are unpacked (RATTLE_HOME; default: ~/.rattle)
+#   --bin-dir DIR     where the links go (RATTLE_BIN_DIR; default: ~/.local/bin)
+#   --base-url URL    where the release's files are, in place of GitHub's
+#                     (RATTLE_BASE_URL; https:// or file:// only). The
+#                     signature is checked all the same.
+#
+# Only a POSIX shell, curl or wget, tar, gzip, ssh-keygen (OpenSSH 8.1 or
+# later) and sha256sum or shasum are needed.
+set -eu
+
+# The key that signs a release's SHA256SUMS, as `ssh-keygen -Y sign` uses it.
+# The owner makes it and keeps its private half as the secret that
+# .github/workflows/release.yml reads; that workflow refuses to sign with any
+# other key. Empty until then, and this script refuses to install without it.
+RELEASE_KEY=''
+SIGNER='openrattle-release'
+NAMESPACE='openrattle-release'
+REPOSITORY='https://github.com/openrattleorg/rattle'
+
+say() { printf 'rattle install: %s\n' "$*" >&2; }
+die() { say "error: $*"; exit 1; }
+
+version=${RATTLE_VERSION:-}
+home=${RATTLE_HOME:-}
+bin_dir=${RATTLE_BIN_DIR:-}
+base_url=${RATTLE_BASE_URL:-}
+while [ $# -gt 0 ]; do
+  case $1 in
+    --version) [ $# -ge 2 ] || die "--version needs a value"; version=$2; shift 2 ;;
+    --home) [ $# -ge 2 ] || die "--home needs a value"; home=$2; shift 2 ;;
+    --bin-dir) [ $# -ge 2 ] || die "--bin-dir needs a value"; bin_dir=$2; shift 2 ;;
+    --base-url) [ $# -ge 2 ] || die "--base-url needs a value"; base_url=$2; shift 2 ;;
+    -h|--help) sed -n '5,26p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) die "unknown option $1 (see --help)" ;;
+  esac
+done
+
+# ---- which package ----------------------------------------------------------
+# One line per platform that has a package. A port that ships one (macOS on
+# Apple silicon: #290, #998, #1290) adds its line here and a build in
+# release.yml.
+os=$(uname -s)
+arch=$(uname -m)
+case "$os/$arch" in
+  Linux/x86_64|Linux/amd64)
+    platform=x86_64-linux
+    # The compiler is built for x86-64 with AVX2 (rattle/README.md).
+    if [ -r /proc/cpuinfo ]; then
+      grep -qw avx2 /proc/cpuinfo || die "this processor has no AVX2, which the Rattle compiler needs"
+    else
+      say "warning: no /proc/cpuinfo, so AVX2 (which the compiler needs) was not checked"
+    fi
+    ;;
+  Darwin/*)
+    die "there is no package for macOS yet: the compiler runs on x86-64 Linux only. #290 tracks it; until then use a Linux VM (antt/docs/building-on-macos.md, \"Linux on a Mac\")" ;;
+  *)
+    die "there is no package for $os on $arch: packages are made for x86-64 Linux only" ;;
+esac
+package=rattle-$platform
+archive=$package.tar.gz
+
+[ -n "$RELEASE_KEY" ] || die "this copy of install.sh has no release key yet, so it cannot check a release's signature. No release has been signed: build the compiler from source (rattle/README.md)"
+
+# ---- tools ------------------------------------------------------------------
+need() { command -v "$1" >/dev/null 2>&1 || die "$1 is needed: $2"; }
+need tar "to unpack the package"
+need gzip "to unpack the package"
+need ssh-keygen "to check the release's signature (it comes with OpenSSH)"
+if command -v sha256sum >/dev/null 2>&1; then
+  sha256() { sha256sum "$1" | cut -d' ' -f1; }
+elif command -v shasum >/dev/null 2>&1; then
+  sha256() { shasum -a 256 "$1" | cut -d' ' -f1; }
+else
+  die "sha256sum or shasum is needed, to check the package"
+fi
+
+if [ -z "$base_url" ]; then
+  if [ -n "$version" ]; then
+    base_url=$REPOSITORY/releases/download/$version
+  else
+    base_url=$REPOSITORY/releases/latest/download
+  fi
+fi
+case $base_url in
+  https://*) protocol='https' ;;
+  file://*) protocol='file' ;;
+  *) die "--base-url must start with https:// or file://, not $base_url" ;;
+esac
+if command -v curl >/dev/null 2>&1; then
+  fetch() { curl --proto "=$protocol" --tlsv1.2 -fsSL --retry 3 -o "$2" "$1"; }
+elif command -v wget >/dev/null 2>&1 && [ "$protocol" = https ]; then
+  fetch() { wget -q --https-only --secure-protocol=TLSv1_2 -O "$2" "$1"; }
+else
+  die "curl is needed to download the package (or wget, for https://)"
+fi
+
+[ -n "$home" ] || { [ -n "${HOME:-}" ] || die "HOME is not set: give --home"; home=$HOME/.rattle; }
+[ -n "$bin_dir" ] || { [ -n "${HOME:-}" ] || die "HOME is not set: give --bin-dir"; bin_dir=$HOME/.local/bin; }
+case $home in /*) ;; *) home=$(pwd)/$home ;; esac
+case $bin_dir in /*) ;; *) bin_dir=$(pwd)/$bin_dir ;; esac
+
+# Nothing outside this folder changes until every check has passed.
+work=$(mktemp -d "${TMPDIR:-/tmp}/rattle-install.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM
+
+# ---- download and check -----------------------------------------------------
+say "downloading SHA256SUMS from $base_url"
+fetch "$base_url/SHA256SUMS" "$work/SHA256SUMS" || die "could not download $base_url/SHA256SUMS"
+fetch "$base_url/SHA256SUMS.sig" "$work/SHA256SUMS.sig" || die "could not download $base_url/SHA256SUMS.sig"
+
+# The signature first: until it checks, SHA256SUMS is only text from the network.
+printf '%s namespaces="%s" %s\n' "$SIGNER" "$NAMESPACE" "$RELEASE_KEY" > "$work/allowed_signers"
+if ! ssh-keygen -Y verify -f "$work/allowed_signers" -I "$SIGNER" -n "$NAMESPACE" \
+    -s "$work/SHA256SUMS.sig" < "$work/SHA256SUMS" > "$work/verify.log" 2>&1; then
+  cat "$work/verify.log" >&2
+  die "the signature of SHA256SUMS does not check against the release key: nothing was installed"
+fi
+say "SHA256SUMS is signed by the release key"
+
+# Exactly one line names the package: "HASH  NAME" (or "HASH *NAME").
+expected=$(awk -v name="$archive" '$2 == name || $2 == "*" name { print $1 }' "$work/SHA256SUMS")
+case $expected in
+  "") die "SHA256SUMS has no line for $archive: nothing was installed" ;;
+  *[!0-9a-f]*) die "SHA256SUMS has more than one line, or a malformed one, for $archive: nothing was installed" ;;
+esac
+[ ${#expected} -eq 64 ] || die "SHA256SUMS has a malformed sum for $archive: nothing was installed"
+
+say "downloading $archive"
+fetch "$base_url/$archive" "$work/$archive" || die "could not download $base_url/$archive"
+actual=$(sha256 "$work/$archive")
+[ "$actual" = "$expected" ] || die "$archive has SHA-256 $actual, but SHA256SUMS says $expected: nothing was installed"
+say "$archive matches SHA256SUMS"
+
+# Every entry is a file or a folder in $package/: no link, no absolute path, no `..`.
+tar -tzvf "$work/$archive" > "$work/listing" 2> "$work/tar.log" || { cat "$work/tar.log" >&2; die "$archive is not a gzipped tar"; }
+tar -tzf "$work/$archive" > "$work/names"
+if grep -v '^[-d]' "$work/listing" > /dev/null; then
+  die "$archive holds something other than files and folders: nothing was installed"
+fi
+while IFS= read -r name; do
+  case $name in
+    "$package"|"$package"/*) ;;
+    *) die "$archive holds $name, outside $package/: nothing was installed" ;;
+  esac
+  case /$name/ in
+    */../*) die "$archive holds $name, with ..: nothing was installed" ;;
+  esac
+done < "$work/names"
+
+mkdir "$work/unpacked"
+tar -xzf "$work/$archive" -C "$work/unpacked"
+new=$work/unpacked/$package
+{ [ -f "$new/rattle" ] && [ -x "$new/rattle" ]; } || die "$archive has no $package/rattle: nothing was installed"
+[ -f "$new/std/std.rti" ] || die "$archive has no $package/std/std.rti: nothing was installed"
+
+# ---- install ----------------------------------------------------------------
+for tool in rattle cargo-rattle; do
+  if [ -e "$bin_dir/$tool" ] && [ ! -L "$bin_dir/$tool" ]; then
+    die "$bin_dir/$tool is there and is not a link, so it is not ours to replace: move it, or give --bin-dir"
+  fi
+done
+mkdir -p "$home" "$bin_dir"
+# Moved within $home, so each step is a rename: a broken download never
+# leaves half a package where the old one was.
+staged=$home/.$package.new.$$
+old=$home/.$package.old.$$
+rm -rf "$staged"
+cp -R "$new" "$staged"
+if [ -e "$home/$package" ]; then
+  mv "$home/$package" "$old"
+fi
+mv "$staged" "$home/$package"
+rm -rf "$old"
+
+for tool in rattle cargo-rattle; do
+  if [ -f "$home/$package/$tool" ]; then
+    ln -sf "$home/$package/$tool" "$bin_dir/$tool"
+  fi
+done
+
+if [ -f "$home/$package/VERSION" ]; then
+  say "installed $(head -n 1 "$home/$package/VERSION") in $home/$package"
+else
+  say "installed in $home/$package"
+fi
+case ":${PATH:-}:" in
+  *":$bin_dir:"*) say "rattle and cargo-rattle are on PATH, in $bin_dir" ;;
+  *) say "$bin_dir is not on PATH; add it, for example with this line in ~/.profile:"
+     # shellcheck disable=SC2016 # $PATH is for the profile to expand
+     printf '    export PATH="%s:$PATH"\n' "$bin_dir" >&2 ;;
+esac
+say "next: cargo-rattle new hello && cd hello && cargo-rattle run   (rattle/docs/INSTALL.md)"
