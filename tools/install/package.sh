@@ -72,8 +72,17 @@ for crate in "${crates[@]}"; do
 done
 chmod 644 "$dest"/std/*
 
-cp "$root/LICENSE" "$dest/LICENSE"
-cp "$root/NOTICE" "$dest/NOTICE"
+# The cubical crate's Agda license is a link to another tracked license.
+# Resolve it inside the checkout and copy the committed blob. A link to
+# a runner file or an untracked build output must never ship its contents.
+copy_license() {
+  local source
+  source=$(realpath -e -- "$root/$1") || die "cannot resolve license $1"
+  [[ $source == "$root/"* && -f $source ]] || die "license $1 must resolve to a file in the checkout"
+  git -C "$root" cat-file blob "HEAD:${source#"$root"/}" > "$2" || die "license $1 must be tracked at HEAD"
+}
+copy_license LICENSE "$dest/LICENSE"
+copy_license NOTICE "$dest/NOTICE"
 # The compiler links AnTT and code ported from other projects, and std holds
 # ported code too: their licenses go with the package, each at its own path.
 # AUTHORS files too: a license that says "Copyright The fast_float authors"
@@ -83,7 +92,7 @@ git -C "$root" ls-files -- rattle antt |
   grep -vE '(^|/)(tests|examples)/' |
   while IFS= read -r file; do
     mkdir -p "$dest/licenses/$(dirname "$file")"
-    cp "$root/$file" "$dest/licenses/$file"
+    copy_license "$file" "$dest/licenses/$file"
   done
 
 commit=$(git -C "$root" rev-parse HEAD)
