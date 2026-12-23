@@ -88,6 +88,7 @@ jobs:
             echo "::notice::No busybox on this runner. The hard link test with busybox tar will be skipped."
           fi
           python3 -B tools/install/test_install.py -v
+          python3 -B tools/install/test_verify_package.py -v
 
   hello:
     needs: ready

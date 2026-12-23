@@ -8,22 +8,19 @@
 # repository only main starts runs on a push (test_ci_queue.py). Running on
 # the tag means the workflow, the scripts and the sources are all the tag's.
 #
-# It has two jobs, and only the second can read the release key.
+# Only the last job can read the release key.
 #
-#   package  takes the compiler that bootstrap.yml built at the tag's own
-#            commit, makes rattle-x86_64-linux.tar.gz and SHA256SUMS with
-#            tools/install/package.sh, and tries the package as install.yml
-#            does: signed with a key made for the run, installed with
-#            install.sh, hello world built and run with what was installed.
-#            It has no secret, and its token can only read.
-#   sign     waits for the owner's approval. Then it takes the two files
-#            from the package job, signs SHA256SUMS with `ssh-keygen -Y
-#            sign`, installs the three files with the tag's own
-#            tools/install/install.sh, unchanged (which checks the signature
-#            against the key written in it, and the sum), and uploads them
-#            to a draft release. The package is only data to it: it runs
-#            nothing that was built or restored, and no command of its own
-#            in the folder that was handed over.
+#   package  gets the compiler built at this commit, records its SHA-256
+#            before running it and uploads the package and SHA256SUMS.
+#   trial    downloads that upload on a fresh runner and records the hash
+#            of the archive it is about to test. It signs with a temporary
+#            key, installs and runs hello world. Both jobs can only read.
+#   sign     waits for the owner's approval and downloads the same upload
+#            by ID. It checks the tested archive's hash, the compiler
+#            against the original build and cargo-rattle against the tag.
+#            It signs SHA256SUMS, installs the signed files with the tag's
+#            install.sh, and uploads the three files to a draft release.
+#            It never runs the contents of the package.
 #
 # What the owner sets up once, in this order (tools/install/README.md, "Making
 # a release", names each setting):
@@ -48,16 +45,15 @@
 # such job on a branch. On a tag it refuses nothing, and a tag v* can sit on
 # any commit, so the approval decides each run: the owner approves only after
 # seeing that the run is on the tag they pushed and at the commit they tagged,
-# and that its package job passed. The approval is asked before any step of
-# the sign job has run. A secret stored before both limits are set can be
+# and that both package and trial passed. Approval comes before the first
+# step of the sign job. A secret stored before both limits are set can be
 # read by a run on any branch until they are.
 #
 # The limits say which run may have the key. What that run executes while it
-# has the key is the other half, and the reason for two jobs: whatever runs in
-# the job that holds a secret can read it. The compiler, Bazel and the
-# installed package run in the package job, which has none. The sign job runs
-# the tools of the runner (ssh-keygen, sha256sum, tar, gh) and the tag's
-# install.sh, on files it never executes.
+# has the key matters too. Anything running in a job with a secret can read
+# it. The compiler, Bazel and the installed package run in jobs without
+# that secret. The sign job runs the runner's tools, the tag's verifier
+# and install.sh. It never executes the files it downloads.
 #
 # The compiler is the artifact rattle-<commit> of a run of bootstrap.yml at
 # this very commit, never an entry of the Actions cache. A cache entry is
@@ -89,12 +85,15 @@ concurrency:
 
 jobs:
   package:
-    name: make the package and try it
+    name: make the package
     if: github.repository == 'openrattleorg/rattle'
     runs-on: ubuntu-24.04
-    # Its steps are those of install.yml's hello job, whose first run took 1
-    # minute 44 seconds (December 2026), and the compiler's download.
+    # install.yml's first package build took 66 seconds (December 2026).
+    # Allow for the compiler download and a cold Bazel cache.
     timeout-minutes: 15
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      compiler_sha256: ${{ steps.inputs.outputs.compiler_sha256 }}
     permissions:
       contents: read
       # To find bootstrap.yml's run at this commit and download its artifact.
@@ -192,10 +191,90 @@ jobs:
           install -m 755 "$RUNNER_TEMP/rattle" rattle/build/rattle
           sum=$(sha256sum rattle/build/rattle | cut -d' ' -f1)
           echo "Compiler from [bootstrap.yml run $run]($GITHUB_SERVER_URL/$GH_REPO/actions/runs/$run), artifact $id (zip SHA-256 \`$digest\`). Compiler SHA-256 \`$sum\`." >> "$GITHUB_STEP_SUMMARY"
+      - name: Record the compiler digest before the build
+        id: inputs
+        run: |
+          sum=$(sha256sum rattle/build/rattle)
+          echo "compiler_sha256=${sum%% *}" >> "$GITHUB_OUTPUT"
       - name: Make the package
         env:
           BAZEL_FLAGS: --jobs=3 --local_resources=memory=HOST_RAM*.5
         run: tools/install/package.sh "$RUNNER_TEMP/release" "$TAG"
+      # The two files, with no signature: the sign job makes the only one that
+      # is published.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        with:
+          name: release-package
+          path: |
+            ${{ runner.temp }}/release/rattle-x86_64-linux.tar.gz
+            ${{ runner.temp }}/release/SHA256SUMS
+          if-no-files-found: error
+          # As long as GitHub lets the sign job wait for its approval.
+          retention-days: 30
+          compression-level: 0
+
+  trial:
+    name: install the uploaded package and run hello world
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      tested_sha256: ${{ steps.tested.outputs.tested_sha256 }}
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: tools/install
+          persist-credentials: false
+      # Both consumers must ask for exactly one upload. An empty ID would
+      # ask download-artifact for every artifact in the run.
+      - &identity
+        name: Check the package upload ID
+        env:
+          ID: ${{ needs.package.outputs.artifact_id }}
+        run: |
+          [[ $ID =~ ^[1-9][0-9]*$ ]] || { echo "::error::missing or invalid package artifact ID"; exit 1; }
+      - &download
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.package.outputs.artifact_id }}
+          digest-mismatch: error
+          merge-multiple: true
+          path: ${{ runner.temp }}/artifact
+      # The package job ran what was built, so what it hands over is trusted
+      # no further than that: it must be the two files and nothing else, and
+      # they are copied to a folder that this job makes. A folder named .git
+      # beside them, or a SHA256SUMS.sig that is there already, would
+      # otherwise be read by the tools that run below. The key is not in this
+      # step.
+      - &files
+        name: Take the two files of the package job, and nothing else
+        run: |
+          from=$RUNNER_TEMP/artifact
+          ls -lAbR "$from"
+          # One x for each thing in the folder, at any depth and whatever its
+          # name holds. Two things, and the two below are plain files: then
+          # there is nothing else.
+          count=$(find "$from" -mindepth 1 -printf x | wc -c)
+          [ "$count" = 2 ] ||
+            { echo "::error::the artifact release-package must hold rattle-x86_64-linux.tar.gz and SHA256SUMS and nothing else (the list is above)"; exit 1; }
+          mkdir "$RUNNER_TEMP/release"
+          for file in rattle-x86_64-linux.tar.gz SHA256SUMS; do
+            { [ -f "$from/$file" ] && [ ! -L "$from/$file" ]; } ||
+              { echo "::error::$file of the artifact release-package is missing or is not a plain file (the list is above)"; exit 1; }
+            cp "$from/$file" "$RUNNER_TEMP/release/$file"
+          done
+      - name: Record the package digest before running anything from it
+        id: tested
+        run: |
+          cd "$RUNNER_TEMP/release"
+          sum=$(sha256sum rattle-x86_64-linux.tar.gz)
+          printf '%s\n' "$sum" | cmp - SHA256SUMS
+          echo "tested_sha256=${sum%% *}" >> "$GITHUB_OUTPUT"
+          echo "Testing package SHA-256 \`${sum%% *}\`." >> "$GITHUB_STEP_SUMMARY"
       # As install.yml's hello job does. The release key is not in this job,
       # so a copy of the package is signed with a key made for this run, and a
       # copy of install.sh takes that key in place of whatever its RELEASE_KEY
@@ -218,25 +297,13 @@ jobs:
           [ "$(command -v rattle)" = "$trial/home/.local/bin/rattle" ]
           HOME=$trial/home bash tools/install/hello.sh
           echo "Installed the package with install.sh and a key made for this run, then built and ran hello world." >> "$GITHUB_STEP_SUMMARY"
-      # The two files, with no signature: the sign job makes the only one that
-      # is published.
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-package
-          path: |
-            ${{ runner.temp }}/release/rattle-x86_64-linux.tar.gz
-            ${{ runner.temp }}/release/SHA256SUMS
-          if-no-files-found: error
-          # As long as GitHub lets the sign job wait for its approval.
-          retention-days: 30
-          compression-level: 0
 
   sign:
     name: sign the package and draft the release
-    needs: package
+    needs: [package, trial]
     if: github.repository == 'openrattleorg/rattle'
     runs-on: ubuntu-24.04
-    # Seconds of work once the owner has approved. The wait is not counted.
+    # The wait for approval is not counted.
     timeout-minutes: 10
     environment: release
     permissions:
@@ -245,53 +312,32 @@ jobs:
     env:
       TAG: ${{ github.ref_name }}
     steps:
-      # Only tools/install, at the commit the run was started at: install.sh,
-      # for its RELEASE_KEY line and to check the signed files as a user's
-      # copy will.
+      # The installer, the verifier and the source of the packaged script
+      # all come from this commit, independently of the package job.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
-          sparse-checkout: tools/install
+          sparse-checkout: |
+            tools/install
+            stack/cargo-rattle
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: release-package
-          path: ${{ runner.temp }}/artifact
-      # The package job ran what was built, so what it hands over is trusted
-      # no further than that: it must be the two files and nothing else, and
-      # they are copied to a folder that this job makes. A folder named .git
-      # beside them, or a SHA256SUMS.sig that is there already, would
-      # otherwise be read by the tools that run below. The key is not in this
-      # step.
-      - name: Take the two files of the package job, and nothing else
-        run: |
-          from=$RUNNER_TEMP/artifact
-          ls -lAbR "$from"
-          # One x for each thing in the folder, at any depth and whatever its
-          # name holds. Two things, and the two below are plain files: then
-          # there is nothing else.
-          count=$(find "$from" -mindepth 1 -printf x | wc -c)
-          [ "$count" = 2 ] ||
-            { echo "::error::the artifact release-package must hold rattle-x86_64-linux.tar.gz and SHA256SUMS and nothing else (the list is above)"; exit 1; }
-          mkdir "$RUNNER_TEMP/release"
-          for file in rattle-x86_64-linux.tar.gz SHA256SUMS; do
-            { [ -f "$from/$file" ] && [ ! -L "$from/$file" ]; } ||
-              { echo "::error::$file of the artifact release-package is missing or is not a plain file (the list is above)"; exit 1; }
-            cp "$from/$file" "$RUNNER_TEMP/release/$file"
-          done
+      - *identity
+      - *download
+      - *files
       # Before the key is used: whatever would stop the draft stops the job
       # here, with nothing signed. The key is not in this step either.
       - name: The two files are this tag's package, and nothing stands in the way of its draft
         env:
+          TESTED: ${{ needs.trial.outputs.tested_sha256 }}
+          COMPILER: ${{ needs.package.outputs.compiler_sha256 }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           cd "$RUNNER_TEMP/release"
           # Each by itself, so that a command that fails stops the step. Inside
           # one test, two that fail would compare nothing with nothing.
-          sums=$(cat SHA256SUMS)
           sum=$(sha256sum rattle-x86_64-linux.tar.gz)
-          [ "$sum" = "$sums" ] ||
+          printf '%s\n' "$sum" | cmp - SHA256SUMS ||
             { echo "::error::SHA256SUMS of the package job is not the sum of its rattle-x86_64-linux.tar.gz"; exit 1; }
           # All of the package's VERSION goes into the draft's notes, and
           # install.sh checks its first line only. So it must be the four
@@ -304,6 +350,9 @@ jobs:
             echo "::error::the package's VERSION is not the four lines that package.sh writes for $TAG at $GITHUB_SHA"
             exit 1
           fi
+          python3 -I -B "$GITHUB_WORKSPACE/tools/install/verify_package.py" \
+            rattle-x86_64-linux.tar.gz "$COMPILER" "$GITHUB_WORKSPACE/stack/cargo-rattle/cargo-rattle" \
+            "$TESTED" "$TAG" "$GITHUB_SHA"
           # The release is of the tag by its name, and the job has waited for
           # its approval: the tag must still be the commit that was packaged.
           tagged=$(gh api "repos/$GH_REPO/commits/tags/$TAG" --jq .sha)
