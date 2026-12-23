@@ -111,10 +111,15 @@ jobs:
         id: compiler_state
         env:
           EVENT: ${{ github.event_name }}
+          EXACT: ${{ steps.compiler.outputs.cache-hit }}
           MATCHED: ${{ steps.compiler.outputs.cache-matched-key }}
         run: |
           if [ -x rattle/build/rattle ]; then
-            echo "Packaged the compiler cached as \`$MATCHED\`." >> "$GITHUB_STEP_SUMMARY"
+            if [ "$EXACT" = true ]; then
+              echo "Packaged the compiler that was built from these sources (\`$MATCHED\`)." >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "Packaged a compiler that was built from earlier sources (\`$MATCHED\`). The standard library, cargo-rattle and the scripts are this commit's, so a step that needs a newer compiler fails." >> "$GITHUB_STEP_SUMMARY"
+            fi
             exit 0
           fi
           {
