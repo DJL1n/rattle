@@ -141,6 +141,7 @@ fn private_name(entry: Entry<'_>) -> Option<(&'static str, Ident<'_>)> {
     match item.kind() {
         ItemKind::Function(it) => Some(("function", it.name())),
         ItemKind::Struct(it) => Some(("struct", it.name())),
+        ItemKind::Union(it) => Some(("union", it.name())),
         ItemKind::Enum(it) => Some(("enum", it.name())),
         ItemKind::Trait(it) => Some(("trait", it.name())),
         ItemKind::TypeAlias { name, .. } => Some(("type alias", name)),

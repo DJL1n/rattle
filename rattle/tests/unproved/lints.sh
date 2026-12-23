@@ -90,6 +90,7 @@ impl Shown {
     pub fn seen(&self, depth: u32) {}
 }
 pub(crate) fn inside() {}
+union Bits { whole: u32, half: u16 }
 END
     finds un$file \
         "un$file:3:9 warning: unused variable: \`count\` [unused_variables]" \
@@ -107,8 +108,9 @@ END
         "un$file:15:6 warning: type alias \`Alias\` is never used [dead_code]" \
         "un$file:18:8 warning: function \`hidden\` is never used [dead_code]" \
         "un$file:19:24 warning: unused variable: \`depth\` [unused_variables]" \
-        "un$file:21:15 warning: function \`inside\` is never used [dead_code]"
-    grep -qx 'found 16 warnings' printed
+        "un$file:21:15 warning: function \`inside\` is never used [dead_code]" \
+        "un$file:22:7 warning: union \`Bits\` is never used [dead_code]"
+    grep -qx 'found 17 warnings' printed
 done
 
 # A contract uses a name too.
