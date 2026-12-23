@@ -90,7 +90,9 @@ jobs:
     name: install the package and build hello world
     if: github.event_name != 'schedule' || github.repository == 'openrattleorg/rattle'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # The first run with a cached compiler took 1 minute 44 seconds in
+    # December 2026 (66 seconds of it making the package).
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
