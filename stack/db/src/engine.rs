@@ -849,8 +849,11 @@ pub fn select(tables: &Tables, statement: &Statement, params: &[Value]) -> Resul
                     rows = keyed.into_iter().map(|(_, row, _)| row).collect();
                 }
                 if counting {
-                    let n = rows.len().saturating_sub(skip).min(take);
-                    return Ok(Output { columns: vec!["count".into(); picks.len()], rows: vec![vec![Value::Int(n as i64); picks.len()]], changed: 0 });
+                    // The count is over every row kept; LIMIT and OFFSET
+                    // apply after it, to the one row it returns.
+                    let row = vec![Value::Int(rows.len() as i64); picks.len()];
+                    let out = if skip == 0 && take > 0 { vec![row] } else { Vec::new() };
+                    return Ok(Output { columns: vec!["count".into(); picks.len()], rows: out, changed: 0 });
                 }
                 let columns = column_names(table, picks);
                 let mut out = Vec::new();

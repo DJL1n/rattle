@@ -102,12 +102,31 @@ fn select_orders_limits_offsets_and_counts() {
     // NULL sorts first.
     assert_eq!(rows(&mut t, "SELECT id FROM item ORDER BY price"), vec![vec![int(2)], vec![int(3)], vec![int(1)]]);
     assert_eq!(rows(&mut t, "SELECT count(*) FROM item WHERE price IS NOT NULL"), vec![vec![int(2)]]);
-    assert_eq!(rows(&mut t, "SELECT count(*) FROM item LIMIT 2 OFFSET 0"), vec![vec![int(2)]]);
+    // LIMIT and OFFSET apply to the one count row, not to the rows counted.
+    assert_eq!(rows(&mut t, "SELECT count(*) FROM item LIMIT 2 OFFSET 0"), vec![vec![int(3)]]);
     let out = run(&mut t, "SELECT id, price * 2 AS double, name || '!' FROM item WHERE id = 1").unwrap();
     assert_eq!(out.columns, vec!["id", "double", "column3"]);
     assert_eq!(out.rows, vec![vec![int(1), int(6), text("tea!")]]);
     assert!(run(&mut t, "SELECT id FROM item LIMIT -1").unwrap_err().contains("LIMIT"));
     assert!(run(&mut t, "SELECT count(*), id FROM item").is_err());
+}
+
+#[test]
+fn count_counts_every_row_before_limit_and_offset() {
+    let mut t = Tables::new();
+    run(&mut t, "CREATE TABLE n (x INTEGER)").unwrap();
+    for i in 0..10 {
+        run(&mut t, &format!("INSERT INTO n VALUES ({i})")).unwrap();
+    }
+    // count(*) is one row holding the count of every row kept; LIMIT and
+    // OFFSET cut or skip that row, never the rows it counts.
+    assert_eq!(rows(&mut t, "SELECT count(*) FROM n"), vec![vec![int(10)]]);
+    assert_eq!(rows(&mut t, "SELECT count(*) FROM n LIMIT 5"), vec![vec![int(10)]]);
+    assert_eq!(rows(&mut t, "SELECT count(*) FROM n LIMIT 1 OFFSET 0"), vec![vec![int(10)]]);
+    assert_eq!(rows(&mut t, "SELECT count(*) FROM n LIMIT 0"), Vec::<Vec<Value>>::new());
+    assert_eq!(rows(&mut t, "SELECT count(*) FROM n LIMIT 10 OFFSET 1"), Vec::<Vec<Value>>::new());
+    assert_eq!(rows(&mut t, "SELECT count(*) FROM n LIMIT 5 OFFSET 1"), Vec::<Vec<Value>>::new());
+    assert_eq!(rows(&mut t, "SELECT count(*) FROM n WHERE x < 4"), vec![vec![int(4)]]);
 }
 
 #[test]
