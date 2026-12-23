@@ -55,6 +55,7 @@ REASONS = {
     "generated": "the bot's own checklist PR does not match a fresh regeneration",
     "unreadable": "the bot could not read the change",
     "moved": "the PR's head moved while the bot was reading it",
+    "merged-tree": "merged with today's main it breaks a check of the whole tree, such as a link to a file that has moved",
 }
 
 # Reasons that clear up on their own: the bot does not comment about them.
@@ -63,7 +64,7 @@ TRANSIENT = {"off", "main-red", "ci", "too-new", "rate", "state", "moved"}
 REQUIRED_CHECKS = ("ci-ok", "trusted-base")
 PASSING = {"success", "skipped", "neutral"}
 # Checks that report but do not gate, exactly as ci-ok treats them: the
-# Windows lanes are known red until #16/#17, and the landing gate joins ci-ok
+# Windows lanes are known red until #16, and the landing gate joins ci-ok
 # once it has passed three times in a row (#5). Move a name out of here when
 # it joins ci-ok.
 ADVISORY = {"release build (Windows x86-64)", "release build (Windows arm64)",
@@ -164,10 +165,14 @@ def _git(args, cwd=ROOT, text=False):
 
 
 def says_something(run, repo):
-    """A push run of main in this repo that was not cancelled."""
-    return (run.get("event") == "push" and run.get("head_branch") == "main"
+    """A push or dispatched run of main in this repo that was not cancelled.
+
+    The bot starts main's gates by workflow_dispatch after it merges, so a
+    dispatched run is as much main's verdict as a push run.
+    """
+    return (run.get("event") in ("push", "workflow_dispatch") and run.get("head_branch") == "main"
             and (run.get("head_repository") or {}).get("full_name") == repo
-            and run.get("conclusion") != "cancelled")
+            and run.get("conclusion") not in ("cancelled", "skipped"))
 
 
 def main_runs(page_of, repo, pages=5):
@@ -187,21 +192,71 @@ def main_runs(page_of, repo, pages=5):
     return runs
 
 
-def main_red(runs, repo, jobs_of):
-    """True unless the newest finished push run of main in this repo passed ci-ok.
+# How many runs of main the bot reads the jobs of to find one with a verdict.
+VERDICT_READS = 6
 
-    runs: workflow runs newest first; jobs_of(run_id) lists a run's jobs.
-    Cancelled runs say nothing and are skipped. With no run that says
-    anything, main counts as red: the bot pauses rather than guess.
+
+def verdict(jobs):
+    """`green`, `red`, or None when a run's jobs say nothing about the code.
+
+    ci-ok fails when a job it needs failed and also when one was cancelled.
+    Those are two different things. A job that failed, or that got a machine
+    and was then cut off by its own time limit, is a verdict on the code:
+    red. A job cancelled before any machine took it (GitHub had no macOS
+    runner for an hour on 21 Dec 2026) is no verdict at all: the code was
+    never run. Advisory jobs never count, as in checks_reasons().
     """
+    gate = [j for j in jobs if j.get("name") == "ci-ok"]
+    if not gate:
+        return None
+    if gate[0].get("conclusion") == "success":
+        return "green"
+    no_machine = False
+    for j in jobs:
+        if j.get("name") == "ci-ok" or j.get("name") in ADVISORY:
+            continue
+        if j.get("conclusion") in ("failure", "timed_out"):
+            return "red"
+        if j.get("conclusion") == "cancelled":
+            if j.get("runner_name") or j.get("steps"):
+                return "red"
+            no_machine = True
+    # ci-ok failed and no job explains it: red, never a guess of green.
+    return None if no_machine else "red"
+
+
+def main_verdict(runs, repo, jobs_of):
+    """(`green` or `red`, commit) of the newest run of main in this repo with a verdict, or (None, None).
+
+    The one answer to "did main pass?": the merge bot asks it through
+    main_red(), and a push to main is judged from that commit
+    (ci_queue.py passed_base()).
+
+    runs: finished workflow runs newest first; jobs_of(run_id) lists a run's
+    jobs. A cancelled run says nothing, and neither does one that failed only
+    because a machine never came (verdict()): the run before it decides, and
+    ci_slots.py pump starts another run on main. A real failure is red until
+    a later run passes.
+    """
+    reads = 0
     for run in runs:
         if not says_something(run, repo):
             continue
-        for j in jobs_of(run["id"]):
-            if j.get("name") == "ci-ok":
-                return j.get("conclusion") != "success"
-        return run.get("conclusion") != "success"
-    return True
+        if reads == VERDICT_READS:
+            break
+        reads += 1
+        jobs = jobs_of(run["id"])
+        if not any(j.get("name") == "ci-ok" for j in jobs):
+            return ("green" if run.get("conclusion") == "success" else "red"), run.get("head_sha")
+        said = verdict(jobs)
+        if said is not None:
+            return said, run.get("head_sha")
+    return None, None
+
+
+def main_red(runs, repo, jobs_of):
+    """True unless main_verdict() is green: with no verdict the bot pauses rather than guess."""
+    return main_verdict(runs, repo, jobs_of)[0] != "green"
 
 
 def merge_result(base, head, cwd=ROOT):
