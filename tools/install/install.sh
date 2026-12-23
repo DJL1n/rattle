@@ -234,6 +234,7 @@ main() {
   [ -z "$odd" ] || die "$archive unpacked into something other than files and folders: nothing was installed"
   new=$work/unpacked/$package
   { [ -f "$new/rattle" ] && [ -x "$new/rattle" ]; } || die "$archive has no $package/rattle: nothing was installed"
+  { [ -f "$new/cargo-rattle" ] && [ -x "$new/cargo-rattle" ]; } || die "$archive has no $package/cargo-rattle executable: nothing was installed"
   [ -f "$new/std/std.rti" ] || die "$archive has no $package/std/std.rti: nothing was installed"
   # Every release is signed by the same key, and SHA256SUMS names no version:
   # an older release passes every check above at a newer one's address. The

@@ -639,6 +639,13 @@ class InstallTest(unittest.TestCase):
         self.publish(tar_gz([e for e in good_entries() if not e[0].endswith("/rattle")]))
         self.assert_refused(self.run_script(), "has no %s/rattle" % PACKAGE)
 
+    def test_a_package_without_an_executable_cargo_rattle_is_refused(self):
+        entries = [e for e in good_entries() if not e[0].endswith("/cargo-rattle")]
+        for replacement in ([], [(PACKAGE + "/cargo-rattle", b"no execute bit", 0o644, "file")]):
+            with self.subTest(replacement=replacement):
+                self.publish(tar_gz(entries + replacement))
+                self.assert_refused(self.run_script(), "has no %s/cargo-rattle" % PACKAGE)
+
     def test_an_unknown_platform_is_refused(self):
         for os_name, arch in [("Linux", "riscv64"), ("Linux", "aarch64"), ("FreeBSD", "amd64"), ("Plan9", "x86_64")]:
             with self.subTest(os=os_name, arch=arch):
