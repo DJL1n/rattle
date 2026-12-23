@@ -40,9 +40,18 @@ PARTS = "fork-changes"
 
 
 def changed_files(upstream, cwd=ROOT):
-    """Upstream paths the fork changed, each with M, T or D."""
+    """Upstream paths the fork changed, each with M, T or D.
+
+    Judge the merge itself: a three-dot diff reads from one merge base and,
+    with two (a criss-cross history), can hide a file the real merge changes.
+    A conflict still writes the tree, so it over-reports rather than hides.
+    """
+    tree = subprocess.run(["git", "merge-tree", "--write-tree", "--no-messages", upstream, "HEAD"],
+                          cwd=cwd, capture_output=True, text=True)
+    if tree.returncode not in (0, 1) or not tree.stdout.split():
+        raise subprocess.CalledProcessError(tree.returncode, tree.args, tree.stdout, tree.stderr)
     out = subprocess.run(
-        ["git", "diff", "--name-status", "-z", "--no-renames", "--diff-filter=MDT", f"{upstream}...HEAD"],
+        ["git", "diff", "--name-status", "-z", "--no-renames", "--diff-filter=MDT", upstream, tree.stdout.split()[0]],
         cwd=cwd, check=True, capture_output=True).stdout.decode()
     fields = [f for f in out.split("\0") if f]
     return {fields[i + 1]: fields[i] for i in range(0, len(fields), 2)}

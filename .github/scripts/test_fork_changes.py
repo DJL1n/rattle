@@ -50,6 +50,27 @@ class OnARepo(unittest.TestCase):
         self.assertEqual(self.commit(), {})
 
 
+class CrissCross(unittest.TestCase):
+    """Two merge bases: a three-dot diff reads one of them and can hide a fork change."""
+
+    def test_a_change_hidden_by_two_merge_bases_is_seen(self):
+        from test_automerge_gate import criss_cross, git as git_env
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            git_env(d, "init", "-q", "-b", "main")
+            core = "antt/crates/antt-core/src/lib.rs"
+            (d / core).parent.mkdir(parents=True)
+            (d / core).write_text("pub fn core() {}\n")
+            (d / "docs").mkdir()
+            git_env(d, "add", "-A")
+            git_env(d, "commit", "-qm", "upstream")
+            self.assertEqual(criss_cross(d), core)
+            git_env(d, "checkout", "-q", "evil")
+            # The merge base a three-dot diff picks does not show it; the merge does.
+            self.assertNotIn(core, git_env(d, "diff", "--name-only", "main...HEAD").decode().split())
+            self.assertEqual(F.changed_files("main", cwd=d), {core: "M"})
+
+
 class Problems(unittest.TestCase):
     changed = {"a": "M", "gone": "D", "moved": "D"}
     good = {"a": ("edited", "why"), "gone": ("deleted", "why"), "moved": ("renamed to `b`", "why")}

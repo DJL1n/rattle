@@ -358,6 +358,33 @@ class Pump(unittest.TestCase):
         # GitHub may answer 201 for it and start nothing, so it would stay first in line for ever.
         self.assertEqual(self.started(conflicting=[1]), [2, 3])
 
+    def test_a_landing_run_below_the_first_page_still_starts(self):
+        # Every antt push leaves a skipped landing run, so an older pull request's
+        # newest one falls below the first page; its gate must still be found.
+        head, started = "a", []
+
+        def api(path, *args, check=True):
+            if "-X" in args:
+                started.append(int(path.split("/")[-2]))
+                return {}
+            if "/pulls/" in path:
+                return {"mergeable": True}
+            if "/pulls?" in path:
+                return [pr(1, head)]
+            if "/jobs?" in path:
+                return {"jobs": []}
+            if S.TESTS in path and "branch=main" not in path:
+                return {"workflow_runs": [done(5, "success", sha=head)] if path.endswith("&page=1") else []}
+            if S.LANE in path:
+                page = int(path.rsplit("page=", 1)[1])
+                return {"workflow_runs": ([done(100 + n, "skipped", sha=f"x{n}") for n in range(100)] if page == 1
+                                          else [done(11, "skipped", sha=head)] if page == 2 else [])}
+            return {}
+
+        with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(S, "load_budget", lambda text: (L, KINDS)):
+            S.pump("o/r", False, now=NOW, api=api)
+        self.assertEqual(started, [11])
+
     def lanes(self, prs, tests, long_runs, tests_wait=False):
         return [c["pr"] for c in S.lanes(prs, tests, long_runs, tests_wait, L)]
 
