@@ -16,12 +16,14 @@
 #            does: signed with a key made for the run, installed with
 #            install.sh, hello world built and run with what was installed.
 #            It has no secret, and its token can only read.
-#   sign     waits for the owner's approval. Then it signs SHA256SUMS with
-#            `ssh-keygen -Y sign`, installs the three files with the tag's
-#            own tools/install/install.sh, unchanged (which checks the
-#            signature against the key written in it, and the sum), and
-#            uploads them to a draft release. The package is only data to
-#            it: it runs nothing that was built or restored.
+#   sign     waits for the owner's approval. Then it takes the two files
+#            from the package job, signs SHA256SUMS with `ssh-keygen -Y
+#            sign`, installs the three files with the tag's own
+#            tools/install/install.sh, unchanged (which checks the signature
+#            against the key written in it, and the sum), and uploads them
+#            to a draft release. The package is only data to it: it runs
+#            nothing that was built or restored, and no command of its own
+#            in the folder that was handed over.
 #
 # What the owner sets up once, in this order (tools/install/README.md, "Making
 # a release", names each setting):
@@ -219,13 +221,39 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-package
-          path: ${{ runner.temp }}/release
+          path: ${{ runner.temp }}/artifact
+      # The package job ran what was built, so what it hands over is trusted
+      # no further than that: it must be the two files and nothing else, and
+      # they are copied to a folder that this job makes. A folder named .git
+      # beside them, or a SHA256SUMS.sig that is there already, would
+      # otherwise be read by the tools that run below. The key is not in this
+      # step.
+      - name: Take the two files of the package job, and nothing else
+        run: |
+          from=$RUNNER_TEMP/artifact
+          ls -lAbR "$from"
+          # One x for each thing in the folder, at any depth and whatever its
+          # name holds. Two things, and the two below are plain files: then
+          # there is nothing else.
+          count=$(find "$from" -mindepth 1 -printf x | wc -c)
+          [ "$count" = 2 ] ||
+            { echo "::error::the artifact release-package must hold rattle-x86_64-linux.tar.gz and SHA256SUMS and nothing else (the list is above)"; exit 1; }
+          mkdir "$RUNNER_TEMP/release"
+          for file in rattle-x86_64-linux.tar.gz SHA256SUMS; do
+            { [ -f "$from/$file" ] && [ ! -L "$from/$file" ]; } ||
+              { echo "::error::$file of the artifact release-package is missing or is not a plain file (the list is above)"; exit 1; }
+            cp "$from/$file" "$RUNNER_TEMP/release/$file"
+          done
       - name: Sign SHA256SUMS with the release key
         env:
           SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: |
           cd "$RUNNER_TEMP/release"
-          [ "$(sha256sum rattle-x86_64-linux.tar.gz)" = "$(cat SHA256SUMS)" ] ||
+          # Each by itself, so that a command that fails stops the step. Inside
+          # one test, two that fail would compare nothing with nothing.
+          sums=$(cat SHA256SUMS)
+          sum=$(sha256sum rattle-x86_64-linux.tar.gz)
+          [ "$sum" = "$sums" ] ||
             { echo "::error::SHA256SUMS of the package job is not the sum of its rattle-x86_64-linux.tar.gz"; exit 1; }
           if [ -z "$SIGNING_KEY" ]; then
             echo "::error::the environment release has no secret RELEASE_SIGNING_KEY; tools/install/README.md says how the owner makes it"
@@ -255,6 +283,7 @@ jobs:
             exit 1
           fi
           ssh-keygen -q -Y sign -f "$key" -n openrattle-release SHA256SUMS
+          [ -s SHA256SUMS.sig ] || { echo "::error::ssh-keygen wrote no SHA256SUMS.sig"; exit 1; }
       # The tag's own install.sh, unchanged: what a user runs, checking what
       # a user would check. It unpacks the package and links it, into a new
       # home; nothing of the package is run.
@@ -277,8 +306,17 @@ jobs:
             echo "::error::$TAG already has a release or a draft of one. Nothing was uploaded: delete that draft first, or tag the next version"
             exit 1
           fi
-          cd "$RUNNER_TEMP/release"
-          version=$(tar -xzOf rattle-x86_64-linux.tar.gz rattle-x86_64-linux/VERSION)
+          release=$RUNNER_TEMP/release
+          # All of the package's VERSION goes into the notes, and install.sh
+          # checked its first line only. So it must be the four lines that
+          # package.sh writes for this tag at this commit, and nothing more.
+          version=$(tar -xzOf "$release/rattle-x86_64-linux.tar.gz" rattle-x86_64-linux/VERSION)
+          mapfile -t lines <<< "$version"
+          if [ "${#lines[@]}" != 4 ] || [ "${lines[0]}" != "$TAG" ] || [ "${lines[1]}" != "commit $GITHUB_SHA" ] ||
+              ! [[ ${lines[2]} =~ ^rattle\ sha256\ [0-9a-f]{64}$ ]] || [ "${lines[3]}" != "platform x86_64-linux" ]; then
+            echo "::error::the package's VERSION is not the four lines that package.sh writes for $TAG at $GITHUB_SHA. Nothing was uploaded"
+            exit 1
+          fi
           # install.sh is named by its commit, which cannot be moved as a tag can.
           {
             echo "A draft made by release.yml from $TAG, which is the commit $GITHUB_SHA. Install with:"
@@ -291,9 +329,10 @@ jobs:
             echo
             echo '```'
             echo "$version"
-            cat SHA256SUMS
+            cat "$release/SHA256SUMS"
             echo '```'
           } > "$RUNNER_TEMP/notes.md"
-          gh release create "$TAG" --draft --verify-tag --title "Rattle $TAG" --notes-file "$RUNNER_TEMP/notes.md" \
-            rattle-x86_64-linux.tar.gz SHA256SUMS SHA256SUMS.sig
+          # --repo, so that gh asks no git in the folder it runs in.
+          gh release create "$TAG" --repo "$GH_REPO" --draft --verify-tag --title "Rattle $TAG" --notes-file "$RUNNER_TEMP/notes.md" \
+            "$release/rattle-x86_64-linux.tar.gz" "$release/SHA256SUMS" "$release/SHA256SUMS.sig"
           echo "Drafted $TAG; publishing it is the owner's decision." >> "$GITHUB_STEP_SUMMARY"
