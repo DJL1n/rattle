@@ -28,11 +28,14 @@ class VerifyPackageTest(unittest.TestCase):
         self.cargo.write_bytes(b"tagged script")
         self.archive = Path(tmp.name) / f"{ROOT}.tar.gz"
         self.files = {"VERSION": VERSION, "rattle": b"compiler", "cargo-rattle": self.cargo.read_bytes(),
-                      "std/std.rti": b"interface"}
+                      "LICENSE": b"terms", "NOTICE": b"notice", "licenses/rattle/LICENSE": b"terms"}
+        for crate in ("core", "os", "access", "heap", "global", "alloc", "std"):
+            for extension in ("rti", "rtc", "rtg", "rtb", "rts", "rto"):
+                self.files[f"std/{crate}.{extension}"] = b"library"
 
     def check(self, error=None, *, extra=None, tested=None, disabled=None, split=False):
         with tarfile.open(self.archive, "w:gz") as tar:
-            for name in (ROOT, ROOT + "/std"):
+            for name in (ROOT, ROOT + "/std", ROOT + "/licenses", ROOT + "/licenses/rattle"):
                 entry = tarfile.TarInfo(name)
                 entry.type = tarfile.DIRTYPE
                 entry.mode = 0o755
@@ -83,6 +86,15 @@ class VerifyPackageTest(unittest.TestCase):
             with self.subTest(body=body):
                 self.files["VERSION"] = body
                 self.check("VERSION differs")
+
+    def test_the_required_library_and_license_files_must_be_present(self):
+        for name in ("std/alloc.rts", "LICENSE", "NOTICE", "licenses/rattle/LICENSE"):
+            with self.subTest(name=name):
+                body = self.files.pop(name)
+                self.check("missing file")
+                self.files[name] = body
+        self.files["std/core.baseline.rto"] = b"stray object"
+        self.check("unexpected file")
 
     def test_each_tool_must_be_present_and_executable(self):
         for name in ("rattle", "cargo-rattle"):

@@ -28,6 +28,11 @@ def verify(archive, compiler, cargo, tested, tag, commit):
     with cargo.open("rb") as source:
         tools = {"rattle": compiler, "cargo-rattle": sha256(source)}
     version = f"{tag}\ncommit {commit}\nrattle sha256 {compiler}\nplatform x86_64-linux\n".encode()
+    # Match the seven crates and six outputs that package.sh copies. A
+    # successful hello program need not use every one of these files.
+    library = {f"std/{crate}.{ext}"
+               for crate in ("core", "os", "access", "heap", "global", "alloc", "std")
+               for ext in ("rti", "rtc", "rtg", "rtb", "rts", "rto")}
     seen = set()
     directories = set()
     # GNU tar reads all gzip members. Use GzipFile through r:gz for the
@@ -59,12 +64,16 @@ def verify(archive, compiler, cargo, tested, tag, commit):
             elif path == "VERSION":
                 if member.size != len(version) or tar.extractfile(member).read() != version:
                     raise ValueError("VERSION differs from the tag, commit or compiler hash")
-            elif path not in ("LICENSE", "NOTICE") and not path.startswith(("std/", "licenses/")):
+            elif path not in ("LICENSE", "NOTICE") and path not in library and not path.startswith("licenses/"):
                 raise ValueError(f"unexpected file {name!r}")
 
-    for path in (*tools, "VERSION"):
-        if f"{PACKAGE}/{path}" not in seen - directories:
+    files = seen - directories
+    for path in (*tools, "VERSION", "LICENSE", "NOTICE", *sorted(library)):
+        if f"{PACKAGE}/{path}" not in files:
             raise ValueError(f"missing file {path}")
+    if not any(name.startswith(f"{PACKAGE}/licenses/") and
+               name.rpartition("/")[2].startswith(("LICENSE", "LICENCE")) for name in files):
+        raise ValueError("missing file under licenses/")
     with archive.open("rb") as file:
         if sha256(file) != tested:
             raise ValueError("the archive does not match the tested package")
