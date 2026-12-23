@@ -118,7 +118,7 @@ def sign(key, path, namespace=NAMESPACE):
 
 
 def tar_gz(entries):
-    """A .tar.gz of [(name, bytes or None for a folder, mode, kind)]."""
+    """A .tar.gz of [(name, bytes, or None for a folder, or a link's target, mode, kind)]."""
     data = io.BytesIO()
     with tarfile.open(fileobj=data, mode="w:gz") as tar:
         for name, body, mode, kind in entries:
@@ -127,9 +127,12 @@ def tar_gz(entries):
             if kind == "dir":
                 info.type = tarfile.DIRTYPE
                 tar.addfile(info)
-            elif kind == "symlink":
-                info.type = tarfile.SYMTYPE
+            elif kind in ("symlink", "hardlink"):
+                info.type = tarfile.SYMTYPE if kind == "symlink" else tarfile.LNKTYPE
                 info.linkname = body
+                tar.addfile(info)
+            elif kind == "fifo":
+                info.type = tarfile.FIFOTYPE
                 tar.addfile(info)
             else:
                 info.size = len(body)
@@ -555,8 +558,21 @@ class InstallTest(unittest.TestCase):
         self.publish(tar_gz(good_entries() + [(PACKAGE + "/../escaped", b"x", 0o644, "file")]))
         self.assert_refused(self.run_script(), "with ..")
 
-    def test_a_link_in_the_package_is_refused(self):
-        self.publish(tar_gz(good_entries() + [(PACKAGE + "/std/link", "/etc/passwd", 0o777, "symlink")]))
+    def test_a_link_or_a_pipe_in_the_package_is_refused(self):
+        for kind, target in (("symlink", "/etc/passwd"), ("hardlink", PACKAGE + "/rattle"), ("fifo", None)):
+            with self.subTest(kind=kind):
+                self.publish(tar_gz(good_entries() + [(PACKAGE + "/std/odd", target, 0o644, kind)]))
+                self.assert_refused(self.run_script(), "other than files and folders")
+
+    @unittest.skipUnless(shutil.which("busybox"), "no busybox on this machine")
+    def test_with_busybox_tar_a_release_installs_and_a_hard_link_is_refused(self):
+        # busybox tar, as on Alpine, lists a hard link as a file: only the target after its name shows it.
+        fake = self.fake_bin / "tar"
+        fake.write_text('#!/bin/sh\nexec busybox tar "$@"\n')
+        fake.chmod(0o755)
+        self.assert_installed(self.run_script())
+        shutil.rmtree(self.tmp / "home")
+        self.publish(tar_gz(good_entries() + [(PACKAGE + "/std/link", PACKAGE + "/rattle", 0o644, "hardlink")]))
         self.assert_refused(self.run_script(), "other than files and folders")
 
     def test_a_package_with_no_compiler_is_refused(self):

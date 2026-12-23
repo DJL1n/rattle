@@ -204,7 +204,9 @@ main() {
   # Every entry is a file or a folder in $package/: no link, no absolute path, no `..`.
   tar -tzvf "$work/$archive" > "$work/listing" 2> "$work/tar.log" || { cat "$work/tar.log" >&2; die "$archive is not a gzipped tar"; }
   tar -tzf "$work/$archive" > "$work/names"
-  if grep -v '^[-d]' "$work/listing" > /dev/null; then
+  # A link shows by its first letter, l or h. busybox tar lists a hard link as
+  # a file, so the target that every tar writes after a link's name counts too.
+  if grep -v '^[-d]' "$work/listing" > /dev/null || grep -E ' -> | link to ' "$work/listing" > /dev/null; then
     die "$archive holds something other than files and folders: nothing was installed"
   fi
   while IFS= read -r name; do
