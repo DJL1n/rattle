@@ -1,19 +1,20 @@
 // Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 //! `cloud_secrets`: reads a secret, such as the password of a database, from the secret store of a cloud, by its
-//! name and version. See issue #1425. AWS Secrets Manager (`aws`) is the one cloud so far.
+//! name and version. See issue #1425. So far AWS Secrets Manager (`aws`) and Google Cloud Secret Manager (`google`).
 //!
 //! Owns: `Secret`, `Version`, `Error`, and one module for each cloud. Never absorbs: writing or changing a secret,
 //! or keeping one for later: the caller reads it when the app starts and decides when to read it again.
 //!
 //! The properties it keeps, tested in `tests.rs`: a secret, a key or a session token is never in `Debug` output or
 //! in an error, also when the answer that holds it cannot be read; requests go out over TLS or to this machine only;
-//! each is signed, with its body and the session token; the answer to a request for one version is that version; an
+//! each is signed, with its body and the session token, or has the account's access token; the answer to a request for one version is that version; an
 //! answer has a size limit.
 
 use std::fmt;
 
 pub mod aws;
+pub mod google;
 #[cfg(test)]
 mod tests;
 
@@ -64,6 +65,8 @@ pub enum Error {
     BadName(&'static str),
     /// The account's key is missing or cannot be used. Says why.
     BadKey(&'static str),
+    /// No access token could be had, or the service takes none that the account gets. Says why.
+    NoToken(String),
     /// There is no such secret, or it has no such version.
     NotFound,
     /// The account may not read this secret.
@@ -80,6 +83,7 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::BadName(why) | Error::BadKey(why) => f.write_str(why),
+            Error::NoToken(why) => f.write_str(why),
             Error::NotFound => f.write_str("no such secret or version"),
             Error::Forbidden => f.write_str("the account may not read this secret"),
             Error::Service(status, word) => write!(f, "the service answered {status} {word}"),

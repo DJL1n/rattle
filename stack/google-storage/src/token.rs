@@ -34,7 +34,8 @@ impl Token {
         }
     }
 
-    pub(crate) fn header(&self) -> String {
+    /// The value of `Authorization`, for a request to a service of the cloud. It holds the token.
+    pub fn header(&self) -> String {
         format!("Bearer {}", self.0)
     }
 }

@@ -32,6 +32,8 @@ pub(crate) struct Account {
     /// Which of the account's keys this is.
     key_id: String,
     endpoint: String,
+    /// What the tokens are good for.
+    scope: String,
 }
 
 impl Tokens {
@@ -39,7 +41,13 @@ impl Tokens {
     ///
     /// The file is a password that does not end. On Google Cloud, use `of_this_machine` instead, which needs none.
     pub fn of_key_file(text: &str, roots: Option<Arc<Roots>>) -> Result<Tokens, Error> {
-        let account = Account::read(text)?;
+        Tokens::of_key_file_for(text, SCOPE, roots)
+    }
+
+    /// The same for another service than the storage: the tokens are good for `scope`, such as
+    /// `https://www.googleapis.com/auth/cloud-platform`, and for what the account may do there.
+    pub fn of_key_file_for(text: &str, scope: &str, roots: Option<Arc<Roots>>) -> Result<Tokens, Error> {
+        let account = Account { scope: scope.to_string(), ..Account::read(text)? };
         Ok(Tokens::new(move || account.token(roots.clone())))
     }
 }
@@ -63,6 +71,7 @@ impl Account {
             key: tls::pem::rsa_key(field("private_key")?).map_err(|e| Error::BadKeyFile(e.to_string()))?,
             key_id: field("private_key_id")?.to_string(),
             endpoint: endpoint.to_string(),
+            scope: SCOPE.to_string(),
         })
     }
 
@@ -77,7 +86,9 @@ impl Account {
         // Only the endpoint that is named here can use it, so another one learns nothing of worth.
         claims.push_str(r#","aud":"#);
         ::json::quote(&self.endpoint, &mut claims);
-        claims.push_str(&format!(r#","scope":"{SCOPE}","iat":{from},"exp":{}}}"#, from.saturating_add(LASTS)));
+        claims.push_str(r#","scope":"#);
+        ::json::quote(&self.scope, &mut claims);
+        claims.push_str(&format!(r#","iat":{from},"exp":{}}}"#, from.saturating_add(LASTS)));
         let signed = format!("{}.{}", encode(head.as_bytes()), encode(claims.as_bytes()));
         let signature = self.key.sign_pkcs1_v15(Hash::Sha256, signed.as_bytes());
         let signature = signature.map_err(|_| Error::NoToken("the key could not sign".into()))?;

@@ -85,7 +85,7 @@ CRATES=(
   "ui-live:ui_live:ui,ui_state,ui_web,json,http,ws,server,client"
   "deploy:deploy:"
   "aws:aws:json,crypto,client,object_store,datetime"
-  "cloud-secrets:cloud_secrets:json,crypto,client,object_store,datetime,aws"
+  "cloud-secrets:cloud_secrets:json,crypto,client,object_store,datetime,aws,google_storage"
   "cloud-db:cloud_db:json,crypto,client,object_store,datetime,aws"
   "cbindgen:cbindgen:"
   "serverless:serverless:http,json,server,client"

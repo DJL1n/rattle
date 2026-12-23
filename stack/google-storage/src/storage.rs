@@ -145,7 +145,7 @@ impl Bucket {
 }
 
 /// Whether a secret can go there: over TLS, or without leaving this machine.
-pub(crate) fn safe(url: &Url) -> bool {
+pub fn safe(url: &Url) -> bool {
     url.secure || url.host == "localhost" || url.host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 

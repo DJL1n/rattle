@@ -3794,7 +3794,7 @@ rows:
     rust: "the cloud SDKs"
     openrattle: "No"
     issue: 1425
-    reason: "Configuration comes from the environment only (backend-config-env)."
+    reason: "stack/cloud-secrets reads from AWS and Google Cloud; Azure and Oracle Cloud are missing."
   - id: infra-queues
     area: cloud
     feature: "Message queues: send and receive jobs"

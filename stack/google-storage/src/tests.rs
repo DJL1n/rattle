@@ -366,6 +366,19 @@ fn a_key_file_gives_the_token() {
     assert!((before..=now()).contains(&dated), "{dated}");
 }
 
+#[test]
+fn a_key_file_can_ask_for_another_scope() {
+    let good = format!(r#"{{"access_token":"{SECRET}","expires_in":3599,"token_type":"Bearer"}}"#);
+    let fake = Fake::new(vec![answer(200, "", &good)]);
+    let scope = r#"https://www.googleapis.com/auth/cloud-platform","sub":"boss"#;
+    let tokens = Tokens::of_key_file_for(&key_file(&fake.address), scope, None).unwrap();
+    assert_eq!(tokens.get(), Token::new(SECRET));
+    let requests = fake.requests();
+    let claims = crate::json(&decode(requests[0].split('.').rev().nth(1).unwrap()).unwrap()).unwrap();
+    assert_eq!(claims.get("scope").and_then(|v| v.as_str()), Some(scope));
+    assert!(claims.get("sub").is_none());
+}
+
 fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()
 }

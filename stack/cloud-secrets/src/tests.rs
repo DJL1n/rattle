@@ -11,6 +11,8 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::Arc;
 
+mod google;
+
 const ID: &str = "EXAMPLE1-90ab-cdef-fedc-ba987SECRET1";
 // The example key of the AWS documentation.
 const SECRET_KEY: &str = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY";
@@ -40,7 +42,7 @@ impl Got {
 }
 
 /// Answers one request on `listener` and gives it back.
-fn serve(listener: TcpListener, status: u16, answer: &str) -> Got {
+fn serve(listener: &TcpListener, status: u16, answer: &str) -> Got {
     let (mut stream, _) = listener.accept().unwrap();
     let (mut head, mut byte) = (Vec::new(), [0]);
     while !head.ends_with(b"\r\n\r\n") {
@@ -52,7 +54,7 @@ fn serve(listener: TcpListener, status: u16, answer: &str) -> Got {
     let first = lines.next().unwrap().to_string();
     let fields = lines.map(|line| line.split_once(':').unwrap()).map(|(n, v)| Header::new(n, v)).collect();
     let mut got = Got { first, fields, body: String::new() };
-    let mut body = vec![0; got.field("content-length").unwrap().parse().unwrap()];
+    let mut body = vec![0; got.field("content-length").map_or(0, |n| n.parse().unwrap())];
     stream.read_exact(&mut body).unwrap();
     got.body = String::from_utf8(body).unwrap();
     // The client may have closed already, when the answer is over its limit.
@@ -66,7 +68,7 @@ fn ask(status: u16, answer: &str, name: &str, version: Version<'_>) -> (Got, Res
     let address = format!("http://{}", listener.local_addr().unwrap());
     let manager = SecretsManager::at(&address, "eu-central-1", keys(None), Arc::new(Roots::new())).unwrap();
     std::thread::scope(|scope| {
-        let served = scope.spawn(move || serve(listener, status, answer));
+        let served = scope.spawn(move || serve(&listener, status, answer));
         let result = manager.get(name, version);
         (served.join().unwrap(), result)
     })
