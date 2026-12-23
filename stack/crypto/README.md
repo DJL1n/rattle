@@ -1,6 +1,6 @@
 # rattle-crypto
 
-SHA-2 (256, 384, 512), HMAC with each of the three, SHA-1 and HMAC-SHA-1 (for one-time codes only), RSA and P-384 signature verification, HKDF, PBKDF2, ChaCha20-Poly1305, AES-128-GCM, AES-256-GCM, X25519, ECDSA P-256,
+SHA-2 (256, 384, 512), HMAC with each of the three, SHA-1 and HMAC-SHA-1 (for one-time codes only), RSA signatures and their verification, P-384 signature verification, HKDF, PBKDF2, ChaCha20-Poly1305, AES-128-GCM, AES-256-GCM, X25519, ECDSA P-256,
 random bytes from the operating system and constant-time compare for Rattle.
 
 ## Read this first
@@ -467,6 +467,7 @@ What the proof does not say, beyond what the SHA-256, ChaCha20 and Poly1305 proo
 | `x25519` | `public_key(secret)`, `shared_secret(secret, peer) -> Result` | RFC 7748; limbs mod 2^255 - 19; an error if the result is all zeros (RFC 9846 section 7.4.2). The raw `x25519(k, u)` is private on purpose |
 | `p256` | `SigningKey::from_bytes -> Result`, `public_key()`, `sign(message) -> Signature`; `Signature::to_bytes`, `to_der`, `from_bytes`, `from_der`; `VerifyingKey::from_bytes`, `verify` | ECDSA on P-256 with SHA-256 (FIPS 186-5), nonce by RFC 6979; strict DER and point checks when reading |
 | `rsa` | `PublicKey::from_components(modulus, exponent) -> Result`; `verify_pkcs1_v15(key, hash, message, signature)`, `verify_pss(key, hash, salt_len, message, signature)` | RSA **verification only** (RFC 8017), 2048 to 4096 bits, SHA-256/384/512. Public data: plain code, not constant time (see its module doc). PKCS#1 v1.5 builds the whole encoded message and compares bytes; it never parses the padding. No function panics on any input |
+| `rsa_sign` | `PrivateKey::from_components(modulus, exponent, private_exponent) -> Result`, `sign_pkcs1_v15(hash, message) -> Result<Vec<u8>>`, `public_key()` | RSA signatures, PKCS#1 v1.5 only, for services that take nothing else. No branch or index depends on the private exponent; each signature is checked with the public key before it is returned |
 | `p384` | `VerifyingKey::from_bytes(04 \|\| x \|\| y) -> Result`, `verify(hash, message, der_signature)` | ECDSA on P-384 with SHA-256, SHA-384 or SHA-512, **verification only**. Public data: plain code, not constant time. Strict DER, on-curve check, `r` and `s` in `1..n`. No function panics on any input |
 | `ecdh_p256` | `SecretKey::generate`, `from_bytes`, `public_key() -> [u8;65]`, `shared_secret(peer) -> Result<[u8;32]>` | ECDH on P-256 for the `secp256r1` key share of TLS 1.3 (RFC 9846 sections 4.3.8.2 and 7.4.2): the peer's point is checked (form, range, curve), and a zero secret is refused |
 | `mont` | (private) | Montgomery arithmetic mod a 256-bit prime, four 64-bit limbs; used by `p256` for the field and the scalars |
@@ -499,8 +500,8 @@ Outside the committed tests, the same code was compared with Python's `hmac` and
 ## RSA verification (RFC 8017)
 
 For certificate checking in a TLS client (`rfcs/0000-https.md`), where the keys of the
-certificates are public and so are the signatures. **Verification only**: no private-key
-operation, no key generation, no encryption.
+certificates are public and so are the signatures. **Verification only**: signing is in
+`rsa_sign` ([below](#rsa-signatures-rfc-8017)), and there is no key generation and no encryption.
 
 - **Timing: not a goal.** Everything it reads is public, so the code is the plain reading of the
   RFC (Montgomery products with a loop on the bits of the public exponent). Do not use it with a
@@ -522,7 +523,27 @@ operation, no key generation, no encryption.
   `testdata/rsa_made.txt` (made by `make_rsa_vectors.py` with a fixed seed and Python's `hashlib`)
   has keys that Wycheproof lacks: 2049, 2055 and 4093 bits, the exponents 3, 17 and 2^32 - 1, signatures
   under each hash with several salts, a Bleichenbacher forgery for the exponent 3, and PSS
-  encodings with one bit too many. The private keys it used are thrown away.
+  encodings with one bit too many. The private keys are in `testdata/rsa_private_made.txt`: they are
+  public, and only for tests.
+
+## RSA signatures (RFC 8017)
+
+`rsa_sign` makes PKCS#1 v1.5 signatures (`RS256`, `RS384` and `RS512` of a JSON Web Token), for a
+service that takes nothing else, such as the token service of a cloud. For anything that you choose
+yourself, take `p256`.
+
+- **Timing.** The private exponent is a secret, so this module does not use the code of `rsa`: it
+  reads the exponent as wide as the modulus, four bits at a time, takes each factor out of its table
+  by reading the whole table, and does the last subtraction of each Montgomery product always. Nothing
+  checks this by machine, and the message is not blinded.
+- **No shortcut over the primes.** With it, one mistake of the processor gives away the key. Without
+  it a signature takes about four times as long.
+- **Checked before it is returned**, with the public key, by the code of `rsa`. A key makes one
+  signature as a trial when it is read, so an exponent that does not belong to it is refused.
+- **Tests.** Signatures equal to those of Python's own arithmetic for the six keys above, under three
+  hashes, and to those of OpenSSL (in `tls`, with a key read from PEM); the masked product equal to
+  the plain one of `rsa` for 2,025 pairs of numbers for each key, with the edges among them; a changed
+  exponent, which must give an error and no signature.
 
 ## ECDSA P-384 verification (FIPS 186-5)
 
