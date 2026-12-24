@@ -616,6 +616,13 @@ CONTROLS = [
     # The compiler that was found is built over by the last one's.
     ("workflows/last-compiler.yml", "        if: steps.source.outputs.run == ''\n", "",
      "test_source_build.Workflow", "test_the_cache_and_the_build_are_only_for_a_commit_without_one"),
+    # An error in another folder of the same name is taken for the planted file, and dropped.
+    ("scripts/model_checks.py",
+     "    found = {posixpath.normpath(f) for f in ERROR.findall(said)}\n"
+     "    return sorted(f for f in found if f != planted)",
+     "    found = {posixpath.basename(f) for f in ERROR.findall(said)}\n"
+     "    return sorted(f for f in found if not f.endswith(planted) and not planted.endswith(f))",
+     "test_model_checks", "test_an_error_in_another_folder_with_the_same_name_is_seen"),
 ]
 
 
