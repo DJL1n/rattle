@@ -302,7 +302,8 @@ CONTROLS = [
      "test_ci_slots", "test_the_sweep_leaves_a_run_with_machines_while_no_contributor_waits"),
     # A run that has only a Mac to wait for keeps a slot while GitHub has no Mac.
     (S, 'return bool(left) and all(', 'return False and all(',
-     "test_ci_slots", "test_runs_that_only_wait_for_a_mac_take_no_slot"),
+     "test_ci_slots", ("test_runs_that_only_wait_for_a_mac_take_no_slot",
+                       "test_the_sweep_leaves_a_run_with_machines_while_no_contributor_waits")),
     # A cancelled job beside a failed one makes the pump start failed tests again, for ever.
     (S, 'return "no-machine" if cancelled and not failed else "real"', 'return "no-machine" if cancelled else "real"',
      "test_ci_slots", "test_a_run_that_waits_is_told_from_one_that_failed"),
