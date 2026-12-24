@@ -128,7 +128,7 @@ class Workflows(unittest.TestCase):
         """An older compiler made the job red for programs that need a newer one, whatever the change was."""
         text = (WORKFLOWS / "rattle-programs.yml").read_text()
         self.assertNotIn("restore-keys", text)
-        self.assertIn("    needs: compiler\n    if: needs.compiler.outputs.found == 'true'\n", text)
+        self.assertIn("    needs: [ready, compiler]\n    if: needs.compiler.outputs.found == 'true'\n", text)
         self.assertIn("      key: ${{ steps.sources.outputs.key }}\n", text)
         step = text[text.index("- name: Name the compiler that is missing\n"):]
         script = re.search(r"        run: \|\n((?:          .*\n)+)", step)[1]
