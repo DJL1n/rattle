@@ -38,6 +38,15 @@ N = "scripts/nightly.py"
 CHECKER = "../docs/templates/project-yaml/check_project_yaml.py"
 
 CONTROLS = [
+    # Our own reminder mentions the holder, and GitHub lists that under their name: no claim ever lapses.
+    ("scripts/stale_claims.py", 'elif kind in ("referenced", "cross-referenced"):', 'elif kind != "commented":',
+     "test_stale_claims", "test_being_mentioned_is_no_sign_of_work"),
+    # A claim is taken from somebody whose pull request waits for our review.
+    ("scripts/stale_claims.py", '                    return None\n', '                    continue\n',
+     "test_stale_claims", "test_an_open_pull_request_keeps_the_claim"),
+    # An old claim is released in the same hour as its reminder.
+    ("scripts/stale_claims.py", " and now - notice >= NOTICE", "",
+     "test_stale_claims", "test_an_old_claim_is_reminded_first_and_has_a_day_to_answer"),
     # The first crate that fails ends the run, and nobody hears of the others.
     ("../stack/test.sh", '  failures+=("$1")\n', "  exit 1\n",
      "test_stack_driver", ("test_a_failing_crate_does_not_hide_the_next",
