@@ -164,8 +164,21 @@ impl Default for Options {
 /// refused before anything is connected.
 fn secure_config(config: &Config, tls: &Tls) -> Result<Arc<ClientConfig>, Error> {
     let host = tls.server_name.as_deref().unwrap_or(&config.host);
-    let name = ServerName::parse(host).map_err(|_| Error::BadRequest("the host is not a name that a certificate can be for"))?;
+    let name = ServerName::parse(host)
+        .ok()
+        .filter(can_be_certified)
+        .ok_or(Error::BadRequest("the host is not a name that a certificate can be for"))?;
     Ok(Arc::new(ClientConfig::new(name, Box::new(RootVerifier::new(tls.roots.clone())))))
+}
+
+/// Whether the certificate check takes the name. `tls` lets through a host name
+/// that looks like an address (`2130706433`, `0x7f000001`, `cache.123`), which
+/// `x509` refuses, but only once the server has sent its certificate.
+fn can_be_certified(name: &ServerName) -> bool {
+    match name {
+        ServerName::Dns(host) => x509::verify::ServerName::dns(host).is_ok(),
+        ServerName::Ip(_) => true,
+    }
 }
 
 fn failure(e: io::Error) -> Error {
@@ -365,7 +378,9 @@ impl Connection {
         let mut conn = Connection {
             wire: Wire { transport, parser: Parser::new(options.limits) },
             options: *options,
-            unusable: false,
+            // Until it has signed in: a start-up that fails ends at once, with
+            // no wait past the deadline for a `close_notify`.
+            unusable: true,
         };
         // `AUTH` first: a server with a password answers `NOAUTH` to a
         // `HELLO` that comes before it.
@@ -379,6 +394,7 @@ impl Connection {
             let db = database.to_string();
             conn.round_trip(&[b"SELECT", db.as_bytes()], deadline)?;
         }
+        conn.unusable = false;
         Ok(conn)
     }
 

@@ -363,7 +363,8 @@ fn a_certificate_that_does_not_verify_is_refused_before_the_password_is_sent() {
 #[test]
 fn a_name_that_no_certificate_can_be_for_is_refused_before_connecting() {
     // Nothing listens on port 1: a refused call must not even try.
-    for host in ["", "a b", "x\0y"] {
+    // (The last three look like addresses, and the system's lookup may take them for one.)
+    for host in ["", "a b", "x\0y", "2130706433", "0x7f000001", "cache.123"] {
         let config = Config::new(host, 1).tls(Arc::new(Roots::new()));
         assert!(matches!(Connection::connect(&config, &options()), Err(Error::BadRequest(_))), "{host:?}");
     }
@@ -595,6 +596,22 @@ fn a_handshake_that_never_ends_stops_at_the_connect_deadline() {
     let started = Instant::now();
     assert_eq!(Connection::connect(&secure(&fake, Pki::new().roots()), &options).err(), Some(Error::Timeout));
     assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
+    fake.finish();
+}
+
+#[test]
+fn a_server_that_never_answers_auth_is_given_up_at_the_connect_deadline() {
+    let pki = Pki::new();
+    let roots = pki.roots();
+    let fake = serve(pki, |p| {
+        assert_eq!(p.read_command()[0], b"AUTH");
+        wait_for_the_end(p);
+    });
+    // The start-up commands are part of connecting: the longer `timeout` is for the commands after them.
+    let options = Options { connect_timeout: Duration::from_secs(1), timeout: Duration::from_secs(8), ..options() };
+    let started = Instant::now();
+    assert_eq!(Connection::connect(&secure(&fake, roots), &options).err(), Some(Error::Timeout));
+    assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
     fake.finish();
 }
 

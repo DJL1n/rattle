@@ -45,7 +45,7 @@ roots.add_der(&std::fs::read("root.der")?)?;            // the CA that signed th
 let config = Config::new("cache.example.com", 6380).password(&secret).tls(std::sync::Arc::new(roots));
 ```
 
-Redis speaks TLS from the first byte on a port of its own (`tls-port`); there is no request to upgrade a plain connection. The server's certificate chain must lead to one of the roots you give and be valid now, and the certificate must be for the host name (or address) in `Config::host`, or for `Tls::server_name` when the name to check is not the one to connect to.
+Redis speaks TLS from the first byte on a port of its own (`tls-port`); there is no request to upgrade a plain connection. The server's certificate chain must lead to one of the roots you give and be valid now, and the certificate must be for the host name (or address) in `Config::host`, or for `Tls::server_name` when the name to check is not the one to connect to. A name that no certificate can be for, such as `2130706433` or `cache.123`, is refused as `BadRequest` before anything is connected.
 
 - **The password goes out only after the handshake.** `AUTH`, and every other command, waits until the certificate has been checked. A refused certificate, or a server that answers with something that is not TLS, is `Error::Tls`, and the client never goes on in plain text. The plain port of a Redis does not answer at all (it waits for the end of a line), so there `connect` says `Error::Timeout` once `connect_timeout` has passed.
 - **There is no default set of roots** (the system's store is not read) and no setting that skips a check. An empty `Roots` trusts nothing.
