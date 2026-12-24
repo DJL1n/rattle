@@ -92,3 +92,6 @@ refuses 'writes x86-64 code' object --baseline --target wasm32-unknown-unknown p
 refuses 'writes x86-64 code' build --unproved --target wasm32-unknown-unknown "core=$core" app=web/app.rt,core
 [[ ! -e app.build ]]
 refuses 'unknown target `x86_64-macos`' mir --target x86_64-macos twin/app.rt
+# A module has one thread, and the allocator of `std` counts on that, so no target or option gives it more.
+refuses 'unknown target `wasm32-wasip1-threads`' mir --target wasm32-wasip1-threads web/app.rt
+refuses 'unknown option `--target-feature`' mir --target wasm32-unknown-unknown --target-feature +atomics web/app.rt
