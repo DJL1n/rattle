@@ -1,6 +1,6 @@
 # Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Run the compiler download step with local API replies and a zip of plain text."""
+"""Exercise the release workflow offline with local API replies and test files."""
 import hashlib
 import json
 import os
@@ -184,6 +184,36 @@ class Compiler(unittest.TestCase):
     def test_no_fallback_after_a_partial_job_list(self):
         self.page("42", jobs=[job(LAST)])
         self.refuses("Could not read the jobs", fail_after="42")
+
+
+class Workflow(unittest.TestCase):
+    def test_changing_either_compiler_workflow_runs_these_tests(self):
+        text = WORKFLOW.with_name("install.yml").read_text()
+        paths = text.split("  pull_request:\n    paths:\n", 1)[1].split("  schedule:", 1)[0]
+        for name in ("bootstrap.yml", "last-compiler.yml"):
+            self.assertIn(f'      - ".github/workflows/{name}"\n', paths)
+
+    def test_the_trial_digest_is_checked_before_reading_the_archive(self):
+        # A package with a matching SHA256SUMS but different trial bytes
+        # must stop before any attempt to read VERSION from it.
+        text = WORKFLOW.read_text().split("      - name: The two files are this tag's package", 1)[1]
+        shell = text.split("        run: |\n", 1)[1].split("\n      - ", 1)[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "release"
+            folder.mkdir()
+            archive = folder / "rattle-x86_64-linux.tar.gz"
+            archive.write_bytes(b"changed")
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            (folder / "SHA256SUMS").write_text(f"{digest}  {archive.name}\n")
+            env = dict(PATH="/usr/bin:/bin", RUNNER_TEMP=tmp, TESTED=hashlib.sha256(b"tested").hexdigest())
+            helpers = 'tar() { touch read-archive; return 1; }\n'
+            if not Path("/usr/bin/sha256sum").exists():
+                helpers += 'sha256sum() { shasum -a 256 "$@"; }\n'
+            run = subprocess.run(["bash", "-e", "-c", helpers + textwrap.dedent(shell)], cwd=tmp, env=env,
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=15)
+            self.assertNotEqual(run.returncode, 0, run.stdout)
+            self.assertFalse((folder / "read-archive").exists(), run.stdout)
+            self.assertIn("does not match the tested package", run.stdout)
 
 
 if __name__ == "__main__":

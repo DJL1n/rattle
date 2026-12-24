@@ -307,7 +307,7 @@ main() {
   say "SHA256SUMS is signed by the release key"
 
   # Exactly one line names the package: "HASH  NAME" (or "HASH *NAME").
-  expected=$(awk -v name="$archive" '$2 == name || $2 == "*" name { print $1 }' "$work/SHA256SUMS")
+  expected=$(awk -v name="$archive" '$2 == name || $2 == "*" name { print (NF == 2 ? $1 : "malformed") }' "$work/SHA256SUMS")
   case $expected in
     "") die "SHA256SUMS has no line for $archive: nothing was installed" ;;
     *[!0-9a-f]*) die "SHA256SUMS has more than one line, or a malformed one, for $archive: nothing was installed" ;;

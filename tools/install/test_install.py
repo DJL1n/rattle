@@ -259,6 +259,16 @@ class InstallTest(unittest.TestCase):
         self.publish(archive, sums="%s *%s\n" % (hashlib.sha256(archive).hexdigest(), ARCHIVE))
         self.assert_installed(self.run_script())
 
+    def test_extra_fields_on_the_packages_checksum_line_are_refused(self):
+        archive = (self.release / ARCHIVE).read_bytes()
+        digest = hashlib.sha256(archive).hexdigest()
+        for separator in ("  ", " *"):
+            with self.subTest(separator=separator):
+                self.publish(archive, sums=f"{digest}{separator}{ARCHIVE} extra\n")
+                done = self.run_script()
+                self.assert_refused(done, "malformed")
+                self.assertNotIn("downloading " + ARCHIVE, done.stderr)
+
     def test_other_lines_of_sha256sums_are_passed_over(self):
         archive = (self.release / ARCHIVE).read_bytes()
         sums = "%s  rattle-arm64-macos.tar.gz\n%s  %s\n" % ("0" * 64, hashlib.sha256(archive).hexdigest(), ARCHIVE)

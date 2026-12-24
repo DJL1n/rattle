@@ -355,6 +355,9 @@ jobs:
           sum=$(sha256sum rattle-x86_64-linux.tar.gz)
           printf '%s\n' "$sum" | cmp - SHA256SUMS ||
             { echo "::error::SHA256SUMS of the package job is not the sum of its rattle-x86_64-linux.tar.gz"; exit 1; }
+          # Compare with the trial before even asking tar for VERSION.
+          [ "${sum%% *}" = "$TESTED" ] ||
+            { echo "::error::the archive does not match the tested package"; exit 1; }
           # All of the package's VERSION goes into the draft's notes, and
           # install.sh checks its first line only. So it must be the four
           # lines that package.sh writes for this tag at this commit, and
