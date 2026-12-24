@@ -472,6 +472,18 @@ CONTROLS = [
     ("scripts/fork_changes.py", "for name, part in found[1:] for m in part_problems(name, part)]",
         "for name, part in found[:0] for m in part_problems(name, part)]",
      "test_fork_changes_parts", "test_a_line_the_reader_would_skip_is_refused"),
+    # A compiler is found under sources that it was not built from.
+    ("scripts/compiler_key.py", 'FOLDERS = ("antt", "rattle", "x86-model")', 'FOLDERS = ("antt", "rattle")',
+     "test_compiler_key.Key", "test_the_key_changes_with_a_source_and_not_with_a_page"),
+    ("workflows/crypto-proofs.yml", "key: ${{ steps.sources.outputs.key }}",
+     "key: compiler-Linux-${{ hashFiles('rattle/**', 'x86-model/**') }}",
+     "test_compiler_key.Workflows", "test_every_compiler_in_the_cache_has_this_key"),
+    # A push that changes antt leaves main without a compiler of its own.
+    ("workflows/bootstrap.yml", '      - "antt/**"\n', "",
+     "test_compiler_key.Workflows", "test_a_push_starts_the_build_for_exactly_the_sources"),
+    # With an empty cache the job would build from source until its time is up.
+    ("scripts/bootstrap_half.py", "elif COMPILER.is_file():", "elif True:",
+     "test_bootstrap_half.Given", "test_without_a_compiler_nothing_is_built"),
 ]
 
 
