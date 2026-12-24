@@ -583,6 +583,8 @@ class InstallTest(unittest.TestCase):
 
     def test_a_failed_restore_keeps_the_backup_until_an_install_succeeds(self):
         self.assert_installed(self.run_script())
+        replacement = FAKE_RATTLE + "# second version\n"
+        self.publish(tar_gz(good_entries(rattle=replacement)))
         # Neither the new package nor the old one can move into place.
         move = self.fake_bin / "mv"
         move.write_text('#!/bin/sh\n[ "$2" != "$HOME/.rattle/%s" ] || exit 1\nexec "%s" "$@"\n'
@@ -602,6 +604,7 @@ class InstallTest(unittest.TestCase):
         self.assertEqual((backup / "rattle").read_text(), FAKE_RATTLE)
         move.unlink()
         self.assert_installed(self.run_script())
+        self.assertEqual((self.home / PACKAGE / "rattle").read_text(), replacement)
         self.assertFalse(backup.exists())
 
     def test_failure_to_make_either_link_leaves_the_old_links_and_package(self):

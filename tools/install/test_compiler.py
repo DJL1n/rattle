@@ -27,6 +27,7 @@ case "$3" in
   *"/workflows/bootstrap.yml/runs?"*"&event=workflow_dispatch&"*) page=manual ;;
   *"/workflows/bootstrap.yml/runs?"*"&event=schedule&"*) page=scheduled ;;
   */runs/*/attempts/1/jobs\?*) page=${3#*/runs/}; page=${page%%/*} ;;
+  */runs/42/artifacts\?*) page=recent ;;
   */runs/41/artifacts\?*) page=assets ;;
   *) exit 2 ;;
 esac
@@ -61,10 +62,12 @@ class Compiler(unittest.TestCase):
     def page(self, name, **fields):
         (self.root / (name + ".json")).write_text(json.dumps(fields))
 
-    def take(self, *, manual=(42, 41), scheduled=(), fail_after=""):
+    def take(self, *, manual=(42, 41), scheduled=(), fail_after="", change=None):
         for name, event, ids in [("manual", "workflow_dispatch", manual), ("scheduled", "schedule", scheduled)]:
-            self.page(name, workflow_runs=[dict(id=i, head_sha=SHA, event=event, conclusion="success",
-                                                run_attempt=1) for i in ids])
+            runs = [dict(id=i, head_sha=SHA, event=event, conclusion="success", run_attempt=1) for i in ids]
+            if runs and change:
+                runs[0].update(change)
+            self.page(name, workflow_runs=runs)
         text = WORKFLOW.read_text().split("      - name: Take the compiler that bootstrap.yml", 1)[1]
         shell = text.split("        run: |\n", 1)[1].split("\n      - ", 1)[0]
         env = dict(os.environ, PATH=f"{self.root}:/usr/bin:/bin:/sbin", TAG="v1", GITHUB_SHA=SHA,
@@ -73,12 +76,70 @@ class Compiler(unittest.TestCase):
         return subprocess.run(["bash", "-e", "-c", textwrap.dedent(shell)], cwd=self.root, env=env,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=15)
 
-    def refuses(self, message, **options):
+    def refuses(self, message, *, downloaded=False, **options):
         run = self.take(**options)
         self.assertNotEqual(run.returncode, 0, run.stdout)
         self.assertIn(message, run.stdout)
         self.assertFalse(self.binary.exists())
-        self.assertNotIn("/artifacts/91/zip", (self.root / "calls").read_text())
+        self.assertEqual("/artifacts/91/zip" in (self.root / "calls").read_text(), downloaded)
+
+    def test_bootstrap_records_the_upload_in_the_expected_job(self):
+        text = WORKFLOW.with_name("bootstrap.yml").read_text()
+        self.assertIn("  last:\n    name: " + LAST + "\n", text)
+        second = text.split("\n  second:\n", 1)[1].split("\n  same:\n", 1)[0]
+        self.assertIn("    name: " + SOURCE + "${{ matrix.suffix }}\n", second)
+        upload = second.split("      - uses: actions/upload-artifact@", 1)[1].split("\n      - ", 1)
+        self.assertIn("        id: compiler\n", upload[0])
+        self.assertIn("          name: rattle-${{ github.sha }}${{ matrix.suffix }}\n", upload[0])
+        self.assertEqual(upload[1].splitlines()[0],
+                         "name: Compiler artifact ${{ steps.compiler.outputs.artifact-id }} "
+                         "${{ steps.compiler.outputs.artifact-digest }}")
+
+    def test_no_fallback_from_a_missing_expired_or_replaced_upload(self):
+        self.page("42", jobs=[job(SOURCE, self.record)])
+        asset = {"name": "rattle-" + SHA, "id": 91, "expired": False}
+        for rows, message in (([], "has no artifact"), ([dict(asset, expired=True)], "has expired"),
+                              ([dict(asset, id=92)], "does not have exactly one"),
+                              ([asset, asset], "does not have exactly one")):
+            with self.subTest(rows=rows):
+                self.page("recent", artifacts=rows)
+                self.refuses(message)
+                self.assertNotIn("/runs/41/", (self.root / "calls").read_text())
+
+    def test_a_changed_zip_is_rejected_before_extraction(self):
+        with zipfile.ZipFile(self.root / "compiler.zip", "w") as archive:
+            archive.writestr("rattle", "changed")
+        self.refuses("does not match the SHA-256", downloaded=True, manual=(41,))
+        self.assertFalse((self.temp / "rattle").exists())
+
+    def test_only_the_compiler_may_be_in_the_zip(self):
+        with zipfile.ZipFile(self.root / "compiler.zip", "a") as archive:
+            archive.writestr("extra", "another file")
+        digest = hashlib.sha256((self.root / "compiler.zip").read_bytes()).hexdigest()
+        self.page("41", jobs=[job(SOURCE, f"Compiler artifact 91 {digest}")])
+        self.refuses("must contain just the file rattle", downloaded=True, manual=(41,))
+        self.assertFalse((self.temp / "rattle").exists())
+
+    def test_a_partial_list_of_runs_or_uploads_is_rejected(self):
+        for page, message in (("manual", "Could not list runs"), ("scheduled", "Could not list runs"),
+                              ("assets", "Could not list the artifacts")):
+            with self.subTest(page=page):
+                self.refuses(message, manual=(41,), fail_after=page)
+
+    def test_a_second_attempt_and_a_pull_request_do_not_qualify(self):
+        for change in ({"run_attempt": 2}, {"event": "pull_request"}, {"head_sha": "b" * 40}):
+            with self.subTest(change=change):
+                self.refuses("from=source", manual=(41,), change=change)
+                self.assertNotIn("/runs/41/", (self.root / "calls").read_text())
+
+    def test_a_newer_scheduled_source_build_wins_over_a_manual_one(self):
+        self.page("42", jobs=[job(SOURCE, self.record)])
+        self.page("recent", artifacts=[{"name": "rattle-" + SHA, "id": 91, "expired": False}])
+        run = self.take(manual=(41,), scheduled=(42,))
+        self.assertEqual(run.returncode, 0, run.stdout)
+        calls = (self.root / "calls").read_text()
+        self.assertIn("/runs/42/artifacts?", calls)
+        self.assertNotIn("/runs/41/", calls)
 
     def test_newer_cached_build_does_not_hide_a_manual_source_build(self):
         self.page("42", jobs=[job(LAST), job(SOURCE, conclusion="skipped")])

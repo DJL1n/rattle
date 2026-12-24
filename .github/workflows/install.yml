@@ -21,6 +21,8 @@ on:
       - "tools/install/**"
       - ".github/workflows/install.yml"
       - ".github/workflows/release.yml"
+      - ".github/workflows/bootstrap.yml"
+      - ".github/scripts/compiler_key.py"
   schedule:
     # Mondays, after bootstrap.yml's Sunday run has had time to fill the cache.
     - cron: "41 11 * * 1"
