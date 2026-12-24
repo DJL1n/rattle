@@ -33,7 +33,7 @@ def cpuWith (amd open_ : Bool) : CpuModel :=
 
 def startRegs (s : State) : Regs :=
   let data := Segment.flatData (.ofBits 0x2B#16) ring3
-  { toUserRegs :=
+  { user :=
       { gpr := s.gpr.zipIdx.foldl (fun t x => t.set (.ofNumber x.2) (.ofNat 64 x.1)) (.const 0#64)
         rip := .ofNat 64 s.rip, flags := .ofBits (.ofNat 64 s.flags), systemFlags := .ofBits 0x202#64
         cs := .flatCode64 (.ofBits 0x33#16) ring3
@@ -41,8 +41,8 @@ def startRegs (s : State) : Regs :=
         vec := s.ymm.zipIdx.foldl (fun t x => t.set (.ofNat 5 x.2) (.ofNat 512 x.1)) (.const 0#512)
         mask := .const 0#64, x87 := .initial, mxcsr := .ofBits (.ofNat 32 s.mxcsr)
         tiles := .initial, pkru := 0#32, ssp := 0#64 }
-    toSystemRegs := (plainHost 0 .manual).toUserConfig.systemRegs 0
-    toHiddenRegs := .initial }
+    system := (plainHost 0 .manual).toUserConfig.systemRegs 0
+    hidden := .initial }
 
 /-- How the instruction ended. -/
 inductive Outcome
@@ -51,6 +51,7 @@ inductive Outcome
   | fault (vector : Nat) (r : Regs) (memory : ByteArray)
   /-- The model says nothing of it, or asks for what this program doesn't answer. -/
   | none (why : String)
+  deriving Inhabited
 
 def unmodelled : Unmodelled → String
   | .instruction => "the model has no such instruction"
