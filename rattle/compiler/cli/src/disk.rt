@@ -326,18 +326,19 @@ pub fn append_tail(path: &str, start: u64, bytes: &mut Vec<u8>) -> Result<(), St
     let read = append_from(path, start, bytes).map_err(|error| cannot("read", path, &error))?;
     // The file ends with its tail and then the tail's length. If it was cut short or changed since it was
     // read, what was just read is not that, and dropping eight bytes would drop some of the caller's.
-    let tail = match read.checked_sub(TAIL_LENGTH_BYTES) {
+    let matched = match read.checked_sub(TAIL_LENGTH_BYTES) {
         Some(tail) => match bytes.as_slice().last_chunk::<TAIL_LENGTH_BYTES>() {
-            Some(footer) if u64::from_le_bytes(*footer) == tail as u64 => Some(tail),
-            _ => None,
+            Some(footer) => u64::from_le_bytes(*footer) == tail as u64,
+            None => false,
         },
-        None => None,
+        None => false,
     };
-    let Some(tail) = tail else {
+    if !matched {
         bytes.truncate(first);
         return Err(damaged(path));
-    };
-    bytes.truncate(first + tail);
+    }
+    // The footer and the length of what was read agree, so the last eight bytes are the tail's length.
+    bytes.truncate(bytes.len().saturating_sub(TAIL_LENGTH_BYTES));
     Ok(())
 }
 
