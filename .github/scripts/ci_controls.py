@@ -312,8 +312,13 @@ CONTROLS = [
      'tree = git("rev-parse", head + "^{tree}", cwd=root)', "test_tree_checks.Merged",
      ("test_two_changes_that_are_green_apart_fail_together", "test_a_conflict_is_no_pass")),
     # A head that nobody reviewed runs its own scripts in the merge bot.
-    ("scripts/tree_checks.py", '        if reviewed:\n', '        if True:\n',
-     "test_tree_checks.Merged", "test_only_a_reviewed_head_runs_its_own_scripts"),
+    ("scripts/tree_checks.py", '        if not reviewed:\n', '        if False:\n',
+     "test_tree_checks.Merged", ("test_only_a_reviewed_head_runs_its_own_scripts", "test_only_a_reviewed_head_brings_the_code_its_scripts_load")),
+    # It loads the YAML reader that the head brings.
+    ("scripts/tree_checks.py", 'CODE = (SCRIPTS, "docs/templates/project-yaml/check_project_yaml.py")', 'CODE = (SCRIPTS, "docs/templates/project-yaml/no.py")',
+     "test_tree_checks.Code", "test_the_scripts_load_no_code_from_elsewhere"),
+    ("scripts/tree_checks.py", 'base, "--", *CODE, cwd=root)', 'base, "--", SCRIPTS, cwd=root)',
+     "test_tree_checks.Merged", "test_only_a_reviewed_head_brings_the_code_its_scripts_load"),
     # A check leaves the list, and its step in the workflow is still there.
     ("scripts/tree_checks.py", '    Check("names follow Rust", script("naming.py", "--check")),\n', "",
      "test_tree_checks.OneList.test_a_lesson_that_names_the_step_has_its_program_in_the_list",
