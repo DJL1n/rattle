@@ -45,8 +45,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 FILE = ROOT / ".github/rattle-compiler.json"
 STATES = ("waiting", "required")
-# A step that takes the compiler from the cache by itself.
-OWN_WAY = re.compile(r"uses: actions/cache[^\n]*\n(?: +[^\n]*\n)*? +path: rattle/build/rattle\n")
+# A step that takes the compiler from the cache by itself. A line that begins with a dash is the next step's.
+OWN_WAY = re.compile(r"uses: actions/cache[^\n]*\n(?:(?! *- ) [^\n]*\n)*? +path: rattle/build/rattle\n")
 WARN_DAYS = 21  # three weekly builds from source can still replace the pin
 BRANCH = "compiler-pin"
 JOB = "stack library tests, built with Rattle ({name})"  # as antt.yml names a part of the job
