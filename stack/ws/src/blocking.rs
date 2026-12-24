@@ -14,10 +14,22 @@
 //! `InvalidData` error, as is a stream that ends before a close; `close`
 //! sends our close and reads until the peer's, dropping messages that come
 //! in between (section 7.1.2), so both ends finish the closing handshake.
+//!
+//! `recv_piece` reads a message in pieces, for one that should not be held
+//! whole. **Its pieces are not a message until one with `last` has come: an
+//! error after the first pieces means the message never was.** It answers
+//! what `recv` answers; it gives `None` only for a close between messages,
+//! and a close or an end of the stream inside a message is an
+//! `UnexpectedEof` error; `recv` in the middle of such a message is an
+//! `InvalidInput` error that reads nothing and closes nothing;
+//! `skip_message` drops the rest of it, and `close` does that by itself. An
+//! error of the stream, a timeout too, leaves everything as it was, so the
+//! call can be made again; the socket never holds more than one piece and
+//! one read of the stream.
 
-use crate::close::CloseCode;
+use crate::close::{CloseCode, Error};
 use crate::connection::{Connection, State};
-use crate::decode::{Event, Message};
+use crate::decode::{Event, Message, Part, Piece};
 use crate::encode::SendError;
 use std::io::{self, ErrorKind, Read, Write};
 
@@ -63,7 +75,10 @@ impl<S: Read + Write> Socket<S> {
     }
 
     /// Waits for the next data message. `None` when the peer has closed and
-    /// our answer is sent, or when the connection was closed before.
+    /// our answer is sent, or when the connection was closed before. In the
+    /// middle of a message that `recv_piece` is reading it is an
+    /// `InvalidInput` error and reads nothing: finish that message, or call
+    /// `skip_message`.
     pub fn recv(&mut self) -> io::Result<Option<Message>> {
         loop {
             if matches!(self.connection.state(), State::Closed | State::CloseReceived) {
@@ -71,12 +86,7 @@ impl<S: Read + Write> Socket<S> {
             }
             let (used, event) = match self.connection.receive(&self.buffer) {
                 Ok(found) => found,
-                Err(error) => {
-                    if let Some(frame) = self.connection.fail(error) {
-                        let _ = self.write(&frame);
-                    }
-                    return Err(io::Error::new(ErrorKind::InvalidData, error.reason()));
-                }
+                Err(error) => return Err(self.fault(error)),
             };
             self.buffer.drain(..used);
             match event {
@@ -91,9 +101,59 @@ impl<S: Read + Write> Socket<S> {
         }
     }
 
+    /// **The pieces it gives are not a message until one with `last` has
+    /// come: an error after them means the message never was, and what was
+    /// done with them is to be undone.**
+    ///
+    /// Waits for the next piece of a data message, at most
+    /// `PieceLimits::max_piece` bytes (`Connection::with_pieces`), and
+    /// answers pings and the close on the way as `recv` does. `None` when
+    /// the peer has closed between two messages and our answer is sent, or
+    /// when the connection was closed before. Inside a message there is no
+    /// `None`: the peer's close there is answered and is an `UnexpectedEof`
+    /// error, as is the end of the stream; a fault of the peer is
+    /// `InvalidData`, as for `recv`. Whole messages and messages in pieces
+    /// may follow one another on a connection, but not inside one message:
+    /// see `recv` and `skip_message`.
+    ///
+    /// Part of #1793: a compressed message comes as one piece (`decode`).
+    pub fn recv_piece(&mut self) -> io::Result<Option<Piece>> {
+        loop {
+            if matches!(self.connection.state(), State::Closed | State::CloseReceived) {
+                return Ok(None);
+            }
+            let (used, part) = match self.connection.receive_piece(&self.buffer) {
+                Ok(found) => found,
+                Err(error) => return Err(self.fault(error)),
+            };
+            self.buffer.drain(..used);
+            match part {
+                Some(Part::Piece(piece)) => return Ok(Some(piece)),
+                Some(part) => {
+                    if let Some(frame) = self.connection.answer_part(&part) {
+                        self.write(&frame)?;
+                    }
+                    if matches!(part, Part::Cut(_)) {
+                        return Err(io::Error::new(ErrorKind::UnexpectedEof, "the peer closed in the middle of a message"));
+                    }
+                }
+                None => self.fill()?,
+            }
+        }
+    }
+
+    /// Gives up the message that is being read: the calls that follow read
+    /// the rest of it and drop it, and `recv` or `recv_piece` then gives the
+    /// next message. Between messages this does nothing.
+    pub fn skip_message(&mut self) {
+        self.connection.skip_message();
+    }
+
     /// Starts the closing handshake with `code` and `reason`, and reads
     /// until the peer's close comes. Nothing more is sent or given after it.
+    /// A message that was being read is given up.
     pub fn close(&mut self, code: CloseCode, reason: &str) -> io::Result<()> {
+        self.connection.skip_message();
         if self.connection.state() == State::Open {
             let frame = self.connection.close(code, reason).map_err(refused)?;
             self.write(&frame)?;
@@ -109,6 +169,19 @@ impl<S: Read + Write> Socket<S> {
             }
         }
         Ok(())
+    }
+
+    /// What a `receive` error is for the caller. A fault of the peer sends
+    /// its close frame; the caller's own mix of the two ways sends nothing
+    /// and leaves the connection as it was.
+    fn fault(&mut self, error: Error) -> io::Error {
+        if let Error::Misuse(reason) = error {
+            return io::Error::new(ErrorKind::InvalidInput, reason);
+        }
+        if let Some(frame) = self.connection.fail(error) {
+            let _ = self.write(&frame);
+        }
+        io::Error::new(ErrorKind::InvalidData, error.reason())
     }
 
     /// Reads more of the stream. Its end before a close is an error.
