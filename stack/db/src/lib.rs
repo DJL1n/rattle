@@ -13,22 +13,29 @@
 //!
 //! Owns: the values (`value`), SQL text to a statement (`parse`), running
 //! it on the tables in memory (`engine`), the aggregates and GROUP BY
-//! (`aggregate`), the file's bytes (`file`), and the file on the disk with
+//! (`aggregate`), joins and qualified names (`join`), the file's bytes (`file`), and the file on the disk with
 //! its commits (`store`). Never absorbs: a server or a network protocol
 //! (the `postgres` crate speaks to one).
 //!
 //! The properties it keeps, tested in `tests.rs`, `aggregate_tests.rs`,
-//! `analysis_tests.rs`, `having_tests.rs`, `expr_tests.rs` and `review_tests.rs`:
+//! `analysis_tests.rs`, `having_tests.rs`, `expr_tests.rs`, `join/tests.rs` and
+//! `review_tests.rs`:
 //! - SQL is CREATE TABLE (INTEGER and TEXT columns, PRIMARY KEY, NOT
 //!   NULL), DROP TABLE, INSERT, SELECT (WHERE, GROUP BY, HAVING, ORDER
 //!   BY, LIMIT, OFFSET, `count(*)`, `count(expr)` and the aggregates
 //!   `sum`, `avg`, `min` and `max` in the SELECT list, HAVING and ORDER
 //!   BY), UPDATE and DELETE; anything else, and anything after the
 //!   statement, is an error;
+//! - SELECT may `[INNER] JOIN ... ON` further tables, each known by its
+//!   alias or its name; a column may be written `t.col`, a plain name that
+//!   two tables have is an error even when no row is read, and the joins are
+//!   bounded in work (`MAX_JOIN_WORK`), width and rows;
 //! - values from the program go in only as `?` parameters, one for each,
 //!   and are data however they read;
 //! - typing is strict: a value that does not fit its column, a NULL in a
-//!   NOT NULL column and a repeated primary key are refused;
+//!   NOT NULL column and a repeated primary key are refused; a primary key is
+//!   indexed in memory, and inserts, updates, deletes and reopening keep it
+//!   in step;
 //! - NULL is unknown: a comparison with it is unknown and WHERE keeps only
 //!   rows whose condition is true; overflow and division by zero are
 //!   errors, never a wrong number;
@@ -57,6 +64,7 @@
 pub mod aggregate;
 pub mod engine;
 pub mod file;
+pub mod join;
 pub mod parse;
 pub mod store;
 pub mod value;
@@ -72,5 +80,7 @@ mod expr_tests;
 mod having_tests;
 #[cfg(test)]
 mod review_tests;
+#[cfg(test)]
+mod stress_tests;
 #[cfg(test)]
 mod tests;

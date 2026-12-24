@@ -95,7 +95,7 @@ What each option does:
 |---|---|
 | `--unproved` | Required. No proof step runs, and no verdict is written |
 | `--baseline` or `-O3` | One of them is required, since a dev build makes no code for Windows yet. `-O3` optimizes, and needs the library's bodies (below) |
-| `--target x86_64-windows` | The target. The default of every `rattle` is `x86_64-linux` |
+| `--target x86_64-windows` | The target. The default of every `rattle` is `x86_64-linux`. In `.rs` files `cfg(windows)` and `cfg(target_os = "windows")` hold for it |
 | `--library-crates`, `NAME=...rti` | The built standard library, as in [the Linux example](../README.md#building-without-proofs) |
 
 For `-O3`, `build` reads `NAME.rtb` in place of `NAME.rto`. `std\` has no such files, so make them once from the library's sources: `tests/windows/compiler/reference.sh` writes those as `lib\`, here `reference\lib\`.
@@ -140,7 +140,7 @@ Other pieces that run on Windows:
 
 ## Where to read more
 
-- [`rfcs/0000-windows-target.md`](../../rfcs/0000-windows-target.md): the plan, and why each default was chosen ([#16](https://github.com/openrattleorg/rattle/issues/16), [#294](https://github.com/openrattleorg/rattle/issues/294)).
+- [`rfcs/0190-windows-target.md`](../../rfcs/0190-windows-target.md): the plan, and why each default was chosen ([#16](https://github.com/openrattleorg/rattle/issues/16), [#294](https://github.com/openrattleorg/rattle/issues/294)).
 - [`REFERENCE.md`](REFERENCE.md#a-crate): `--target`, `link_windows` and `--image`; [how a program ends on Windows](REFERENCE.md#a-panic-aborts).
 - [`bootstrap/image/windows`](../bootstrap/image/windows/README.md): the DLL, and why its `Cargo.lock` is its own.
 - [`tests/windows`](../tests/windows/): one folder for each thing that is checked on a Windows machine.
