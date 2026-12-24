@@ -16,7 +16,9 @@
 //!   were added by someone on the path, to be read later as if they had
 //!   come encrypted (the class of CVE-2011-0411). Bytes that come a moment
 //!   later are read as TLS, which they are not, and the handshake fails;
-//! - An end of the connection without `close_notify` is an error.
+//! - An end of the connection without `close_notify` is an error: in the
+//!   handshake `Error::Tls`, after it the same `Error::Io` as over plain
+//!   TCP, since a reply says itself where it ends.
 
 use crate::smtp::Error;
 use std::io::{self, Read, Write};
@@ -86,8 +88,12 @@ pub(crate) fn is_starttls(line: &str) -> bool {
     line.split(' ').next().is_some_and(|word| word.eq_ignore_ascii_case("STARTTLS"))
 }
 
-/// The socket, bare or inside TLS. Every call stops at the deadline it is
-/// given; the client has one for the whole conversation.
+/// The most that ending a connection waits for the socket to take the
+/// `close_notify` of TLS.
+const END_WAIT: Duration = Duration::from_millis(100);
+
+/// The socket, bare or inside TLS. Reads and writes stop at the deadline
+/// they are given; the client has one for the whole conversation.
 pub(crate) enum Transport {
     Plain(TcpStream),
     Tls(Box<TlsStream<TcpStream>>),
@@ -176,11 +182,14 @@ impl Transport {
         Ok(())
     }
 
-    /// Ends the connection, with TLS's `close_notify` first (best effort).
+    /// Ends the connection, with TLS's `close_notify` first: best effort and
+    /// within `END_WAIT`, also when the deadline of the conversation has
+    /// passed.
     pub(crate) fn shut_down(&mut self) {
         let socket = match self {
             Transport::Plain(stream) => stream,
             Transport::Tls(stream) => {
+                stream.set_deadline(Some(Instant::now() + END_WAIT));
                 let _ = stream.close();
                 stream.get_mut()
             }
@@ -189,10 +198,12 @@ impl Transport {
     }
 
     /// What an `io::Error` of the connection means: a failure of TLS has its
-    /// own error, the rest is the socket's.
+    /// own error, the rest is the socket's. The end of the socket without a
+    /// `close_notify` is the socket's too: the stream still names it when a
+    /// later call fails for another reason, such as the deadline.
     fn failed(&self, e: io::Error) -> Error {
         if let Transport::Tls(stream) = self
-            && let Some(tls) = stream.error()
+            && let Some(tls @ tls::stream::Error::Failed(_)) = stream.error()
         {
             return Error::Tls(tls);
         }

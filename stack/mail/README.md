@@ -23,11 +23,11 @@ The mode has to fit the port: the client does not guess, and does not try the ot
 - **The certificate is always checked.** Its chain must lead to one of the roots you give, it must be valid now, and it must be for the host given to `Client::connect`, or for `Tls::server_name` when that is set. There is no default set of roots (the system's store is not read) and no setting that skips a check. An empty `Roots` trusts nothing.
 - **Never back to plain text.** A server that does not list `STARTTLS`, or refuses it, is `Error::NoTls`. A handshake that fails is `Error::Tls`. In each case only `EHLO` and `STARTTLS` have gone out in plain text: no password, no address, no message.
 - **What came before the handshake counts for nothing after it.** `EHLO` is sent again inside TLS. Of the first answer, only whether it lists `STARTTLS` is used, and replies are read one byte at a time, so no buffer can carry one over.
-- **Bytes after the `220` that answers `STARTTLS` are refused** with `Error::Protocol`, before the handshake starts. Someone on the path could add replies there, to be read later as if the server had sent them encrypted (the class of CVE-2011-0411).
-- An end of the connection without TLS's `close_notify` is an error (`Error::Tls(Truncated)`).
+- **Bytes after the `220` that answers `STARTTLS` are never read as SMTP.** Someone on the path could add replies there, to be read later as if the server had sent them encrypted (the class of CVE-2011-0411). Bytes that are there already when the `220` has been read are `Error::Protocol`, and no handshake starts. Bytes that come later are read as TLS, which they are not, so the handshake fails with `Error::Tls`.
+- An end of the connection without TLS's `close_notify` is an error: `Error::Tls(Truncated)` in the handshake, and after it the same `Error::Io` as without TLS.
 - TLS 1.3 only, with ChaCha20-Poly1305 or AES-128-GCM. A server that has only TLS 1.2 or only AES-256-GCM cannot be reached.
 
-A refusal of the greeting or of the first `EHLO` is `Error::Server` with the server's own code and text. With `STARTTLS` those come before the server has proved who it is.
+**A refusal before `STARTTLS` is not final.** A 4xx or 5xx in place of the greeting or to the first `EHLO` comes before the server has proved who it is, so anybody on the path can have sent it. It is `Error::RefusedBeforeTls` with the code and without the text, and `Error::code()` gives `None` for it. Don't give up a message because of it, not even after a 5xx.
 
 ## When a password is sent
 
@@ -80,8 +80,15 @@ options.tls = Some(Tls::starttls(std::sync::Arc::new(roots)));
 options.auth = Some(("alice".to_string(), password));
 let mut client = Client::connect("smtp.example.com", 587, options)?;
 client.send("alice@example.com", &["bob@example.com".to_string()], &bytes)?;
-client.quit()?;
+// The server has taken the message. An error of quit() does not change that.
+if let Err(error) = client.quit() {
+    eprintln!("sent, but the connection did not end in order: {error}");
+}
 ```
+
+## When `send` fails
+
+`Error::Server` and `Error::BadRequest` say that the server has not taken the message. After any other error (`Timeout`, `Io`, `Tls`, `Protocol`) nobody can tell: when the connection is cut or the time runs out after the end of the message was sent, the server may have taken it, and only its answer is missing. **Sending again can then deliver the message twice.** Set `Message::message_id` yourself and keep it for the second try, so that the copies can be told to be the same message.
 
 ## What it does not do
 
@@ -97,4 +104,4 @@ client.quit()?;
 
 `stack/test.sh mail`. They check the RFC 4648 base64 test vectors, base64 and quoted-printable wrapping, encoded-word limits and escaping, header folding, the message builder (required headers, MIME structure, injection refusal including attachment fields, line limits, boundary collisions), and the SMTP client against a fake server thread (full conversation, dot-stuffing, the DATA terminator, server error codes, address refusal, multiline replies, the AUTH PLAIN loopback rule).
 
-For TLS the fake server speaks TLS 1.3 with `tls::ServerConnection` and certificates that the tests make. In both modes they check a whole message, a wrong name, an unknown root, no roots, a forged and an expired certificate, a server that answers the handshake in plain text, and when a password may be sent. For `STARTTLS` they check a server that does not list it, one that refuses it, bytes after the `220`, and that what the server listed before the handshake decides nothing after it. `stack/controls.py mail` plants a bug in each of these guards and requires that its test fails.
+For TLS the fake server speaks TLS 1.3 with `tls::ServerConnection` and certificates that the tests make. In both modes they check a whole message, a wrong name, an unknown root, no roots, a forged and an expired certificate, a server that answers the handshake in plain text, the clean end of `quit`, and when a password may be sent. For `STARTTLS` they check a server that does not list it, one that refuses it, a refusal before it, bytes after the `220`, that a refused `EHLO` inside TLS is not made good by the one from before, and a server that sends a byte now and then. `stack/controls.py mail` plants a bug in each of these guards and requires that its test fails.

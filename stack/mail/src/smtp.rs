@@ -94,6 +94,12 @@ pub enum Error {
     /// The server refused a command. The code and the text are the
     /// server's own, with U+FFFD for bytes that are not UTF-8.
     Server(u16, String),
+    /// `STARTTLS` was asked for, and the greeting or the first `EHLO` was
+    /// refused with this code, 400 or more. That was before TLS, so the
+    /// server has not proved who it is and anybody on the path can have
+    /// sent it. Don't take it as final, not even a 5xx: it says nothing
+    /// about the message. The text of the reply is left out.
+    RefusedBeforeTls(u16),
     /// Our own check refused the call before anything was sent.
     BadRequest(&'static str),
     /// AUTH PLAIN was asked for but is not allowed: the connection is not
@@ -106,13 +112,14 @@ pub enum Error {
     NoTls,
     /// The encrypted connection failed: the certificate was refused (the
     /// name, the chain, the time, the signature), the server sent an alert
-    /// or something that is not TLS, or the connection was cut without
-    /// `close_notify`.
+    /// or something that is not TLS, or the connection was cut in the
+    /// handshake. (A cut after it is `Io`, as without TLS.)
     Tls(tls::stream::Error),
 }
 
 impl Error {
-    /// The server's code, when this is a server refusal.
+    /// The server's code, when this is a server refusal. A
+    /// `RefusedBeforeTls` is not one for sure, so it gives `None`.
     pub fn code(&self) -> Option<u16> {
         match self {
             Error::Server(code, _) => Some(*code),
@@ -129,6 +136,9 @@ impl std::fmt::Display for Error {
             Error::Io(k) => write!(f, "connection failed: {k}"),
             Error::Protocol(w) => write!(f, "protocol error: {w}"),
             Error::Server(code, text) => write!(f, "server said {code}: {text}"),
+            Error::RefusedBeforeTls(code) => {
+                write!(f, "refused with code {code} before TLS, by a server that had not proved who it is; this is not final")
+            }
             Error::BadRequest(w) => write!(f, "bad request: {w}"),
             Error::AuthNotAllowed => f.write_str(
                 "AUTH PLAIN is not allowed: the connection has no TLS, so the password would go in clear text, \
@@ -199,8 +209,8 @@ impl Client {
                 client.ehlo()?;
             }
             Some((TlsMode::StartTls, config)) => {
-                client.read_completion()?;
-                if !client.ehlo()? {
+                client.read_completion().map_err(before_tls)?;
+                if !client.ehlo().map_err(before_tls)? {
                     return Err(Error::NoTls);
                 }
                 client.starttls()?;
@@ -228,6 +238,12 @@ impl Client {
     /// `DATA` with the message bytes (dot-stuffed). Every CR and LF of
     /// `message` must be part of a CRLF. After a refusal of the server
     /// the transaction is reset, so the connection can send again.
+    ///
+    /// `Ok` says that the server has taken the message. `Error::Server` and
+    /// `Error::BadRequest` say that it has not. After any other error, such
+    /// as a timeout or a connection that was cut, nobody can tell: it may
+    /// have come between the end of the message and the server's answer to
+    /// it. Sending the message again can then deliver it twice.
     pub fn send(&mut self, from: &str, to: &[String], message: &[u8]) -> Result<(), Error> {
         check_address("MAIL FROM", from)?;
         for recipient in to {
@@ -273,7 +289,9 @@ impl Client {
         Ok(())
     }
 
-    /// Says `QUIT` and closes the connection.
+    /// Says `QUIT` and closes the connection. An error here says that the
+    /// connection did not end in order, and nothing about the messages: each
+    /// `send` that gave `Ok` was taken by the server.
     pub fn quit(mut self) -> Result<(), Error> {
         let result = self.command("QUIT").map(drop);
         self.stream.shut_down();
@@ -402,6 +420,14 @@ impl Client {
     /// Writes all of `bytes`, stopping at the deadline.
     fn write_all(&mut self, bytes: &[u8]) -> Result<(), Error> {
         self.stream.write_all(bytes, self.deadline)
+    }
+}
+
+/// A refusal that came before `STARTTLS`: its code, without its text.
+fn before_tls(error: Error) -> Error {
+    match error {
+        Error::Server(code, _) => Error::RefusedBeforeTls(code),
+        error => error,
     }
 }
 

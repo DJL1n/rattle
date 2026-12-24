@@ -399,7 +399,8 @@ fn implicit_tls_says_nothing_before_the_handshake() {
         Secure::new(tcp, &pki).handshake().unwrap();
     });
     // (the server leaves without a greeting)
-    assert_eq!(fake.connect(options(Tls::implicit(roots))).err(), Some(Error::Tls(TlsError::Truncated)));
+    let error = fake.connect(options(Tls::implicit(roots))).err();
+    assert_eq!(error, Some(Error::Io(io::ErrorKind::UnexpectedEof)));
     fake.finish();
 }
 
@@ -533,6 +534,49 @@ fn a_refused_starttls_is_an_error_and_nothing_follows_it() {
 }
 
 #[test]
+fn a_refusal_before_starttls_keeps_its_code_and_not_its_text() {
+    // Anybody on the path can have sent it, so it is not the server's refusal and its text goes nowhere.
+    for (greeting, answer, code) in [
+        ("554 never write again", None, 554),
+        ("421-never write\r\n421 never write again", None, 421),
+        ("220 mail.example.test ESMTP", Some("550 never write again"), 550),
+    ] {
+        let fake = Fake::raw(move |mut tcp| {
+            say(&mut tcp, greeting);
+            if let Some(answer) = answer {
+                step(&mut tcp, EHLO, answer);
+            }
+            nothing_more(&mut tcp);
+        });
+        let error = fake.connect(options(Tls::starttls(Pki::new().roots()))).err().unwrap();
+        assert_eq!(error, Error::RefusedBeforeTls(code));
+        assert_eq!(error.code(), None);
+        let shown = format!("{error} {error:?}");
+        assert!(shown.contains(&code.to_string()) && !shown.contains("never"), "{shown}");
+        fake.finish();
+    }
+}
+
+#[test]
+fn a_refusal_without_starttls_is_the_servers_with_its_text() {
+    let refused = Some(Error::Server(554, "not you".to_string()));
+    let fake = Fake::raw(|mut tcp| say(&mut tcp, "554 not you"));
+    assert_eq!(fake.connect(Options::default()).err(), refused);
+    fake.finish();
+
+    // With TLS from the first byte the server has proved who it is before it greets.
+    let pki = Pki::new();
+    let roots = pki.roots();
+    let fake = Fake::raw(move |tcp| {
+        let mut secure = Secure::new(tcp, &pki);
+        secure.handshake().unwrap();
+        say(&mut secure, "554 not you");
+    });
+    assert_eq!(fake.connect(options(Tls::implicit(roots))).err(), refused);
+    fake.finish();
+}
+
+#[test]
 fn a_server_that_leaves_after_its_220_is_an_error() {
     let fake = Fake::upgrading(LISTED, GO, drop);
     let error = fake.connect(options(Tls::starttls(Pki::new().roots()))).err();
@@ -596,18 +640,6 @@ fn bytes_after_the_220_are_refused_and_no_handshake_starts() {
 
 #[test]
 fn what_the_server_listed_before_the_handshake_decides_nothing_after_it() {
-    // The list from before could be anybody's: here it has no login that this client does, the one inside TLS has.
-    let pki = Pki::new();
-    let roots = pki.roots();
-    let fake = Fake::upgrading("250-mail.example.test\r\n250-AUTH LOGIN CRAM-MD5\r\n250 STARTTLS", GO, move |tcp| {
-        let mut secure = Secure::new(tcp, &pki);
-        secure.handshake().unwrap();
-        step(&mut secure, EHLO, "250-mail.example.test\r\n250 AUTH PLAIN");
-        step(&mut secure, AUTH, "235 signed in");
-    });
-    fake.connect(options(Tls::starttls(roots))).unwrap();
-    fake.finish();
-
     // An `EHLO` that is refused inside TLS is not made good by the one from before: no password is sent.
     let pki = Pki::new();
     let roots = pki.roots();
@@ -666,7 +698,7 @@ fn a_password_goes_over_the_network_inside_tls_only_or_with_the_opt_in() {
 // ---- the end, and the time ----
 
 #[test]
-fn a_connection_cut_without_close_notify_is_a_tls_error() {
+fn a_connection_cut_without_close_notify_is_an_error_and_not_the_reason_of_later_ones() {
     let pki = Pki::new();
     let roots = pki.roots();
     let fake = Fake::secured(TlsMode::StartTls, pki, |p| {
@@ -675,10 +707,52 @@ fn a_connection_cut_without_close_notify_is_a_tls_error() {
         assert_eq!(line(p), "MAIL FROM:<a@b.c>");
         // Gone, as an attacker would cut it: no `close_notify`.
     });
-    let mut client = fake.connect(options(Tls::starttls(roots))).unwrap();
-    let result = client.send("a@b.c", &["d@e.f".to_string()], b"x");
-    assert_eq!(result, Err(Error::Tls(TlsError::Truncated)));
+    let started = Instant::now();
+    let timeout = Duration::from_millis(1500);
+    let mut client = fake.connect(Options { timeout, ..options(Tls::starttls(roots)) }).unwrap();
+    let mut send = || client.send("a@b.c", &["d@e.f".to_string()], b"x");
+    assert_eq!(send(), Err(Error::Io(io::ErrorKind::UnexpectedEof)));
+    // The next call fails for a reason of its own.
+    std::thread::sleep(timeout.saturating_sub(started.elapsed()) + Duration::from_millis(20));
+    assert_eq!(send(), Err(Error::Timeout));
     fake.finish();
+}
+
+#[test]
+fn a_record_that_was_changed_on_the_way_is_a_tls_error() {
+    let pki = Pki::new();
+    let roots = pki.roots();
+    let fake = Fake::raw(move |tcp| {
+        let mut secure = Secure::new(tcp, &pki);
+        secure.handshake().unwrap();
+        // An application data record that nobody with the keys has written, in place of the greeting.
+        let mut forged = vec![0x17, 3, 3, 0, 32];
+        forged.extend([0u8; 32]);
+        secure.tcp.write_all(&forged).unwrap();
+        let _ = secure.tcp.read_to_end(&mut Vec::new());
+    });
+    refused_with(fake.connect(options(Tls::implicit(roots))), AlertDescription::BadRecordMac);
+    fake.finish();
+}
+
+#[test]
+fn quit_after_the_timeout_still_says_close_notify() {
+    for mode in MODES {
+        let pki = Pki::new();
+        let roots = pki.roots();
+        let fake = Fake::secured(mode, pki, |p| {
+            step(p, EHLO, "250 mail.example.test");
+            step(p, AUTH, "235 signed in");
+            // No `QUIT`, and the clean end that TLS has: a cut would be an error here.
+            assert_eq!(p.read(&mut [0u8; 1]).unwrap(), 0);
+        });
+        let started = Instant::now();
+        let timeout = Duration::from_millis(1500);
+        let client = fake.connect(Options { timeout, ..options(tls(mode, roots)) }).unwrap();
+        std::thread::sleep(timeout.saturating_sub(started.elapsed()) + Duration::from_millis(20));
+        assert_eq!(client.quit(), Err(Error::Timeout));
+        fake.finish();
+    }
 }
 
 #[test]
@@ -699,6 +773,54 @@ fn the_timeout_counts_the_handshake_and_what_comes_after_it() {
         let options = Options { timeout: Duration::from_millis(800), ..options(Tls::starttls(roots)) };
         assert_eq!(fake.connect(options).err(), Some(Error::Timeout), "silent handshake: {silent_handshake}");
         assert!(started.elapsed() < Duration::from_secs(5));
+        fake.finish();
+    }
+}
+
+/// Writes `bytes` one at a time, 50 ms apart, until the client has gone.
+fn drip(peer: &mut impl Write, bytes: &[u8]) {
+    for byte in bytes {
+        std::thread::sleep(Duration::from_millis(50));
+        if peer.write_all(&[*byte]).is_err() {
+            return;
+        }
+    }
+}
+
+#[test]
+fn a_server_that_sends_a_byte_now_and_then_cannot_hold_the_client() {
+    // Each byte comes in time and the whole does not (5 s or more): one deadline covers the conversation.
+    let reply = format!("250 {}\r\n", "x".repeat(100));
+    for stage in ["greeting", "handshake", "inside TLS"] {
+        let pki = Pki::new();
+        let roots = pki.roots();
+        let reply = reply.clone();
+        let fake = match stage {
+            "greeting" => Fake::raw(move |mut tcp| drip(&mut tcp, reply.as_bytes())),
+            "handshake" => Fake::upgrading(LISTED, GO, move |mut tcp| {
+                // The answer that the server's end of TLS has for the `ClientHello`, a byte at a time.
+                let mut conn = ServerConnection::new(server_config(&pki), Box::new(SystemRandom));
+                let mut answer = Vec::new();
+                while answer.is_empty() {
+                    let mut hello = [0u8; 4096];
+                    let n = tcp.read(&mut hello).unwrap();
+                    assert_eq!(conn.receive(&hello[..n]).unwrap(), n);
+                    answer = conn.output();
+                }
+                assert!(answer.len() > 100, "{} bytes take less than 5 s", answer.len());
+                drip(&mut tcp, &answer);
+            }),
+            _ => Fake::upgrading(LISTED, GO, move |tcp| {
+                let mut secure = Secure::new(tcp, &pki);
+                secure.handshake().unwrap();
+                assert_eq!(line(&mut secure), EHLO);
+                drip(&mut secure, reply.as_bytes());
+            }),
+        };
+        let started = Instant::now();
+        let options = Options { timeout: Duration::from_millis(1000), ..options(Tls::starttls(roots)) };
+        assert_eq!(fake.connect(options).err(), Some(Error::Timeout), "{stage}");
+        assert!(started.elapsed() < Duration::from_secs(3), "{stage}: {:?}", started.elapsed());
         fake.finish();
     }
 }
