@@ -22,11 +22,11 @@
 //! request's handler to finish needs more workers than it has waiting.
 
 use crate::{
-    closing, ends_at_close, pull, refusal, Call, Conn, Handle, Handler, Patience, Plain, Server, Shared, CONTINUE, MAX_BODY,
-    MAX_REQUESTS, MAX_UPGRADED, TIMEOUT,
+    closing, ends_at_close, parse_more, pull, refusal, sweep, Call, Conn, Drain, DrainPlace, End, Handle, Handler, Patience, Plain,
+    Server, Shared, CONTINUE, DRAIN_TIME, MAX_BODY, MAX_DRAIN, MAX_REQUESTS, MAX_UPGRADED, TIMEOUT,
 };
 use http::chunked::{self, Decoder};
-use http::request::{parse, Framing, Parsed};
+use http::request::{Framing, Parsed};
 use http::response::{Response, LAST_CHUNK};
 use http::router::{Found, Router};
 use runtime::net::TcpStream;
@@ -105,24 +105,24 @@ impl Server<Plain> {
     pub(crate) fn serve_async_with(self, router: Router<Handler>, config: AsyncConfig, patience: Patience) -> io::Result<()> {
         config.check()?;
         let Server { listener, shared, transport: _ } = self;
+        // One socket and one handle to it for every loop (on Windows a second handle can block a loop for ever, see
+        // `runtime::net::TcpListener`): each takes what comes, and the system hands a connection to one of them.
+        let listener = runtime::net::TcpListener::from_std(listener)?;
         let ctx = Arc::new(Ctx {
             router: Arc::new(router),
             shared: Arc::clone(&shared),
             workers: Workers::default(),
-            accepting: AtomicUsize::new(0),
-            loops: AtomicUsize::new(0),
+            accepting: AtomicUsize::new(config.loops),
+            loops: AtomicUsize::new(config.loops),
             fatal: Mutex::new(None),
             patience,
             config,
         });
-        // One socket for every loop: each takes what comes, and the system hands a connection to one of them.
-        let mut listeners = Vec::new();
-        for _ in 1..ctx.config.loops {
-            listeners.push(listener.try_clone()?);
-        }
-        listeners.push(listener);
+        // Before the first loop starts, so that a `stop` finds the gates of all of them or of none.
+        let gates: Vec<_> = (0..ctx.config.loops).map(|_| Arc::new(Gate::new())).collect();
+        shared.acceptors.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone_from(&gates);
         let mut loops = Vec::new();
-        let started = start_threads(&ctx, listeners, &mut loops);
+        let started = start_threads(&ctx, listener, gates, &mut loops);
         if let Err(error) = started {
             // Whatever started is stopped again, and the server is not left half running.
             shared.stopping.store(true, Ordering::SeqCst);
@@ -159,24 +159,22 @@ impl Server<Plain> {
     }
 }
 
-fn start_threads(ctx: &Arc<Ctx>, listeners: Vec<std::net::TcpListener>, loops: &mut Vec<std::thread::JoinHandle<()>>) -> io::Result<()> {
+fn start_threads(
+    ctx: &Arc<Ctx>,
+    listener: runtime::net::TcpListener,
+    gates: Vec<Arc<Gate>>,
+    loops: &mut Vec<std::thread::JoinHandle<()>>,
+) -> io::Result<()> {
     for index in 0..ctx.config.workers {
         let ours = Arc::clone(ctx);
         // (A worker is not joined: it may be in a handler that never ends, and `serve` need not wait for it.)
         start(ctx, format!("{}-work{index}", ctx.config.name), move || ours.workers.run())?;
     }
-    for (index, listener) in listeners.into_iter().enumerate() {
-        ctx.accepting.fetch_add(1, Ordering::SeqCst);
-        ctx.loops.fetch_add(1, Ordering::SeqCst);
+    // (The last loop gets the listener itself, so that it is closed when the loops have dropped theirs.)
+    let listeners = vec![listener; gates.len()];
+    for (index, (listener, gate)) in listeners.into_iter().zip(gates).enumerate() {
         let ours = Arc::clone(ctx);
-        match start(ctx, format!("{}-loop{index}", ctx.config.name), move || run_loop(ours, listener)) {
-            Ok(thread) => loops.push(thread),
-            Err(error) => {
-                ctx.accepting.fetch_sub(1, Ordering::SeqCst);
-                ctx.loops.fetch_sub(1, Ordering::SeqCst);
-                return Err(error);
-            }
-        }
+        loops.push(start(ctx, format!("{}-loop{index}", ctx.config.name), move || run_loop(ours, listener, gate))?);
     }
     Ok(())
 }
@@ -210,7 +208,8 @@ struct Ctx {
     router: Arc<Router<Handler>>,
     shared: Arc<Shared>,
     workers: Workers,
-    /// Loops whose accept task has not ended, and loops that have not ended.
+    /// Loops whose accept task has not ended, and loops that have not ended (from the start, one that is not running
+    /// yet as well).
     accepting: AtomicUsize,
     loops: AtomicUsize,
     /// The first error that ended an accept task for good.
@@ -246,7 +245,7 @@ pub(crate) struct Gate {
 }
 
 impl Gate {
-    fn new() -> Gate {
+    pub(crate) fn new() -> Gate {
         Gate { cut: AtomicBool::new(false), waker: Mutex::new(None), socket: Mutex::new(None) }
     }
 
@@ -291,7 +290,7 @@ enum Stop {
 /// stopping, first.
 async fn guarded<T>(gate: &Gate, stopping: Option<&AtomicBool>, until: Option<Instant>, fut: impl Future<Output = T>) -> Result<T, Stop> {
     let mut fut = std::pin::pin!(fut);
-    let mut timer = std::pin::pin!(until.map(runtime::sleep_until));
+    let mut timer = until.map(runtime::sleep_until);
     std::future::poll_fn(move |cx| {
         // The waker first, then the flags: a cut that comes in between has set its flag before it wakes.
         gate.register(cx.waker());
@@ -304,8 +303,8 @@ async fn guarded<T>(gate: &Gate, stopping: Option<&AtomicBool>, until: Option<In
         if stopping.is_some_and(|flag| flag.load(Ordering::SeqCst)) {
             return Poll::Ready(Err(Stop::Stopping));
         }
-        if let Some(timer) = timer.as_mut().as_pin_mut() {
-            if timer.poll(cx).is_ready() {
+        if let Some(timer) = &mut timer {
+            if std::pin::Pin::new(timer).poll(cx).is_ready() {
                 return Poll::Ready(Err(Stop::Timeout));
             }
         }
@@ -454,9 +453,7 @@ impl Drop for Booking {
     }
 }
 
-fn run_loop(ctx: Arc<Ctx>, listener: std::net::TcpListener) {
-    let gate = Arc::new(Gate::new());
-    ctx.shared.acceptors.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(Arc::clone(&gate));
+fn run_loop(ctx: Arc<Ctx>, listener: runtime::net::TcpListener, gate: Arc<Gate>) {
     let ended = Arc::new(AtomicBool::new(false));
     let ran = catch_unwind(AssertUnwindSafe(|| runtime::block_on(loop_main(&ctx, listener, gate, &ended))));
     if ran.is_err() {
@@ -469,18 +466,13 @@ fn run_loop(ctx: Arc<Ctx>, listener: std::net::TcpListener) {
     }
 }
 
-async fn loop_main(ctx: &Arc<Ctx>, listener: std::net::TcpListener, gate: Arc<Gate>, ended: &AtomicBool) {
+async fn loop_main(ctx: &Arc<Ctx>, listener: runtime::net::TcpListener, gate: Arc<Gate>, ended: &AtomicBool) {
     let live = Rc::new(Live::default());
-    match runtime::net::TcpListener::from_std(listener) {
-        Ok(listener) => {
-            let result = accept_connections(ctx, &listener, &gate, &live).await;
-            // Closed before anyone is told: from here on a new connection is refused by the system.
-            drop(listener);
-            if let Err(error) = result {
-                ctx.fail(error);
-            }
-        }
-        Err(error) => ctx.fail(error),
+    let result = accept_connections(ctx, &listener, &gate, &live).await;
+    // Closed before anyone is told: once the last loop is here, a new connection is refused by the system.
+    drop(listener);
+    if let Err(error) = result {
+        ctx.fail(error);
     }
     ctx.accept_ended(ended);
     drained(&live).await;
@@ -499,12 +491,38 @@ fn injected(shared: &Shared) -> Option<io::Error> {
     None
 }
 
-/// Turns a connection away at once with a short answer. (It fits in the empty buffer of a new socket, so one
-/// attempt that does not wait is enough, and no slow reader can hold the loop.)
-fn turn_away(stream: TcpStream, response: Response) {
-    if let Ok(socket) = stream.into_std() {
-        if socket.set_nonblocking(true).is_ok() {
-            let _ = (&socket).write(&closing(response).to_bytes());
+/// Turns a connection away with a short answer. (It fits in the empty buffer of a new socket, so one attempt that
+/// does not wait is enough, and no slow reader can hold the loop.) The connection is drained by a task of its own,
+/// or only swept when `MAX_DRAINS` are being drained already.
+fn turn_away(shared: &Arc<Shared>, live: &Rc<Live>, socket: std::net::TcpStream, response: Response) {
+    if socket.set_nonblocking(true).is_err() {
+        return;
+    }
+    let _ = (&socket).write(&closing(response).to_bytes());
+    let Some(place) = DrainPlace::take(shared) else { return sweep(&socket) };
+    let Ok(stream) = TcpStream::from_std(socket) else { return };
+    let live = LiveGuard::new(live);
+    runtime::spawn(async move {
+        let _live = live;
+        // (No stop can cut it, since it is not among the open ones; it ends by itself a tick after a stop.)
+        drain(&stream, &Gate::new(), &place.0.stopping, Drain::new(DRAIN_TIME, MAX_DRAIN)).await;
+    });
+}
+
+/// Ends a connection after its last answer, as `Drain` says; a cut ends it at once.
+pub(crate) async fn drain(stream: &TcpStream, gate: &Gate, stopping: &AtomicBool, mut drain: Drain) {
+    if stream.shutdown(How::Write).is_err() {
+        return;
+    }
+    let mut chunk = vec![0u8; 4096];
+    while let Some(wait) = drain.wait(stopping.load(Ordering::SeqCst)) {
+        let most = drain.left.min(chunk.len());
+        // (A stop that `drain` has seen does not end the wait a second time.)
+        let unseen = (!drain.stopping).then_some(stopping);
+        match guarded(gate, unseen, Some(Instant::now() + wait), stream.read(&mut chunk[..most])).await {
+            Ok(Ok(0) | Err(_)) | Err(Stop::Cut) => return,
+            Ok(Ok(n)) => drain.left -= n,
+            Err(Stop::Timeout | Stop::Stopping) => {}
         }
     }
 }
@@ -545,12 +563,16 @@ async fn accept_connections(ctx: &Arc<Ctx>, listener: &runtime::net::TcpListener
         let mut state = shared.state();
         if shared.stopping() {
             drop(state);
-            turn_away(stream, Response::text(503, "shutting down"));
+            if let Ok(socket) = stream.into_std() {
+                turn_away(shared, live, socket, Response::text(503, "shutting down"));
+            }
             return Ok(());
         }
         if state.open.saturating_sub(state.switched) >= ctx.config.max_connections {
             drop(state);
-            turn_away(stream, Response::text(503, "busy"));
+            if let Ok(socket) = stream.into_std() {
+                turn_away(shared, live, socket, Response::text(503, "busy"));
+            }
             continue;
         }
         let id = state.next;
@@ -600,18 +622,25 @@ impl Io {
     }
 }
 
-async fn connection(ctx: Arc<Ctx>, stream: TcpStream, gate: Arc<Gate>, peer: Option<SocketAddr>, mut booking: Booking, _live: LiveGuard) {
+async fn connection(ctx: Arc<Ctx>, stream: TcpStream, gate: Arc<Gate>, peer: Option<SocketAddr>, mut booking: Booking, live: LiveGuard) {
     let io = Io { stream, gate, ctx, peer };
     // A client that hangs up early is its own problem, not ours.
-    if let Ok(Some((response, early))) = run(&io, &mut booking).await {
-        hand_over(io, booking, response, early);
+    match run(&io, &mut booking).await {
+        Ok(End::Switch(response, early)) => hand_over(io, booking, response, early, &live.0),
+        // (It keeps its place meanwhile: the booking is dropped at the end.)
+        Ok(End::Answered) => {
+            // (A stop wakes this task, so it need not look every tick.)
+            let limits = Drain { tick: DRAIN_TIME, ..Drain::new(DRAIN_TIME, MAX_DRAIN) };
+            drain(&io.stream, &io.gate, &io.ctx.shared.stopping, limits).await;
+        }
+        Ok(End::Quiet) | Err(_) => {}
     }
 }
 
 /// Gives the socket of a `101` to the code that serves the new protocol, on a thread of its own: that code
 /// reads and writes with blocking calls and may take hours, so it is not for an event loop or a worker. The
 /// head is written there too. The connection keeps its place in the count until that code returns.
-fn hand_over(io: Io, booking: Booking, response: Response, early: Vec<u8>) {
+fn hand_over(io: Io, booking: Booking, response: Response, early: Vec<u8>, live: &Rc<Live>) {
     let Io { stream, gate, ctx, .. } = io;
     let Ok(socket) = stream.into_std() else { return };
     // The new protocol waits as long as it likes for the peer; a write still may not hang.
@@ -634,49 +663,55 @@ fn hand_over(io: Io, booking: Booking, response: Response, early: Vec<u8>) {
         }
         if let Some(then) = then {
             // A panic there ends this connection, not the count of open ones, which `stop` waits on.
-            let _ = catch_unwind(AssertUnwindSafe(move || then(socket, early)));
+            let _ = catch_unwind(AssertUnwindSafe(move || then(Box::new(socket), early)));
         }
     };
-    if std::thread::Builder::new().name(format!("{}-switch", ctx.config.name)).spawn(job).is_err() {
+    if switch_thread(&ctx, job).is_err() {
         // No thread to serve it: tell the client, as for a full house. (The job, with the connection's place, is gone.)
-        if spare.set_nonblocking(true).is_ok() {
-            let _ = (&spare).write(&closing(Response::text(503, "busy")).to_bytes());
-        }
+        turn_away(&ctx.shared, live, spare, Response::text(503, "busy"));
     }
 }
 
-/// A connection handed over by a `101`: the answer, and the bytes read past the request.
-type Switch = (Response, Vec<u8>);
+/// Starts the thread of a switched connection, unless the test seam says that there is none.
+fn switch_thread(ctx: &Ctx, job: impl FnOnce() + Send + 'static) -> io::Result<()> {
+    #[cfg(test)]
+    if ctx.shared.fail_switches.load(Ordering::SeqCst) {
+        return Err(ErrorKind::WouldBlock.into());
+    }
+    std::thread::Builder::new().name(format!("{}-switch", ctx.config.name)).spawn(job).map(drop)
+}
 
 /// One connection's requests, one after the other, as `run` of `lib.rs`.
-async fn run(io: &Io, booking: &mut Booking) -> io::Result<Option<Switch>> {
+async fn run(io: &Io, booking: &mut Booking) -> io::Result<End<Response>> {
     let mut buffer = Vec::new();
     for served in 1..=MAX_REQUESTS {
-        let Some(answer) = answer(io, &mut buffer).await? else { return Ok(None) };
+        let Some(answer) = answer(io, &mut buffer).await? else { return Ok(End::Quiet) };
         let keep = answer.keep && served < MAX_REQUESTS && !io.ctx.shared.stopping();
         let keep = keep && !ends_at_close(&answer.response, answer.head);
         if answer.response.is_switching() {
             let refusal = match () {
                 _ if !keep || answer.head => Response::text(503, "cannot switch protocols now"),
                 _ if !reserve(&io.ctx.shared, booking) => Response::text(503, "too many switched connections"),
-                _ => return Ok(Some((answer.response, buffer))),
+                _ => return Ok(End::Switch(answer.response, buffer)),
             };
-            io.put(&closing(refusal).to_bytes()).await?;
-            return Ok(None);
+            // A refused switch still answers a `HEAD` with no body.
+            let refusal = closing(refusal);
+            io.put(&if answer.head { refusal.to_head_bytes() } else { refusal.to_bytes() }).await?;
+            return Ok(End::Answered);
         }
         let response = if keep { answer.response } else { closing(answer.response) };
         if response.is_streamed() {
             if !send_streamed(io, &response, answer.head).await? || !keep {
-                return Ok(None);
+                return Ok(End::Answered);
             }
             continue;
         }
         io.put(&if answer.head { response.to_head_bytes() } else { response.to_bytes() }).await?;
         if !keep {
-            return Ok(None);
+            break;
         }
     }
-    Ok(None)
+    Ok(End::Answered)
 }
 
 /// Takes one of the places of `MAX_UPGRADED`, which the connection's booking gives back.
@@ -720,8 +755,9 @@ async fn answer(io: &Io, buffer: &mut Vec<u8>) -> io::Result<Option<Answer>> {
         }
     }
     let mut chunk = vec![0u8; 4096];
+    let mut seen = 0;
     let (request, used) = loop {
-        match parse(buffer) {
+        match parse_more(buffer, &mut seen) {
             Ok(Parsed::Done(request, used)) => break (request, used),
             Ok(Parsed::Incomplete) => {}
             Err(refused) => return end(refusal(refused)),
@@ -738,6 +774,10 @@ async fn answer(io: &Io, buffer: &mut Vec<u8>) -> io::Result<Option<Answer>> {
     let keep = framing == Framing::Length(0) && !request.wants_close();
     let head = request.method == "HEAD";
     let answer = |response| Ok(Some(Answer { response, head, keep }));
+    // Past the parsing, an error still answers a `HEAD` with no body; the connection closes, since the body
+    // was not read in full or the handler panicked. `end` above is only for errors before the method could be
+    // read.
+    let failed = |response| Ok(Some(Answer { response, head, keep: false }));
     if length > MAX_BODY {
         return Ok(Some(Answer { response: Response::text(413, "body too large"), head, keep: false }));
     }
@@ -757,7 +797,7 @@ async fn answer(io: &Io, buffer: &mut Vec<u8>) -> io::Result<Option<Answer>> {
     let body = if framing == Framing::Chunked {
         match read_chunked(io, buffer, &mut chunk, deadline).await? {
             Ok(body) => body,
-            Err(response) => return end(response),
+            Err(response) => return failed(response),
         }
     } else {
         let mut body = std::mem::take(buffer);
@@ -766,7 +806,7 @@ async fn answer(io: &Io, buffer: &mut Vec<u8>) -> io::Result<Option<Answer>> {
             let want = (length - body.len()).min(chunk.len());
             let n = io.read(&mut chunk[..want], deadline).await?;
             if n == 0 {
-                return end(Response::text(400, "the body ended early"));
+                return failed(Response::text(400, "the body ended early"));
             }
             body.extend_from_slice(&chunk[..n]);
         }
@@ -789,7 +829,7 @@ async fn answer(io: &Io, buffer: &mut Vec<u8>) -> io::Result<Option<Answer>> {
             let response = if version == (1, 0) { response.until_close() } else { response };
             Ok(Some(Answer { response, head, keep: !wants_close }))
         }
-        None => end(Response::text(500, "internal server error")),
+        None => failed(Response::text(500, "internal server error")),
     }
 }
 
