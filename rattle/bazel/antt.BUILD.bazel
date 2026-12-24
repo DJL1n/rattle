@@ -146,6 +146,11 @@ SHARED_FILES = {
 cargo_build_script(
     name = "antt_cli_build_script",
     srcs = ["crates/antt-cli/build.rs"],
+    build_script_env = {
+        # As for antt_elab_build_script: rules_rust puts the runfiles folder in it,
+        # while build.rs expects this crate's own folder (with its templates/).
+        "CARGO_MANIFEST_DIR": "external/%s/crates/antt-cli" % repo_name(),
+    },
     crate_root = "crates/antt-cli/build.rs",
     data = glob(["crates/antt-cli/templates/**"]),
     edition = "2024",
