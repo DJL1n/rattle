@@ -192,12 +192,13 @@ _IN_SOURCES = "a build reads only the files of the project: put what it leads to
 
 
 def read_json(path):
+    """What a JSON file holds, for a caller that says itself what is wrong with it."""
     with open(path, "rb") as f:
         return json.load(f)
 
 
-def _manifest_json(path):
-    """The JSON object at PATH, or die with the file and what is wrong."""
+def _json_object(path):
+    """The JSON object at PATH, as every manifest is, or die with the file and what is wrong."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
@@ -231,7 +232,7 @@ def package_manifest(folder):
     folder = Path(folder)
     bt = folder / MANIFEST
     if bt.exists():
-        return _manifest_json(bt), False
+        return _json_object(bt), False
     rt = folder / "rattle.toml"
     if not rt.exists():
         die("no %s and no rattle.toml in %s — write a %s (a package: its name, version and "
@@ -360,12 +361,21 @@ def cmd_pack(args):
     print("  upload it to a release, then: cargo rattle add <its-url>")
 
 
+def read_program():
+    """(./Rattle.json, what it holds, with an object `packages`) for `add`, or die. A file that
+    is not there yet holds nothing."""
+    prog = Path.cwd() / PROGRAM_MANIFEST
+    program = _json_object(prog) if prog.exists() else {}
+    if type(program.setdefault("packages", {})) is not dict:
+        die("`packages` of %s has to be an object" % prog)
+    return prog, program
+
+
 def write_program_entry(name, entry):
     """Put `entry` into the `packages` of ./Rattle.json under `name`, as `add` does."""
-    prog = Path.cwd() / PROGRAM_MANIFEST
-    prog_manifest = read_json(prog) if prog.exists() else {"packages": {}}
-    prog_manifest.setdefault("packages", {})[name] = entry
-    write_own(prog, prog.parent, json.dumps(prog_manifest, indent=2) + "\n")
+    prog, program = read_program()
+    program["packages"][name] = entry
+    write_own(prog, prog.parent, json.dumps(program, indent=2) + "\n")
 
 
 def add_from_index(args):
@@ -409,17 +419,12 @@ def add_from_index(args):
           "the build checks the archive against this sha256" % PROGRAM_MANIFEST)
 
 
-def refuse_add_at_workspace_root():
+def refuse_add_here():
     """`add` writes `packages` into the manifest here, and a workspace root holds only
-    `workspace`: refuse before the package is resolved or the manifest is changed."""
-    prog = Path.cwd() / PROGRAM_MANIFEST
-    if not prog.is_file():
-        return
-    try:
-        data = read_json(prog)
-    except (OSError, ValueError):
-        return  # the command that reads it reports what is wrong with it
-    if type(data) is dict and "workspace" in data:
+    `workspace`: refuse that, and a manifest that cannot take an entry, before the package is
+    fetched or the manifest is changed."""
+    prog, program = read_program()
+    if "workspace" in program:
         die("%s is a workspace root: run `cargo rattle add` in a member folder" % prog)
 
 
@@ -431,7 +436,7 @@ def cmd_add_any(args):
         die("add takes --git URL or --path DIR, and one of the two")
     if args.git is None and (args.url is None) == (args.path is None):
         die("add takes the archive's URL, or --path DIR for a folder, and one of the two")
-    refuse_add_at_workspace_root()
+    refuse_add_here()
     if args.git is not None:
         return add_from_git(args)
     if args.path is not None:
@@ -457,10 +462,7 @@ def add_folder(given):
         die("%s is the folder of the program itself" % folder)
     if not file.is_file():
         die("%s has no %s, which a build reads from a package's folder" % (folder, MANIFEST))
-    try:
-        manifest = read_json(file)
-    except (OSError, ValueError) as e:
-        die("%s is not valid JSON: %s" % (file, e))
+    manifest = _json_object(file)
     name = _text_field(manifest, "name", file)
     version = _text_field(manifest, "version", file)
     if not _NAME_OK.match(name):
@@ -475,13 +477,7 @@ def add_folder(given):
         die("%s is on another drive than %s, and an entry holds a relative path"
             % (folder, here))
 
-    prog = here / PROGRAM_MANIFEST
-    try:
-        program = read_json(prog) if prog.exists() else {}
-    except (OSError, ValueError) as e:
-        die("%s is not valid JSON: %s" % (prog, e))
-    if type(program) is not dict or type(program.setdefault("packages", {})) is not dict:
-        die("%s has to be a JSON object, and its `packages` too" % prog)
+    prog, program = read_program()
     old = program["packages"].get(name)
     new = {"version": version, "path": path}
     if old == new:
@@ -489,7 +485,7 @@ def add_folder(given):
         return
     behind = _others_in_workspace(here, folder, name, new, old is not None)
     program["packages"][name] = new
-    write_own(prog, here, json.dumps(program, indent=2) + "\n")
+    write_own(prog, prog.parent, json.dumps(program, indent=2) + "\n")
     print("cargo rattle: added %s %s (%s)" % (name, version, path))
     if type(old) is dict:
         print("  it replaces %s %s (%s) for every package that uses it"
@@ -560,11 +556,7 @@ def cmd_add(args):
     if problem:
         die("the manifest inside names %s %s, and %s" % (q(name), q(version), problem))
 
-    prog = Path.cwd() / PROGRAM_MANIFEST
-    prog_manifest = read_json(prog) if prog.exists() else {"packages": {}}
-    prog_manifest.setdefault("packages", {})[name] = {
-        "version": version, "url": url, "sha256": digest}
-    write_own(prog, prog.parent, json.dumps(prog_manifest, indent=2) + "\n")
+    write_program_entry(name, {"version": version, "url": url, "sha256": digest})
     print("cargo rattle: added %s %s" % (name, version))
     print("  sha256: %s" % digest)
     print("  wrote the entry into %s; Bazel fetches the archive and checks the"
@@ -772,7 +764,7 @@ def _read_root_manifest(folder):
         die("%s is not a folder" % folder)
     path = folder / MANIFEST
     if path.exists():
-        return _manifest_json(path), path
+        return _json_object(path), path
     if (folder / "rattle.toml").exists():
         return package_manifest(folder)[0], folder / "rattle.toml"
     die("no %s and no rattle.toml in %s" % (MANIFEST, folder))
@@ -922,16 +914,6 @@ class Workspace:
     def __init__(self, root, members, default, excluded):
         self.root, self.members = root, members
         self.default, self.excluded = default, excluded
-
-
-def _json_object(path):
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as e:
-        die("%s is not valid JSON: %s" % (path, e))
-    if type(data) is not dict:
-        die("%s is not a JSON object" % path)
-    return data
 
 
 def _member_pattern(text, key, where):
@@ -3587,8 +3569,8 @@ def _test_packages(args):
         folders = [package] if package else []
     kept = []
     for folder in folders:
-        manifest = read_json(folder / MANIFEST)
-        if type(manifest) is dict and "crates" in manifest and (folder / "tests").is_dir():
+        manifest = _json_object(folder / MANIFEST)
+        if "crates" in manifest and (folder / "tests").is_dir():
             kept.append(folder)
     return kept
 
@@ -4062,8 +4044,7 @@ def package_root(start):
 
 def doc_crates(package):
     """(name, root file, direct dependencies) of each library crate of a package, by name."""
-    manifest = read_json(package / MANIFEST)
-    crates = manifest.get("crates") if type(manifest) is dict else None
+    crates = _json_object(package / MANIFEST).get("crates")
     if type(crates) is not dict:
         return []
     found = []
@@ -6293,12 +6274,7 @@ def target_root(project, args):
 
 def load_project(args):
     file = find_manifest(getattr(args, "manifest_path", None))
-    try:
-        manifest = json.loads(file.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as e:
-        die("%s is not readable: %s" % (file, e))
-    if type(manifest) is not dict:
-        die("%s is not a JSON object" % file)
+    manifest = _json_object(file)
     name, version = manifest.get("name"), manifest.get("version")
     if "crates" not in manifest:
         die("%s has no `crates`: it is a program's list of packages, which Bazel builds, and "
