@@ -13656,7 +13656,7 @@ fn a_record_is_found_by_its_fields() {
 
 record Tagged : Type 0 where
   one : Request
-  colour : Color
+  color : Color
 
 abbrev fires : Request → Bool
 fires r = r.force && not r.dry
@@ -13670,7 +13670,7 @@ a_rule = grind
 later : (b : Bool) × (r : Request) × ((b && fires r) ≡ true)
 later = grind
 
-inside : (p : Tagged) × ((fires p.one) ≡ true) × (code p.colour ≡ 2)
+inside : (p : Tagged) × ((fires p.one) ≡ true) × (code p.color ≡ 2)
 inside = grind
 
 either_way : ((r : Request) × (fires r ≡ true)) ⊎ ((r : Request) → fires r ≡ false)
