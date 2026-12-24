@@ -84,7 +84,7 @@ class Needed(unittest.TestCase):
             "win-model/win-user/antt/A.antt", "x86-model/x86/C.antt"), [])
 
     def test_a_file_for_another_platform_is_read_by_no_proof(self):
-        for name in ("os.windows.rt", "path/keys.windows.rt", "os.macos.rt"):
+        for name in ("os.windows.rt", "path/keys.windows.rt", "os.wasm.rt", "os.macos.rt"):
             self.assertEqual(self.needs(f"rattle/library/std/src/{name}"), [], name)
         self.assertEqual(self.needs("rattle/library/std/src/windows.rt"), ["library/std"])
 
@@ -245,7 +245,7 @@ class RealTree(unittest.TestCase):
         self.assertLess({"library/std", "logic/checker", "logic/linux/host", "compiler/lemmas", "antt"}, reached)
         for path in self.paths:
             package = self.tree.package(path)
-            if package and package[0] in reached and L.READ.fullmatch(package[1]) and not path.endswith(".windows.rt"):
+            if package and package[0] in reached and L.READ.fullmatch(package[1]) and not L.OTHER_PLATFORM.search(path):
                 seen.add(package[0])
                 if not self.tree.needs([path])[0]:
                     silent.append(path)
@@ -287,12 +287,13 @@ class RealTree(unittest.TestCase):
             logic = ("bazel", "logic") if crate == L.STD else ("compiler", "logic")
             self.assertIn(library, self.libraries(*logic))
 
-    def test_only_windows_has_files_of_its_own_and_the_reference_says_that_no_proof_reads_them(self):
+    def test_the_reference_says_which_platforms_have_files_of_their_own_and_that_no_proof_reads_them(self):
         others = {L.OTHER_PLATFORM.search(it)[0] for it in self.paths if L.OTHER_PLATFORM.search(it)}
-        self.assertEqual(others, {".windows.rt"})
+        self.assertEqual(others, {".wasm.rt", ".windows.rt"})
         said = text_of("rattle/docs/REFERENCE.md")
-        self.assertIn("For Linux a `.windows.rt` file is never read.", said)
-        self.assertIn("A step that makes or checks a proof refuses `--target x86_64-windows`", said)
+        self.assertIn("For Linux a `.windows.rt` file is never read. For WebAssembly the same holds of `NAME.wasm.rt`, and each target "
+                      "reads only its own files.", said)
+        self.assertIn("A step that makes or checks a proof refuses both targets", said)
 
     def test_prove_crates_can_take_every_crate(self):
         self.assertLess({"library/std", "library/core", "compiler/cli", "compiler/cli/rattle", "compiler/typeck"},
@@ -479,6 +480,19 @@ class Verdict(unittest.TestCase):
         groups = prove_crates.machines(re.search(r'crates="(.*)"', command)[1])
         self.assertEqual(len(groups), L.MACHINES)
         self.assertEqual(sorted(it for group in groups for it in group), crates)
+
+    def test_crates_too_long_for_one_run_are_split_between_runs(self):
+        crates = [f"compiler/backend/passes/number-{i}/executable" for i in range(25)]
+        text = (L.ROOT / ".github/workflows/prove-crates.yml").read_text()
+        group = re.search(r"^concurrency:\n  group: (.*)$", text, re.M)[1]
+        found = []
+        for command in L.commands(crates, HEAD, MAIN, "o/r", False):
+            asked = re.search(r'crates="(.*)"', command)[1]
+            name = group.replace("${{ inputs.commit }}", HEAD).replace("${{ inputs.crates }}", asked)
+            self.assertNotIn("${{", name)
+            self.assertLessEqual(len(name), 400)  # GitHub's limit
+            found += [it for machine in prove_crates.machines(asked) for it in machine]
+        self.assertEqual(sorted(found), sorted(crates))
 
     def test_a_forks_commit_gets_commands_that_do_not_run_on_main(self):
         out = self.judged([], fork=True)[1]

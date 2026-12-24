@@ -36,9 +36,101 @@ SWEEP = "workflows/ci-sweep.yml"
 S = "scripts/ci_slots.py"
 N = "scripts/nightly.py"
 
+RC = "scripts/rattle_compiler.py"
+
 CHECKER = "../docs/templates/project-yaml/check_project_yaml.py"
 
 CONTROLS = [
+    # A pull request's own upload, named like main's, is taken for the compiler.
+    (RC, 'and run.get("head_branch") == "main"', 'and run.get("head_branch")',
+     "test_rattle_compiler", "test_only_an_artifact_of_a_run_on_main_of_this_repository_counts"),
+    (RC, ' and run.get("head_repository_id") == run.get("repository_id")):', "):",
+     "test_rattle_compiler", "test_only_an_artifact_of_a_run_on_main_of_this_repository_counts"),
+    # Any bytes that came down are run.
+    (RC, "if found != sha256:", "if not found:",
+     "test_rattle_compiler", "test_other_bytes_than_the_named_ones_are_refused_before_anything_runs"),
+    # A machine with no compiler of its own gets another system's.
+    (RC, 'if (row["system"], row["machine"]) == (system, machine):', 'if row["system"] == system:',
+     "test_rattle_compiler", "test_a_system_with_no_compiler_is_an_error_and_never_another_compiler"),
+    # A row that still waits is asked of every merge.
+    (RC, ' for row in data.get("targets", []) if row.get("state") == "required"]', ' for row in data.get("targets", [])]',
+     "test_rattle_compiler", ("test_the_matrix_is_the_required_rows", "test_one_row_is_always_required", "test_a_row_that_no_merge_waits_for_has_no_record")),
+    # A required row may ask for a runner that no merge should wait for.
+    (RC, 'if row.get("runner") not in data.get("merges_wait_for", []):', 'if not row.get("runner"):',
+     "test_rattle_compiler", "test_a_required_row_has_a_compiler_and_a_runner_that_merges_wait_for"),
+    # A workflow takes a compiler its own way, and nothing says so.
+    (RC, "if path not in listed:", "if not found:",
+     "test_rattle_compiler", "test_a_workflow_that_takes_a_compiler_by_itself_is_refused"),
+    # A compiler that one build made, with nothing to compare it with, is pinned.
+    (RC, '!= ["success"]:', '== ["failure"]:',
+     "test_rattle_compiler", "test_a_run_that_did_not_compare_its_two_builds_gives_nothing"),
+    # A branch's build of bootstrap.yml gives the compiler that everybody uses.
+    (RC, ' or run.get("head_branch") != "main"', "",
+     "test_rattle_compiler", "test_only_a_run_on_main_of_the_workflow_that_builds_from_source_counts"),
+    # Of two artifacts of one name the first is taken.
+    (RC, "if len(found) != 1:", "if not found:",
+     "test_rattle_compiler", "test_a_run_that_lacks_a_compiler_moves_nothing"),
+    # An older run that ends late moves the pin back.
+    (RC, "commit]).returncode != 0:", "commit]).returncode == 2:",
+     "test_rattle_compiler", "test_the_pin_never_moves_back"),
+    # The tests of the pull request run on main, not on the new pin.
+    (RC, 'ask("workflow", "run", "antt.yml", "--ref", BRANCH)', 'ask("workflow", "run", "antt.yml", "--ref", "main")',
+     "test_rattle_compiler", "test_a_new_compiler_comes_as_a_pull_request_whose_tests_are_started"),
+    # A compiler is offered before its two builds are compared.
+    ("workflows/bootstrap.yml", "    needs: [same, programs]", "    needs: second",
+     "test_rattle_compiler", "test_bootstrap_offers_what_it_built_on_main_and_compared"),
+    # A red commit between green ones is passed over, so ten are soon counted.
+    (RC, 'elif conclusion in ("failure", "timed_out"):\n            break', 'elif conclusion in ("failure", "timed_out"):\n            continue',
+     "test_rattle_compiler", "test_a_failure_ends_the_row_and_a_run_without_the_job_does_not"),
+    # The path of a later step counts for a cache step.
+    (RC, "(?:(?! *- ) [^", "(?: [^",
+     "test_rattle_compiler", "test_the_path_of_the_next_step_is_not_this_step_s"),
+    # Any job of the run counts for the Rattle job.
+    (RC, "if job.get(\"name\") == JOB.format(name=target)]", "]",
+     "test_rattle_compiler", "test_the_record_is_the_job_s_own_on_the_pushes_to_main"),
+    # rustc leaves the stack's build while tests are still listed as failing under Rattle.
+    ("scripts/rustc_uses.py", "        if left:\n", "        if left < 0:\n",
+     "test_rustc_uses", "test_rustc_leaves_the_stack_only_when_nothing_is_listed_as_failing_under_rattle"),
+    # Nine green commits are enough.
+    ("scripts/rustc_uses.py", 'if passed < rule["green_commits"]:', 'if passed < rule["green_commits"] - 1:',
+     "test_rustc_uses", "test_rustc_leaves_the_stack_only_after_ten_green_commits_of_the_rattle_job"),
+    # A new file starts rustc and nothing says where it runs.
+    ("scripts/rustc_uses.py", "if new[path] and path not in rows:", "if new[path] and not rows:",
+     "test_rustc_uses", "test_a_file_that_calls_rustc_has_a_row"),
+    # A row stays after its file stopped calling rustc, so the list is longer than the truth.
+    ("scripts/rustc_uses.py", "            if not new.get(path):", "            if path not in new:",
+     "test_rustc_uses", "test_a_file_with_no_call_left_leaves_the_list"),
+    # The list grows.
+    ("scripts/rustc_uses.py", "if old_places and now > was:", "if old_places and now > was + 1:",
+     "test_rustc_uses", "test_the_list_only_gets_shorter"),
+    # The job gets its compiler some other way than the one script.
+    (ANTT, 'run: python3 -B .github/scripts/rattle_compiler.py fetch "$RUNNER_TEMP/rattle"', 'run: stack/fetch.sh "$RUNNER_TEMP/rattle"',
+     "test_rattle_compiler", "test_the_job_gets_its_compiler_here_and_nowhere_else"),
+    # A pull request that moves the pin does not try the new compiler on the stack.
+    (ANTT, "|\\.github/rattle-compiler\\.json$)')", ")')",
+     "test_stack_scope", "test_a_stack_change_must_build_and_pass_with_rattle_before_it_merges"),
+    # Our own reminder mentions the holder, and GitHub lists that under their name: no claim ever lapses.
+    ("scripts/stale_claims.py", 'elif kind in ("referenced", "cross-referenced"):', 'elif kind != "commented":',
+     "test_stale_claims", "test_being_mentioned_is_no_sign_of_work"),
+    # A claim is taken from somebody whose pull request waits for our review.
+    ("scripts/stale_claims.py", '                    return None\n', '                    continue\n',
+     "test_stale_claims", "test_an_open_pull_request_keeps_the_claim"),
+    # An old claim is released in the same hour as its reminder.
+    ("scripts/stale_claims.py", " and now - notice >= NOTICE", "",
+     "test_stale_claims", "test_an_old_claim_is_reminded_first_and_has_a_day_to_answer"),
+    # The first crate that fails ends the run, and nobody hears of the others.
+    ("../stack/test.sh", '  failures+=("$1")\n', "  exit 1\n",
+     "test_stack_driver", ("test_a_failing_crate_does_not_hide_the_next",
+                           "test_what_uses_a_library_that_does_not_build_is_not_built_and_says_why",
+                           "test_a_clean_build_that_fails_is_told_too")),
+    # What uses a library that is not there is tried, and fails with an error of its own.
+    ("../stack/test.sh", '      missing+="$name "\n      continue 2\n', "      continue 2\n",
+     "test_stack_driver", "test_what_uses_a_library_that_does_not_build_is_not_built_and_says_why"),
+    # The failures are listed, and the run is green all the same.
+    ("../stack/test.sh", "\"${failures[@]}\" >&2\n  exit 1\n", "\"${failures[@]}\" >&2\n",
+     "test_stack_driver", ("test_a_failing_crate_does_not_hide_the_next",
+                           "test_what_uses_a_library_that_does_not_build_is_not_built_and_says_why",
+                           "test_a_clean_build_that_fails_is_told_too")),
     # A test program that was killed looks like one whose bug broke the module. (The text is in two parts,
     # because it stands in this file.)
     ("scripts/ci_controls.py", "out.returncode" " < 0", "out.returncode > 128",
@@ -52,12 +144,26 @@ CONTROLS = [
     # A look at one compiler lets every later one pass.
     ("scripts/outside_projects.py", 'for line in data["looked_at"] if line["new"] == new}', 'for line in data["looked_at"]}',
      "test_outside_projects", "test_somebody_who_looked_lets_this_compiler_go_on_and_no_other"),
+    # A run that left no compiler, or whose compiler is gone, is picked, and nothing can be fetched from it.
+    ("scripts/source_build.py", ' if not it["expired"]}', '}',
+     "test_source_build.Held", "test_what_is_gone_or_of_another_commit_is_not_there"),
+    ("scripts/outside_projects.py", '"artifact": artifact}\n        return None', '"artifact": artifact}\n        return {"run": run["id"]}',
+     "test_outside_projects.TheCompilers", ("test_a_run_that_holds_no_compiler_is_passed_over", "test_a_run_that_is_named_and_holds_no_compiler_is_refused")),
+    # A fork's pull request gives the compiler that the outside projects are built with.
+    ("scripts/outside_projects.py", '            and run["event"] in ("push", *source_build.STARTS)\n', "",
+     "test_outside_projects.TheCompilers", "test_a_pull_request_from_a_branch_called_main_does_not_count"),
+    # The compiler has another name in the workflow that keeps it than in the one that fetches it.
+    ("workflows/last-compiler.yml", "          name: compiler\n", "          name: last\n",
+     "test_source_build.Workflow", "test_the_workflows_keep_each_compiler_under_the_name_that_is_looked_for"),
     # The code of outside projects sees the job's environment.
     ("scripts/outside_projects.py", 'USER, "env", "-i", ', 'USER, "env", ',
      "test_outside_projects", "test_their_code_gets_another_user_and_an_empty_environment"),
     # The code of outside projects runs beside a token that can read the repository's runs.
     ("workflows/outside-projects.yml", "    permissions: {}\n", "    permissions:\n      actions: read\n",
      "test_outside_projects", "test_the_job_that_runs_their_code_has_no_right_and_no_secret"),
+    # The question whether a change needs every platform crashes, and the builds are skipped with a green gate.
+    ("workflows/platforms.yml", "        shell: bash   # with pipefail, so a crash of the question is red\n", "",
+     "test_workflow_steps", "test_an_answer_that_goes_through_a_pipe_fails_with_its_program"),
     # Of two equal ids in a list the second goes unseen, or only the lists at the top are read.
     ("scripts/root_yaml.py", "            seen.add(one)", "            seen = {one}",
      "test_root_yaml", "test_an_id_used_twice_with_another_between_is_refused"),
@@ -227,6 +333,76 @@ CONTROLS = [
     # A lesson that only our own reader can read passes.
     ("scripts/mistakes.py", "order_problems(text) + yaml_problems(text)", "order_problems(text)",
      "test_mistakes", "test_text_another_yaml_reader_refuses_is_named"),
+    # A Rust file in a new folder passes.
+    ("scripts/source_language.py", "        if f.endswith(\".rs\") and not f.startswith(RUST_ROOTS):\n",
+     "        if f.endswith(\".rs\") and not f:\n",
+     "test_source_language", "test_a_rust_file_in_a_new_place_is_refused"),
+    # Cargo may build a crate of the stack.
+    ("scripts/source_language.py", "name in (\"Cargo.toml\", \"Cargo.lock\", \"build.rs\"):",
+     "name in ():",
+     "test_source_language", "test_cargo_never_builds_the_stack"),
+    # A new Cargo crate passes.
+    ("scripts/source_language.py", "elif name == \"Cargo.toml\" and not",
+     "elif not name and not",
+     "test_source_language", "test_a_new_cargo_crate_is_refused_and_upstreams_are_not"),
+    # The proof checker, which is Rust, is refused.
+    ("scripts/source_language.py", "CARGO = (\"antt/\", ",
+     "CARGO = (",
+     "test_source_language", ("test_a_crate_that_rattle_would_never_build_is_refused", "test_a_module_with_two_files_is_refused", "test_a_new_cargo_crate_is_refused_and_upstreams_are_not", "test_a_rust_file_in_a_new_place_is_refused", "test_a_rust_file_that_only_rustc_reaches_is_refused", "test_cargo_never_builds_the_stack", "test_upstreams_rust_and_the_stack_of_today_pass")),
+    # A crate that Rattle never builds passes.
+    ("scripts/source_language.py", "if rest in ROOTS and crate not in built:",
+     "if rest in ROOTS and not crate:",
+     "test_source_language", "test_a_crate_that_rattle_would_never_build_is_refused"),
+    # A file that rustc alone builds passes.
+    ("scripts/source_language.py", "if f.endswith(\".rs\") and name != \"build.rs\" and not rest",
+     "if not f and not rest",
+     "test_source_language", "test_a_rust_file_that_only_rustc_reaches_is_refused"),
+    # The browser examples, which Rattle has no target for, are refused.
+    ("scripts/source_language.py", "RUSTC_ONLY = (\"stack/ui-web/examples/\", ",
+     "RUSTC_ONLY = (",
+     "test_source_language", ("test_a_crate_that_rattle_would_never_build_is_refused", "test_a_module_with_two_files_is_refused", "test_a_new_cargo_crate_is_refused_and_upstreams_are_not", "test_a_rust_file_in_a_new_place_is_refused", "test_a_rust_file_that_only_rustc_reaches_is_refused", "test_cargo_never_builds_the_stack", "test_upstreams_rust_and_the_stack_of_today_pass")),
+    # A module with two files passes.
+    ("scripts/source_language.py", "if f.endswith(\".rt\") and (f[:-3]",
+     "if not f and (f[:-3]",
+     "test_source_language", "test_a_module_with_two_files_is_refused"),
+    # NAME/mod.rs is not seen as the second file.
+    ("scripts/source_language.py", " or f[:-3] + \"/mod.rs\" in have)",
+     ")",
+     "test_source_language", "test_a_module_with_two_files_is_refused"),
+    # One more test may be hidden from Rattle.
+    ("scripts/source_language.py", "        if now > was:\n",
+     "        if now > was + 1:\n",
+     "test_source_language", ("test_a_new_crate_may_not_start_with_a_hidden_test", "test_one_more_test_hidden_from_rattle_is_refused")),
+    # The same number of hidden tests is refused.
+    ("scripts/source_language.py", "        if now > was:\n",
+     "        if now >= was:\n",
+     "test_source_language", ("test_a_mark_that_moves_inside_its_crate_is_no_news", "test_one_more_test_hidden_from_rattle_is_refused")),
+    # The hidden tests are counted for each file, so moving one is refused.
+    ("scripts/source_language.py", "            count[crate_of(path)] = count.get(crate_of(path), 0) + text.count(HIDDEN)\n",
+     "            count[path] = text.count(HIDDEN)\n",
+     "test_source_language", "test_a_mark_that_moves_inside_its_crate_is_no_news"),
+    # A proved file may lose its contracts.
+    ("scripts/source_language.py", "and f[:-3] + \".rs\" in new:",
+     "and f in new:",
+     "test_source_language", "test_a_proved_file_renamed_to_rs_is_refused"),
+    # The crates are read from all of test.sh.
+    ("scripts/source_language.py", "block.group(1), re.M)",
+     "test_sh, re.M)",
+     "test_source_language", "test_the_crates_are_read_from_test_sh"),
+    # A rise in the calls of rustc passes, and a fall is refused.
+    ("scripts/rustc_uses.py", "    if now > was:\n", "    if now < was:\n",
+     "test_rustc_uses", ("test_a_new_rustc_call_fails", "test_a_removed_call_cannot_return",
+                         "test_fewer_the_same_and_a_moved_call_pass")),
+    # A file that had lost its last call may have one again.
+    ("scripts/rustc_uses.py", "if new[path] and path in old and not old[path]:", "if new[path] and path not in old and path:",
+     "test_rustc_uses", ("test_a_new_rustc_call_fails", "test_a_removed_call_cannot_return",
+                         "test_fewer_the_same_and_a_moved_call_pass")),
+    # The name of a CI job in a script counts as a call.
+    ("scripts/rustc_uses.py", r'r")\b(?! \())))")', r'r")\b)))")',
+     "test_rustc_uses", "test_what_starts_no_program_is_no_call"),
+    # Any folder named antt is exempt.
+    ("scripts/rustc_uses.py", "path.startswith(EXEMPT) else kind", "any(e in path for e in EXEMPT) else kind",
+     "test_rustc_uses", "test_antt_is_exempt_and_nothing_else"),
     # A required document that is missing passes.
     ("scripts/floor_docs.py", "            problems.append(f\"{name}.yaml: missing, and every checkout holds it\")\n",
      "            pass\n",
@@ -299,8 +475,13 @@ CONTROLS = [
      'tree = git("rev-parse", head + "^{tree}", cwd=root)', "test_tree_checks.Merged",
      ("test_two_changes_that_are_green_apart_fail_together", "test_a_conflict_is_no_pass")),
     # A head that nobody reviewed runs its own scripts in the merge bot.
-    ("scripts/tree_checks.py", '        if reviewed:\n', '        if True:\n',
-     "test_tree_checks.Merged", "test_only_a_reviewed_head_runs_its_own_scripts"),
+    ("scripts/tree_checks.py", '        if not reviewed:\n', '        if False:\n',
+     "test_tree_checks.Merged", ("test_only_a_reviewed_head_runs_its_own_scripts", "test_only_a_reviewed_head_brings_the_code_its_scripts_load")),
+    # It loads the YAML reader that the head brings.
+    ("scripts/tree_checks.py", 'CODE = (SCRIPTS, "docs/templates/project-yaml/check_project_yaml.py")', 'CODE = (SCRIPTS, "docs/templates/project-yaml/no.py")',
+     "test_tree_checks.Code", "test_the_scripts_load_no_code_from_elsewhere"),
+    ("scripts/tree_checks.py", 'base, "--", *CODE, cwd=root)', 'base, "--", SCRIPTS, cwd=root)',
+     "test_tree_checks.Merged", "test_only_a_reviewed_head_brings_the_code_its_scripts_load"),
     # A check leaves the list, and its step in the workflow is still there.
     ("scripts/tree_checks.py", '    Check("names follow Rust", script("naming.py", "--check")),\n', "",
      "test_tree_checks.OneList.test_a_lesson_that_names_the_step_has_its_program_in_the_list",
@@ -311,7 +492,8 @@ CONTROLS = [
      "test_main_that_moved_while_the_checks_ran_is_checked_with_the_pull_request"),
     # A refused checklist pull request leaves the bot's run green, so nobody hears of it.
     ("scripts/automerge_bot.py", "    return 1 if refused else 0\n", "    return 0\n",
-     "test_automerge_bot", "test_a_refused_checklist_fails_the_run_after_the_merging"),
+     "test_automerge_bot", ("test_a_refused_checklist_fails_the_run_after_the_merging",
+                            "test_a_refused_checklist_still_starts_main_gates_and_is_reported")),
     # An approval of an older commit lets a newer one merge.
     (G, ' and r.get("commit_id") == head:', ':',
      "test_automerge_gate", "test_an_approval_of_an_older_commit_does_not_free_an_owned_path"),
@@ -404,10 +586,25 @@ CONTROLS = [
     # A run that only waits for a Mac lets the next one in, and the sweep then cancels that one.
     (S, 'over = over_share(going, now, limits)', 'over = over_share(tests, now, limits)',
      "test_ci_slots", "test_the_sweep_leaves_a_run_with_machines_while_no_contributor_waits"),
-    # A run that has only a Mac to wait for keeps a slot while GitHub has no Mac.
-    (S, 'return bool(left) and all(', 'return False and all(',
-     "test_ci_slots", ("test_runs_that_only_wait_for_a_mac_take_no_slot",
+    # A run with only a Mac job left keeps a slot as soon as the Mac starts, though it uses none of our machines.
+    (S, 'left = [j for j in jobs if j.get("status") != "completed"]\n    return bool(left) and all(',
+     'left = [j for j in jobs if j.get("status") != "completed"]\n'
+     '    return bool(left) and all(j.get("status") == "queued" for j in left) and all(',
+     "test_ci_slots", ("test_a_run_with_only_mac_jobs_left_takes_no_slot",
+                       "test_the_pump_fills_the_slot_of_a_run_with_only_a_mac_left",
                        "test_the_sweep_leaves_a_run_with_machines_while_no_contributor_waits")),
+    # One Mac job gives a run its slot back while its Linux jobs still hold machines.
+    (S, 'return bool(left) and all(', 'return bool(left) and any(',
+     "test_ci_slots", ("test_a_mac_job_beside_a_linux_job_takes_a_slot",
+                       "test_the_pump_fills_the_slot_of_a_run_with_only_a_mac_left")),
+    # A run whose jobs GitHub does not tell passes for one that takes no slot.
+    (S, 'return bool(left) and all(', 'return all(',
+     "test_ci_slots", ("test_a_run_whose_jobs_cannot_be_read_takes_a_slot",
+                       "test_a_mac_job_beside_a_linux_job_takes_a_slot",
+                       "test_the_pump_fills_the_slot_of_a_run_with_only_a_mac_left")),
+    # The admit step counts by a rule of its own.
+    (S, 'in_the_way(runs["workflow_runs"], jobs_of), limits)', 'runs["workflow_runs"], limits)',
+     "test_ci_slots", "test_a_run_with_only_mac_jobs_left_takes_no_slot"),
     # A cancelled job beside a failed one makes the pump start failed tests again, for ever.
     (S, 'return "no-machine" if cancelled and not failed else "real"', 'return "no-machine" if cancelled else "real"',
      "test_ci_slots", "test_a_run_that_waits_is_told_from_one_that_failed"),
@@ -449,12 +646,18 @@ CONTROLS = [
     # A pull request's red runs count as a broken workflow.
     (S, 'if run.get("event") in ("pull_request", "pull_request_target", "dynamic"):', 'if run.get("event") in ("dynamic",):',
      "test_ci_slots", "test_a_workflow_that_failed_every_time_is_named"),
+    # A trial that fails on its branch counts as a broken workflow, so the alarm cries wolf.
+    (S, 'if run.get("head_branch") != "main":', 'if run.get("head_branch") is None:',
+     "test_ci_slots", "test_a_trial_on_a_branch_says_nothing_about_the_workflow"),
+    # The first pages of failed runs fill up with the trials of branches.
+    (S, "runs?status=failure&branch=main&created=", "runs?status=failure&created=",
+     "test_ci_slots", "test_the_report_opens_and_closes_the_issue"),
     # All new issues share one line again, so the second cancels the first one's greeting.
     ("workflows/welcome.yml", "  group: welcome-${{ github.event_name }}-${{ github.event.issue.number }}\n",
      "  group: welcome-${{ github.event_name }}\n",
      "test_ci_slots", "test_each_issue_is_greeted_in_its_own_line_by_a_step_of_ours"),
     # A matrix takes a machine for every part at once again.
-    (ANTT, "      max-parallel: 9\n", "",
+    (ANTT, "      max-parallel: 6\n      matrix:\n        part:", "      matrix:\n        part:",
      "test_ci_slots", "test_the_tree_keeps_to_its_budget"),
     # The repo checks start beside the slot step, on a run that is sent back.
     (ANTT, "    needs: changes\n    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.result == 'success') }}\n", "",
@@ -608,6 +811,9 @@ CONTROLS = [
     # The command for a fork's commit is one that the workflow refuses.
     ("scripts/landing_proofs.py", "    if not is_fork:\n", "    if True:\n",
      "test_landing_proofs.Verdict", "test_a_forks_commit_gets_commands_that_do_not_run_on_main"),
+    # A command asks for more crates than a run may name.
+    ("scripts/landing_proofs.py", "    if len(asked) <= LONGEST or len(needed) == 1:\n", "    if True:\n",
+     "test_landing_proofs.Verdict", "test_crates_too_long_for_one_run_are_split_between_runs"),
     # A run that proved another commit counts.
     ("scripts/landing_proofs.py", "        if commit in heads:\n", "        if True:\n",
      "test_landing_proofs.Runs", ("test_a_run_of_another_commit_does_not_count",
@@ -695,6 +901,9 @@ CONTROLS = [
     # A push that changes antt leaves main without a compiler of its own.
     ("workflows/bootstrap.yml", '      - "antt/**"\n', "",
      "test_compiler_key.Workflows", "test_a_push_starts_the_build_for_exactly_the_sources"),
+    # The programs are built with whatever compiler is in the cache, and fail for want of a newer one.
+    ("workflows/rattle-programs.yml", "          fail-on-cache-miss: true\n", "          restore-keys: compiler-Linux-\n",
+     "test_compiler_key.Workflows", "test_the_programs_run_only_with_the_compiler_of_these_sources"),
     # With an empty cache the job would build from source until its time is up.
     ("scripts/bootstrap_half.py", "elif compiler.is_file():", "elif True:",
      "test_bootstrap_half.Given", "test_without_a_compiler_nothing_is_built"),
@@ -711,6 +920,15 @@ CONTROLS = [
     # A proof that Bazel never ran counts as passed.
     ("scripts/prove_crates.py", "    if status == 0:\n", "    if status not in (1, 3):\n",
      "test_prove_crates.Prove", "test_only_a_proof_that_ran_and_held_has_passed"),
+    # A crate with `proved = False` is given to Bazel as if it had a theorem, and is called failed.
+    ("scripts/prove_crates.py", 'if ask(bazel, workspace, crate, f"attr(proved, 0, {label})").strip():', "if False:",
+     "test_prove_crates.Prove", "test_a_crate_without_proofs_is_not_called_failed"),
+    # A program is given to a theorem_test, which takes only a library, so its proof is never tried.
+    ("scripts/prove_crates.py", 'if kind == "_binary":', "if False:",
+     "test_prove_crates.Prove", "test_a_program_is_proved_by_its_verdict"),
+    # Whatever stops Bazel before the crate's own proof is called a failed proof.
+    ("scripts/prove_crates.py", "if status == 3 or re.search(", "if status in (1, 3) or re.search(",
+     "test_prove_crates.Prove", "test_a_proof_that_was_not_tried_is_not_called_failed"),
     # A fork's commit writes the cache that every branch reads.
     ("scripts/prove_crates.py", "if ref == MAIN and not git(", "if False and not git(",
      "test_prove_crates.Plan", "test_a_forks_commit_never_runs_on_main"),
@@ -747,7 +965,8 @@ def run(control):
                         ignore=shutil.ignore_patterns("__pycache__"))  # root_yaml.py reads with its reader
         shutil.copy2(ROOT / "AGENTS.md", base / "AGENTS.md")  # test_check_branch.py reads the rules for maintainers
         (base / "stack").mkdir()
-        shutil.copy2(ROOT / "stack/test.sh", base / "stack/test.sh")  # stack_scope.py reads it, and the scripts below
+        for name in ("test.sh", "rattle.sh"):  # stack_scope.py reads the first and the scripts below, test_rustc_uses.py both
+            shutil.copy2(ROOT / "stack" / name, base / "stack" / name)
         for source in (ROOT / "stack").rglob("*.py"):
             copy = base / source.relative_to(ROOT)
             copy.parent.mkdir(parents=True, exist_ok=True)
