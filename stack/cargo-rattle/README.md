@@ -293,7 +293,10 @@ whole graph: a package has one entry, whoever uses it. So there is no `[patch]` 
 folder needs its own `Rattle.json`, with `name`, `version` and `crates`, and the entry holds the
 path from the program's folder. A fork is replaced the same way: clone it and give its folder.
 The version is the folder's, and `cargo rattle tree` shows the graph with it. Do not commit such
-an entry unless the folder is in the repository too.
+an entry unless the folder is in the repository too. In a workspace, which has one version of each
+package, a folder is refused for a package that is new in this member while another member takes it
+from somewhere else. Members that share a package replace it in turn: the command names those that
+still have the old entry.
 
 ## Publishing to the index
 

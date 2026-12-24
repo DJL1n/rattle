@@ -487,6 +487,7 @@ def add_folder(given):
     if old == new:
         print("cargo rattle: %s %s is %s already" % (name, version, path))
         return
+    behind = _others_in_workspace(here, folder, name, new, old is not None)
     program["packages"][name] = new
     write_own(prog, here, json.dumps(program, indent=2) + "\n")
     print("cargo rattle: added %s %s (%s)" % (name, version, path))
@@ -498,7 +499,30 @@ def add_folder(given):
         elif "git" in old:
             print("  to go back: cargo rattle add --git %s --rev %s %s"
                   % (old["git"], old.get("commit"), name))
+    for member, listed in behind:
+        print("  the member %s still has %s %s: add this folder there too, since a workspace has "
+              "one version of each package" % (q(member.path), name, _describe(listed)))
     print("  a build reads the folder as it is: there is no sha256 to check")
+
+
+def _others_in_workspace(here, folder, name, new, replaces):
+    """[(member, its entry)] of the other members of the workspace whose entry for the package
+    `name` is not the same as `new`, the one for `folder`. Die if one takes it from another place,
+    unless `new` replaces an entry: members that share a package can only change it in turn."""
+    found = locate(here)
+    if found is None:
+        return []
+    ws, current = found
+    entries = [(m, _member_packages(ws, m).get(name)) for m in ws.members if m is not current]
+    new = dict(new, path=Path(os.path.relpath(folder, ws.root)).as_posix())
+    behind = [(m, listed) for m, listed in entries if listed not in (None, new)]
+    clashes = [(m, listed) for m, listed in behind if listed.get("path") != new["path"]]
+    if clashes and not replaces:
+        die("%s, and a workspace has one version of each package, so %s %s cannot be added here: "
+            "change theirs first. Nothing was changed" % (", and ".join(
+                "the member %s has %s %s" % (q(m.path), name, _describe(listed))
+                for m, listed in clashes), name, _describe(new)))
+    return behind
 
 
 def cmd_add(args):
@@ -1074,28 +1098,35 @@ def _describe(entry):
     return "%s from %s" % (entry.get("version", "?"), _entry_where(entry))
 
 
+def _member_packages(ws, member):
+    """The `packages` of one member, with each `path` made relative to the root, or die."""
+    listed = member.data.get("packages", {})
+    if type(listed) is not dict:
+        die("`packages` of %s has to be an object" % member.manifest_path)
+    found = {}
+    for name in sorted(listed):
+        entry = listed[name]
+        if type(entry) is not dict or type(entry.get("version")) is not str:
+            die("the entry for %r in `packages` of %s needs a `version` text"
+                % (name, member.manifest_path))
+        entry = found[name] = dict(entry)
+        if "path" in entry:
+            try:
+                entry["path"] = Path(os.path.relpath(
+                    (member.folder / str(entry["path"])).resolve(), ws.root)).as_posix()
+            except ValueError:
+                die("the `path` of %s in %s is on another drive than the workspace"
+                    % (name, member.manifest_path))
+    return found
+
+
 def workspace_packages(ws):
     """The `packages` of all members as one object, with each `path` made relative to the
     root. A package that two members list differently is an error, with every such package
     named."""
     merged, first, clashes = {}, {}, []
     for member in ws.members:
-        listed = member.data.get("packages", {})
-        if type(listed) is not dict:
-            die("`packages` of %s has to be an object" % member.manifest_path)
-        for name in sorted(listed):
-            entry = listed[name]
-            if type(entry) is not dict or type(entry.get("version")) is not str:
-                die("the entry for %r in `packages` of %s needs a `version` text"
-                    % (name, member.manifest_path))
-            entry = dict(entry)
-            if "path" in entry:
-                try:
-                    entry["path"] = Path(os.path.relpath(
-                        (member.folder / str(entry["path"])).resolve(), ws.root)).as_posix()
-                except ValueError:
-                    die("the `path` of %s in %s is on another drive than the workspace"
-                        % (name, member.manifest_path))
+        for name, entry in _member_packages(ws, member).items():
             if name not in merged:
                 merged[name], first[name] = entry, member
             elif merged[name] != entry:
