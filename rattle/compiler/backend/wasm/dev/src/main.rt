@@ -1,0 +1,125 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Development only: wasm_dev OUT EXPORT=CRATE::PATH... -- MIR-OR-BODIES...
+//! With MAIN=CRATE::PATH the files are bodies, which are optimized for a program with that main.
+mod count;
+
+use backend::{Config, Program, Scope};
+use base::ItemId;
+use cli::disk;
+use cli::header::Kind;
+use codegen::{Named, Unit};
+use limits::CompilationConfig;
+use mir_library::{Bodies, Foreign};
+use mir::PackedFunction;
+use pool::Pool;
+use std::process::ExitCode;
+
+fn item(path: &str) -> ItemId {
+    let mut parts = path.split("::");
+    let mut id = ItemId::root(parts.next().unwrap());
+    for part in parts {
+        id = id.child(part);
+    }
+    id
+}
+
+fn unit_of(bodies: &Bodies) -> Unit {
+    let (mut functions, mut declarations) = (Vec::new(), Vec::new());
+    for it in bodies.functions() {
+        let source = it.source.as_ref().unwrap();
+        functions.push(Named::new(it.id, it.name.clone(), source.function.clone()));
+    }
+    for it in bodies.declarations() {
+        declarations.push(Named::new(it.id, it.name.clone(), it.declaration.clone()));
+    }
+    Unit::new(functions, declarations)
+}
+
+fn knob(name: &str, usual: u32) -> u32 {
+    std::env::var(name).ok().and_then(|it| it.parse::<u32>().ok()).unwrap_or(usual)
+}
+
+type Optimized = (Vec<Unit>, Vec<Named<PackedFunction>>);
+
+fn optimized(paths: &[&str], main: ItemId, limits: CompilationConfig) -> Result<Optimized, String> {
+    let mut hints: Vec<Bodies> = Vec::new();
+    for path in paths {
+        let (_, bodies) = disk::read_with_limits::<Bodies>(path, Kind::Bodies, limits)?;
+        hints.push(bodies);
+    }
+    let crates: Vec<Unit> = hints.iter().map(unit_of).collect();
+    let program = Program {
+        crates: &crates,
+        hints: &hints,
+        assembly: &[],
+        main,
+        limits,
+        runtime: runtime::RuntimeConfig::new(0),
+    };
+    let mut config = Config::o3(Scope::WholeProgram);
+    if let Some(optimizer) = config.optimizer_mut() {
+        let b = &mut optimizer.budget;
+        b.specializes_pointers = knob("POINTERS", 0) == 1;
+        b.specializing_fuel = knob("FUEL", b.specializing_fuel);
+        b.free_copies = knob("COPIES", b.free_copies);
+        b.inlining_fuel = knob("INLINE", b.inlining_fuel);
+        b.tiny_size = knob("TINY", b.tiny_size);
+        b.hot_size = knob("HOT", b.hot_size);
+    }
+    match backend::optimized_mir(program, config, &Pool::new(1)) {
+        Ok(Some(it)) => Ok((it.units, it.copies)),
+        Ok(None) => Ok((crates, Vec::new())),
+        Err(error) => Err(cli::messages::build_error(&error, "main").to_string()),
+    }
+}
+
+fn run() -> Result<(), String> {
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    let limits = CompilationConfig::default();
+    let mut exports: Vec<(String, ItemId)> = Vec::new();
+    let mut paths: Vec<&str> = Vec::new();
+    let mut is_path = false;
+    for word in &words[1..] {
+        if word == "--" {
+            is_path = true;
+        } else if is_path {
+            paths.push(word);
+        } else {
+            let (name, path) = word.split_once('=').unwrap();
+            exports.push((String::from(name), item(path)));
+        }
+    }
+    let (units, copies) = if let Ok(main) = std::env::var("MAIN") {
+        optimized(&paths, item(&main), limits)?
+    } else {
+        let mut units: Vec<Unit> = Vec::new();
+        for path in &paths {
+            let (_, (unit, _)) = disk::read_with_limits::<(Unit, Foreign)>(path, Kind::Mir, limits)?;
+            units.push(unit);
+        }
+        (units, Vec::new())
+    };
+    if let Ok(how) = std::env::var("COUNT") {
+        let usual = o3_passes::Options::usual();
+        let small = o3_passes::Options { unrolls: false, vectorizes: false, doubles: false, ..usual };
+        return count::run(&units, limits, if how == "small" { small } else { usual });
+    }
+    let bytes = wasm::write_module(wasm::Program {
+        units: &units,
+        copies: &copies,
+        exports: &exports,
+        limits,
+        has_names: std::env::var("NAMES").is_ok(),
+    })?;
+    std::fs::write(&words[0], &bytes).map_err(|_| String::from("can't write"))
+}
+
+fn main() -> ExitCode {
+    let built = std::thread::Builder::new().stack_size(1 << 30).spawn(run).unwrap();
+    match built.join() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => { eprintln!("{error}"); ExitCode::from(1) }
+    }
+}
