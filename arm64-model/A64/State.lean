@@ -34,7 +34,8 @@ register, and `Rd` of AND, ORR and EOR immediate) it is `sp`
 `code` and `mem` are partial maps: `none` is an unmapped location. `code`
 is keyed by 4-aligned instruction addresses and holds 32-bit instruction
 words; `mem` is keyed by 8-aligned byte addresses and holds 64-bit
-words, the lowest byte first (`byteAt` in `Exec.lean`). Code and are separate maps in this cut; one address space comes later.
+words, the lowest byte first (`byteAt` in `Exec.lean`). Code and data are
+separate maps in this cut; one address space comes later.
 
 `flags` is NZCV; it starts clear when a literal leaves it out. -/
 structure State where
