@@ -144,4 +144,5 @@ The reader is written so that a grammar like [`rattle/examples/http`](../../ratt
 - Reading `pre_shared_key`, `psk_key_exchange_modes` and `early_data` inside, and `signature_algorithms_cert` of a client (our own client sends it).
 - A TLS 1.2 or older hello is read only as far as `offers_tls13` needs, and refused where it has a field that is out of range.
 - Real hellos of browsers: only OpenSSL and curl are recorded here. Chrome's hello (GREASE, its own order, `encrypted_client_hello`, padding) is imitated in the tests by hand-made extensions of unknown types, not recorded.
+- Client authentication in the crates above: `https` has no setting for it, and neither `https` nor `http3` tells who the client is.
 - Client authentication: our own client has no certificate to show and ends the handshake with `unexpected_message` when it is asked for one, so it cannot reach such a server, not even one with `ClientAuth::Optional`; no `certificate_authorities` in the request, so a client with several certificates is not told which one fits; no request after the handshake (the RFC lets a server ask only a client that offered it, and HTTP/2 and QUIC forbid it).

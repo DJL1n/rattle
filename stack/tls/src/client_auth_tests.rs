@@ -68,6 +68,21 @@ mod tests {
         server::write_certificate_verify(ECDSA_SECP256R1_SHA256, &key.sign(signed).to_der()).unwrap()
     }
 
+    /// `waiting`, and then the first `said` of the client's three messages: its certificate, the proof.
+    fn waiting_after(said: usize, client_auth: ClientAuth) -> (ServerConnection, Client) {
+        let (mut conn, mut client) = waiting(client_auth);
+        if said > 0 {
+            let sent = client.say(&certificate(&[LEAF]));
+            feed(&mut conn, &sent, 1 << 20).unwrap();
+        }
+        if said > 1 {
+            let verify = proof(&client);
+            let sent = client.say(&verify);
+            feed(&mut conn, &sent, 1 << 20).unwrap();
+        }
+        (conn, client)
+    }
+
     /// The alert that ends the connection when `bytes` come: ours, sent to the client, and no client is known after it.
     fn refused(conn: &mut ServerConnection, client: &mut Client, bytes: &[u8]) -> A {
         let failed = feed(conn, bytes, 1 << 20).expect_err("the server refuses it");
@@ -75,6 +90,7 @@ mod tests {
         assert_eq!(alert_of(conn), failed);
         assert_eq!(conn.client_certificate(), None);
         assert!(conn.read(1 << 20).is_empty(), "data of a client that was refused");
+        assert!(conn.write(b"data for it").is_err());
         // The client has not switched its read keys (that comes with its Finished): then it cannot read the alert.
         if client.done {
             let out = conn.output();
@@ -301,10 +317,28 @@ mod tests {
                 let mut sent = client.say(&certificate(&[LEAF]));
                 let verify = wrong(&client, before);
                 sent.extend(client.say(&verify));
-                sent.extend(client.finish());
+                // (no Finished: its refusal has the same alert)
                 assert_eq!(refused(&mut conn, &mut client, &sent), A::DecryptError, "{what}");
             }
         }
+    }
+
+    #[test]
+    fn after_a_retry_a_proof_over_the_transcript_without_the_certificate_is_refused() {
+        let mut config = config();
+        config.client_auth = ClientAuth::Required(known());
+        let mut conn = connection(config);
+        let mut client = Client::new();
+        client.hold = true;
+        let hello = client.hello_for_retry(&[0xaa; 32]);
+        feed(&mut conn, &hello, 1 << 20).unwrap();
+        run(&mut conn, &mut client, 1 << 20);
+        assert_eq!(client.types, [2, 2, 8, 13, 11, 15, 20]);
+        let before = client.hash();
+        let mut sent = client.say(&certificate(&[LEAF]));
+        sent.extend(client.say(&proof_by(&client_key(), &server::certificate_verify_input(false, &before))));
+        // (no Finished: its refusal has the same alert)
+        assert_eq!(refused(&mut conn, &mut client, &sent), A::DecryptError);
     }
 
     #[test]
@@ -380,18 +414,86 @@ mod tests {
     fn application_data_before_the_finished_is_refused_in_each_state_of_a_client_that_was_asked() {
         for (_, setting) in BOTH {
             for said in 0..3 {
-                let (mut conn, mut client) = waiting(setting(known()));
-                if said > 0 {
-                    let sent = client.say(&certificate(&[LEAF]));
-                    feed(&mut conn, &sent, 1 << 20).unwrap();
-                }
-                if said > 1 {
-                    let verify = proof(&client);
-                    let sent = client.say(&verify);
-                    feed(&mut conn, &sent, 1 << 20).unwrap();
-                }
+                let (mut conn, mut client) = waiting_after(said, setting(known()));
                 let sent = client.protected(ContentType::ApplicationData, b"early");
                 assert_eq!(refused(&mut conn, &mut client, &sent), A::UnexpectedMessage, "after {said}");
+            }
+        }
+    }
+
+    /// That `conn` has let nobody in, and has nothing for or from the client.
+    fn nobody_is_in(conn: &mut ServerConnection, what: &str) {
+        assert_eq!(conn.client_certificate(), None, "{what}");
+        assert!(!matches!(conn.status(), Status::Connected { .. }), "{what}");
+        assert_eq!(conn.write(b"secret").unwrap_or(0), 0, "{what}");
+        assert!(conn.read(1 << 20).is_empty(), "{what}");
+    }
+
+    #[test]
+    fn a_client_that_says_goodbye_in_the_handshake_is_never_known() {
+        for (name, setting) in BOTH {
+            for said in 0..3 {
+                let what = format!("{name}, after {said}");
+                let (mut conn, mut client) = waiting_after(said, setting(known()));
+                let bye = client.protected(ContentType::Alert, &[1, 0]);
+                feed(&mut conn, &bye, 1 << 20).unwrap();
+                assert_eq!(conn.status(), Status::Closing, "{what}");
+                nobody_is_in(&mut conn, &what);
+                // What comes after the goodbye changes nothing, a good rest of the handshake included.
+                let mut rest = Vec::new();
+                if said < 1 {
+                    rest.extend(client.say(&certificate(&[LEAF])));
+                }
+                if said < 2 {
+                    let verify = proof(&client);
+                    rest.extend(client.say(&verify));
+                }
+                rest.extend(client.finish());
+                rest.extend(client.protected(ContentType::ApplicationData, b"let me in"));
+                feed(&mut conn, &rest, 1 << 20).unwrap();
+                nobody_is_in(&mut conn, &what);
+            }
+        }
+    }
+
+    #[test]
+    fn the_end_of_input_in_the_handshake_lets_nobody_in() {
+        for (name, setting) in BOTH {
+            for said in 0..3 {
+                let (mut conn, _) = waiting_after(said, setting(known()));
+                assert!(conn.end_of_input().is_err());
+                nobody_is_in(&mut conn, &format!("{name}, after {said}"));
+            }
+        }
+    }
+
+    #[test]
+    fn nobody_becomes_another_client_after_the_handshake() {
+        // One that was let in without a certificate cannot show one later.
+        let (mut conn, mut client) = waiting(ClientAuth::Optional(known()));
+        let mut sent = client.say(&certificate(&[]));
+        sent.extend(client.finish());
+        feed(&mut conn, &sent, 1 << 20).unwrap();
+        let late = client.protected(ContentType::Handshake, &certificate(&[LEAF]));
+        assert_eq!(refused(&mut conn, &mut client, &late), A::UnexpectedMessage);
+        // One that is known cannot show another certificate or none, or send its proof or Finished again.
+        for (name, setting) in BOTH {
+            for again in ["another", "none", "proof", "Finished"] {
+                let (mut conn, mut client) = waiting_after(2, setting(known()));
+                let finished = client.client_hs.as_ref().unwrap().finished_key().verify_data(&client.hash());
+                let sent = client.finish();
+                feed(&mut conn, &sent, 1 << 20).unwrap();
+                assert_eq!(conn.client_certificate(), Some(LEAF));
+                let message = match again {
+                    "another" => certificate(&[ISSUER]),
+                    "none" => certificate(&[]),
+                    "proof" => proof(&client),
+                    _ => server::write_finished(&finished).unwrap(),
+                };
+                let late = client.protected(ContentType::Handshake, &message);
+                let failed = feed(&mut conn, &late, 1 << 20).expect_err("the server refuses it");
+                assert_eq!(failed.alert.description, A::UnexpectedMessage, "{name} {again}");
+                assert!(conn.write(b"more").is_err(), "{name} {again}");
             }
         }
     }
@@ -408,6 +510,8 @@ mod tests {
             (server::write_certificate(&[1], &[plain]).unwrap(), A::IllegalParameter),
             (handshake::write_message(ht::CERTIFICATE, &[1, 1, 0, 0, 0]).unwrap(), A::IllegalParameter),
             (server::write_certificate(&[], &[plain, with_status]).unwrap(), A::UnsupportedExtension),
+            (server::write_certificate(&[], &[with_status, plain]).unwrap(), A::UnsupportedExtension),
+            (server::write_certificate(&[], &[with_status]).unwrap(), A::UnsupportedExtension),
             // An entry with no bytes, and a byte after the list.
             (handshake::write_message(ht::CERTIFICATE, &[0, 0, 0, 5, 0, 0, 0, 0, 0]).unwrap(), A::DecodeError),
             (handshake::write_message(ht::CERTIFICATE, &[&good[4..], &[0]].concat()).unwrap(), A::DecodeError),
