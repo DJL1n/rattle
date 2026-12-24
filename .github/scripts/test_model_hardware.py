@@ -15,6 +15,12 @@ class Judge(unittest.TestCase):
     def test_agreement_and_a_found_error_pass(self):
         self.assertEqual(self.judge(self.CLEAN, self.FOUND), [])
 
+    def test_each_model_has_its_own_place(self):
+        found = {"x86": "DIFFERS  baseline ShiftImm Sar [49c1ff01] in 1 of 32, first at input 0: flags",
+                 "arm64": self.FOUND[1]}
+        for name, (*_, seen) in m.MODELS.items():
+            self.assertEqual([other for other, line in found.items() if seen.search(line)], [name])
+
     def test_a_difference_fails(self):
         self.assertIn("differs from this processor", self.judge(self.FOUND, self.FOUND)[0])
 

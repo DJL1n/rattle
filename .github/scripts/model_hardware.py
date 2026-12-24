@@ -51,7 +51,7 @@ MODELS = {
         ("x86_64", "AMD64"), x86,
         # A shift whose count comes out as zero sets the flags.
         ("x86-model/x86/lean/X86/Insn/General/Shift.lean",
-         "  when (k != 0) (flags a (f a))\n", "  flags a (f a)\n"), re.compile(r"^DIFFERS  \S*Sh", re.M)),
+         "  when (k != 0) (flags a (f a))\n", "  flags a (f a)\n"), re.compile(r"^DIFFERS  \S+ Shift", re.M)),
     "arm64": (
         ("aarch64", "arm64"), arm64,
         # ADDS and SUBS no longer count the carry that comes in, so C is wrong when two numbers are equal.
