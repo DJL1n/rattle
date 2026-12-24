@@ -249,6 +249,19 @@ class Names(unittest.TestCase):
             ''')
         self.assertEqual(modules, [((), "one"), ((), "two"), (("inline",), "three")])
 
+    def test_a_raw_name_is_read_without_its_mark(self):
+        blocks, modules = self.blocks('''\
+            mod r#match;
+            pub(crate) mod r#plain ;
+            mod r#loop {
+                mod r#in;
+                /// Deep.
+                pub fn r#move() {}
+            }
+            ''')
+        self.assertEqual(modules, [((), "match"), ((), "plain"), (("loop",), "in")])
+        self.assertEqual(blocks, [(5, ("loop", "move"))])
+
     def test_a_test_is_named_like_rustdoc_names_it(self):
         test = cargo_rattle.DocTest("c", "src/lib.rt", 5, ("inner", "twice"), set(), "")
         self.assertEqual(test.name, "src/lib.rt - inner::twice (line 5)")
@@ -280,6 +293,15 @@ class Collect(unittest.TestCase):
         names = [t.name for t in cargo_rattle.collect_doc_tests(self.package)["tiny"]]
         self.assertEqual(names, ["src/lib.rt - (line 1)", "src/outer.rt - outer::f (line 2)",
                                  "src/outer/deep.rt - outer::deep::g (line 1)"])
+
+    def test_examples_in_a_module_with_a_raw_name_are_found(self):
+        example = "/// ```\n/// let a = 1;\n/// ```\npub fn f() {}\n"
+        write(self.package, {"Rattle.json": MANIFEST, "src/lib.rt": "pub mod r#loop;\npub mod r#plain;\n",
+                             "src/loop.rt": "pub mod r#in;\n" + example, "src/loop/in.rt": example,
+                             "src/plain/mod.rt": example})
+        names = [t.name for t in cargo_rattle.collect_doc_tests(self.package)["tiny"]]
+        self.assertEqual(names, ["src/loop.rt - loop::f (line 2)", "src/loop/in.rt - loop::in::f (line 1)",
+                                 "src/plain/mod.rt - plain::f (line 1)"])
 
     def test_a_package_without_examples_has_no_tests(self):
         write(self.package, {"Rattle.json": MANIFEST,

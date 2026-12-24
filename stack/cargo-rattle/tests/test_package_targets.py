@@ -319,6 +319,11 @@ class Test(Targets):
                 write(self.folder / "tests/api.rt", text)
                 code, out, err = self.cargo("test")
                 self.assertEqual((code, "common/lost.rt:1 has a `#[test]` function" in err), (1, True), out + err)
+        write(self.folder / "tests/loop.rt", "pub fn a() {} #[test] fn lost() {}\n")
+        write(self.folder / "tests/api.rt", "mod r#loop;\nfn main() {}\n")
+        code, out, err = self.cargo("test", "--test", "api")
+        self.assertEqual((code, "tests/loop.rt:1 has a `#[test]` function" in err), (1, True), out + err)
+        (self.folder / "tests/loop.rt").unlink()
         (self.folder / "tests/api.rt").unlink()
         write(self.folder / "tests/lost.rs", "#[test] fn lost() {}\n")
         for text, file in (('#[path = "common/lost.rt"]\nmod other;\nfn main() {}\n', "common/lost.rt"),

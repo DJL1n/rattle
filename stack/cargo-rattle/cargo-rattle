@@ -3777,7 +3777,7 @@ _FENCE_IGNORE_FOR = re.compile(r"ignore-[\w-]+")
 
 _ITEM_HEAD = re.compile(
     r"(?:pub(?:\([^)]*\))?\s+)?(?:(?:unsafe|async|const|extern(?:\s+\"[^\"]*\")?|default)\s+)*"
-    r"(fn|struct|enum|union|trait|type|const|static|mod|macro_rules!)\s*([A-Za-z_]\w*)")
+    r"(fn|struct|enum|union|trait|type|const|static|mod|macro_rules!)\s*(?:r#)?([A-Za-z_]\w*)")
 _IMPL_HEAD = re.compile(r"(?:unsafe\s+)?impl\b")
 _NAMES_A_BLOCK = {"mod", "struct", "enum", "union", "trait"}  # their `{` opens a path part
 _MAIN = re.compile(r"\bfn\s+main\s*\(")
@@ -3865,7 +3865,7 @@ def _impl_name(head):
 def scan_doc_comments(text):
     """(blocks, modules): the doc comments of one source file, each with the path of the item
     that it is on (`("inner", "twice")`), and the `mod name;` lines, as (path of the
-    enclosing inline modules, name).
+    enclosing inline modules, name). The names have no `r#`, as the files of modules have none.
 
     This reads lines, not Rattle: braces in raw strings or in a macro can make a path wrong,
     and a path is only the name that a test is shown with."""
@@ -3913,7 +3913,7 @@ def scan_doc_comments(text):
         label = None
         if item:
             label = item.group(2)
-            if item.group(1) == "mod" and re.search(r"\bmod\s+\w+\s*;", head):
+            if item.group(1) == "mod" and re.search(r"\bmod\s+(?:r#)?\w+\s*;", head):
                 modules.append((tuple(n for _, n in names), item.group(2)))
         elif is_impl:
             label = _impl_name(head)
@@ -7370,7 +7370,7 @@ class _Marks(_Tokens):
             self.function(constant, assembly)
         elif word == "mod":
             self.next()
-            name = self.word()
+            name = self.word().removeprefix("r#")  # neither the module's file nor its folder has it
             self.next()
             if self.word() == ";":
                 self.next()
