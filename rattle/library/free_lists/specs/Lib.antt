@@ -5,6 +5,7 @@
 pub mod Allows
 from Prim.Native.Nat use log2, max, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 use Rattle.free_lists.types as types
+from Rattle.core.specs.Threads.PointerCell use pointer_cell
 from Rattle.core.specs.Unsafe.Allocator.Static use Backing, ledger_type, static_heap
 from Rattle.core.specs.Unsafe.Allocator.Words use HeapModel
 pub from Rattle.core.specs.Unsafe.Memory use bytes_at
@@ -16,6 +17,7 @@ from RattleLanguage.Value use Pointer, Value, aggregate, ptr, to_values
 from RattleOwnership.Formula use Definition, Formula, fborrow, feither, fhere, fpoints, ◌⋆◌
 from RattleOwnership.Formula.Binders use fgiven, fsome, ftruth
 from RattleOwnership.Formula.Forms use ffalse
+from RattleOwnership.Model use Model
 pub from RattleOwnership.Model use number_of
 from RattleOwnership.Name use Name
 pub from RattleOwnership.Place.Alignments use IsAlignment
@@ -113,20 +115,12 @@ mod _ {𝓁} ⦃D : Declarations⦄ where
     pinned = none;
   }
 
-  abbrev pub list_at : (kind : ℕ) → Pointer → Formula {𝓁}
-  list_at kind cell =
-      fsome Pointer λ first. fpoints raw_pointer_type whole cell (ptr first) ⋆ some_blocks kind first
+  -- The first of a list lies in a cell, and the list belongs to it.
+  abbrev pub list_of : Model → Pointer → Formula {𝓁}
+  list_of kind = some_blocks (number_of kind)
 
   abbrev pub list_cell : (Self : Concrete) → Definition {𝓁}
-  list_cell Self = record {
-    owned = λ kind v.
-        some_blocks (number_of kind) (pointer_of (first_value (values_in (first_value (values_in v)))));
-    lent = λ κ kind l. fhere λ home.
-        fgiven (IsPlace Self l)
-          (fthread_cell home l.address
-            (fborrow κ (list_at (number_of kind) (field_pointer Self 0 0 l))));
-    pinned = none;
-  }
+  list_cell = pointer_cell list_of
 
   -- ---- The ledger
 

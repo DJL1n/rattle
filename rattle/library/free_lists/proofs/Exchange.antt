@@ -7,12 +7,13 @@ mod Exchange {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌
 use Rattle.core.mir as core_mir
 from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use
-    and_scalar, calls_down, naming_pointer, naming_size, nth_number, nth_pointer, passing_in,
-    rewriting_latest, scalar_owned, starred_result, the_callee, typing_latest, with_plain
+    calls_down, naming_pointer, naming_size, nth_number, nth_pointer, passing_in, rewriting_latest,
+    scalar_owned, starred_result, the_callee, typing_latest, with_plain
 from Rattle.core.specs.Lemmas.Steps.Entering {𝓁} use entered, passed_on
 from Rattle.core.specs.Lemmas.Steps.Invoking use invoking
 from Rattle.core.specs.Lemmas.Steps.Listed {𝓁} use implementing_listed
 from Rattle.core.specs.Lemmas.Steps.Wrappers {𝓁} use Means, owned_in, owned_out, without_parameters
+from Rattle.core.specs.Lemmas.Threads.PointerCell {𝓁} use pointer_in
 from Rattle.core.specs.Lemmas.Threads.ThreadCell {𝓁} use cell_close, cell_open, my_cells
 from Rattle.core.specs.Lemmas.Unsafe.Slices {𝓁} use slices_used
 use Rattle.core.specs.Lemmas.Written
@@ -23,12 +24,12 @@ use Rattle.free_lists.crate.contracts {𝓁} as private
 use Rattle.free_lists.crate.goals {𝓁} as goals
 from Rattle.free_lists.crate.invariants {𝓁} use LISTS, empty_list, empty_lists
 from Rattle.free_lists.crate.proofs.Cell {𝓁} use
-    IsList, ListCell, content, list_in, look_cell, some_defining
+    IsList, ListCell, ListType, content, list_defining, look_cell, some_defining
 from Rattle.free_lists.crate.proofs.Places {𝓁} use no_blocks, null
 use Rattle.free_lists.crate.src
 use Rattle.free_lists.mir
 from Rattle.free_lists.specs use
-    AreNumbered, free_blocks, holding, kinds, list_cell, number_of, some_blocks
+    AreNumbered, free_blocks, holding, kinds, list_cell, list_of, number_of, some_blocks
 use Rattle.free_lists.types {𝓁} as types
 from RattleAssertions.Assertion {𝓁} use Resources, emp, ◌⊢◌
 from RattleAssertions.Shares use half
@@ -100,7 +101,10 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ ⦃A : HasSlic
       → emp ⊢ own_elements ListCell (empty_lists first count) (repeat count empty_list)
   no_lists _ _ zero = itself
   no_lists it first (suc count) =
-      add_emp ⨾ mono (no_blocks first ⨾ list_in it (number first) null) (no_lists it (suc first) count)
+      add_emp
+      ⨾ mono
+          (no_blocks first ⨾ pointer_in ListType list_of list_defining it (number first) null)
+          (no_lists it (suc first) count)
 
 numbered : (first count : ℕ) → AreNumbered first (map number_of (empty_lists first count))
 numbered _ zero = tt

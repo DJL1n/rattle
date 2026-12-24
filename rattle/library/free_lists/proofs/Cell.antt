@@ -5,61 +5,35 @@
 mod Cell {𝓁} where
 from Prim.Native.Nat use suc, zero, ℕ
 use Rattle.free_lists.mir
-from Rattle.free_lists.specs use blocks_from, list_at, list_cell, number_of, some_blocks
+from Rattle.free_lists.specs use blocks_from, list_cell, list_of, some_blocks
 use Rattle.free_lists.types {𝓁} as types
 use Rattle.core.mir as core_mir
-from Rattle.core.specs.Lemmas.Threads.Cells {𝓁} use
-    cell_content, in_cell, lent_longer, struct_fields
-from Rattle.core.specs.Lemmas.Steps.Wrappers {𝓁} use Means, look_at, owned_in, owned_out
+from Rattle.core.specs.Lemmas.Steps.Wrappers {𝓁} use Means
+from Rattle.core.specs.Lemmas.Threads.Cells {𝓁} use lent_longer
+from Rattle.core.specs.Lemmas.Threads.PointerCell {𝓁} use look_pointer
+from Rattle.core.specs.Threads.PointerCell {𝓁} use cell_at
 use Rattle.core.types {𝓁} as core_types
-from RattleAssertions.Assertion {𝓁} use Assertion, Resources, emp, ◌∗◌, ◌⊢◌
-from RattleAssertions.Derived {𝓁} use step_to
-from RattleAssertions.Quantifiers use exists, given
-from RattleAssertions.Shares use half
-from RattleContracts.Threads.Cells {𝓁} use
-    thread_cell_new, thread_cell_twice
+from RattleAssertions.Assertion {𝓁} use Resources, ◌∗◌, ◌⊢◌
 from RattleDescriptions.Derived {𝓁} use arguments_of
-from RattleLanguage.Types use Concrete, instance_of, no_args, to_args
-from RattleLanguage.Value use Pointer, Value, ptr
+from RattleLanguage.Types use Concrete, no_args
+from RattleLanguage.Value use Pointer
 from RattleOwnership.Alive {𝓁} use alive
-from RattleOwnership.Formula {𝓁} use Formula, fborrow
-from RattleOwnership.Formula.Forms {𝓁} use flent_place
+from RattleOwnership.Formula {𝓁} use Formula
 from RattleOwnership.Lifetime use Lifetime, ◌⊑◌
-from RattleOwnership.Meaning {𝓁} use defining, mean, own, shared
-from RattleOwnership.Model use Model, nil
-from RattleOwnership.Name {𝓁} use Name, concrete_of, item
-from RattleOwnership.Place {𝓁} use lent_points
-from RattleOwnership.Proofs.Lifetime use ⊑_static
+from RattleOwnership.Meaning {𝓁} use defining, mean, shared
+from RattleOwnership.Model use Model, number_of
+from RattleOwnership.Name {𝓁} use Name, concrete_of
 from RattleOwnership.Setting {𝓁} use
     Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
-from RattleOwnership.Stored.World {𝓁} use borrow_world, ◌⇛◌
-from RattleOwnership.Tokens use Token, with_atom
-from RattleOwnership.Values use HasVariants, IsPlace, field_pointer, pointer_of, raw_pointer_type
-from RattleSep.Obtaining use learn
-from RattleSep.Places.Fields {𝓁} use lent_in, lent_out
-from RattleSep.Places.Laws {𝓁} use lent_typed
-from RattleSep.Places.Offsets {𝓁} use first_field
-from RattleSep.Places.Typing use declared_variants, the_variant
-from RattleSep.Script {𝓁} use resuming
-from RattleSep.Statements.Scalars use typed_raw
-from RattleSpecs.Accounts use Thread
-from RattleSpecs.Ambient {𝓁} use HasGlobals, flocals
-from RattleSpecs.Proofs.SepAssertion {𝓁} use along, applied, first, itself, mono, same, ◌⨾◌
-from RattleSpecs.Proofs.SepObtaining use obtain
-from RattleSpecs.Proofs.SepQuantifiers use choosing, for_each, give, picking
-from RattleSpecs.Proofs.SepScript {𝓁} use begin, by, exact, finish, from, have, update, ◌>>=◌, ◌>>◌
-from RattleSpecs.Steps {𝓁, 𝓁} use on_thread
-from RattleSpecs.Thread {𝓁} use flocals_last, fstanding
-from RattleTriples.Memory {𝓁} use obligations
-from RattleTypes.Builtin.Shared {𝓁} use some_twice
-from RattleTypes.Lifetime use ⊑_child, ⊑_refl
-from RattleTypes.Rules.Borrows {𝓁} use borrow_close, borrow_open, lend_one, opened
-from RattleTypes.Rules.Inclusion {𝓁} use extend
-from RattleTypes.World {𝓁} use on_borrows
-from std.Bool use false, true
+from RattleOwnership.Stored.World {𝓁} use ◌⇛◌
+from RattleOwnership.Tokens use Token
+from RattleOwnership.Values use field_pointer
+from RattleSep.Places.Typing use declared_variants
+from RattleSpecs.Proofs.SepAssertion {𝓁} use itself, mono, ◌⨾◌
+from RattleSpecs.Proofs.SepQuantifiers use choosing, for_each, give
 from std.List use [], ◌∷◌
 from std.Option use some
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Path use refl, ◌≡◌
 
 abbrev pub ListCell : Name
 ListCell = types.ListCell-name
@@ -67,15 +41,9 @@ ListCell = types.ListCell-name
 abbrev pub ListType : Concrete
 ListType = concrete_of ListCell
 
-abbrev pub CellType : Concrete
-CellType = instance_of core_types.cell-UnsafeCell-head.id (to_args [ raw_pointer_type ])
-
 mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
-  abbrev list_value : Value → Value
-  list_value v = in_cell ListType (in_cell CellType v)
-
   abbrev pub content : Model → Pointer → Formula
-  content m l = list_at (number_of m) (field_pointer ListType 0 0 l)
+  content m l = cell_at list_of m (field_pointer ListType 0 0 l)
 
   abbrev pub IsList : (arguments : Name) → Type (𝓁 + 1)
   IsList a = Means types.ListCell-head.id a (list_cell ListType)
@@ -92,60 +60,14 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
       → mean (some_blocks kind p) ⊢ defining (some_blocks kind p)
   some_defining kind p = for_each λ count. blocks_defining kind count p ⨾ choosing _ count itself
 
-  pub list_in : {a : Name}
-      → IsList a
-      → (m : Model) (p : Pointer)
-      → mean (some_blocks (number_of m) p) ⊢ own (item ListType types.ListCell-head.id a) m (list_value (ptr p))
-  list_in it m p = some_defining (number_of m) p ⨾ owned_in it ListType m (list_value (ptr p))
+  pub list_defining : (m : Model) (p : Pointer) → mean (list_of m p) ⊢ defining (list_of m p)
+  list_defining m = some_defining (number_of m)
 
-  mod _ (it : IsList (arguments_of ListCell))
-      (has_list : S.declarations.types types.ListCell-head.id ≡ some mir.ListCell)
-      (has_cell : S.declarations.types core_types.cell-UnsafeCell-head.id
-        ≡ some core_mir.cell-UnsafeCell) where
-    outer : HasVariants ListType false [ [ CellType ] ]
-    outer = declared_variants has_list no_args refl
-
-    inner : HasVariants CellType true [ [ raw_pointer_type ] ]
-    inner = declared_variants has_cell (to_args [ raw_pointer_type ]) refl
-
-    pub look_cell : {κ : Lifetime} (τ : Token) (m : Model) (l : Pointer)
-        → τ.lifetime ⊑ κ
-        → shared ListCell κ m l ∗ alive τ
-          ⇛ lent_longer (list_cell ListType) κ m l ∗ alive τ
-    look_cell τ m l lasts = look_at it ListType τ m l _ lasts λ b β below. record {
-      begins = λ r G σ live _. by do
-        begin [ "both" ]
-        let name = item ListType types.ListCell-head.id b
-        let only = the_variant outer 0 refl
-        update [ "both" ] [ "opened", "place" ] (borrow_open G σ (flent_place name r m l) live)
-        v ← obtain "place" itself
-        is_place ← learn [ "place" ] (first _ ⨾ lent_typed _ _ _ _)
-        let cell = struct_fields outer is_place.0
-        let inside = struct_fields inner cell.2.0
-        let p = pointer_of inside.0.0
-        have [ "place" ] [ "place", "list" ] (
-            along (λ w. lent_points ListType r l w ∗ own name m w)
-              (sym (ap (in_cell ListType) inside.1 ∙ cell.1)
-                ∙ ap list_value (typed_raw inside.2.0).0)
-            ⨾ mono itself (owned_out below ListType m (list_value (ptr p))))
-        have [ "place" ] [ "place", "rest" ] (lent_out _ _ only (in_cell CellType (ptr p), tt))
-        have [ "place" ] [ "place", "back" ]
-            (cell_content inner (λ laid. first_field laid inner has_cell refl) _ _ (ptr p))
-        have [ "place", "list" ] [ "content" ] (choosing _ p itself ⨾ same (mean (content m l)))
-        update [ "opened", "content", "back", "rest" ] [ "content", "_", "alive" ] (
-            lend_one G _ σ (flent_place name r m l) (content m l) (⊑_refl {α = β}) (
-              by do
-                from [ "content", "back", "rest" ]
-                q ← obtain "content" itself
-                have [ "content" ] [ "place", "list" ] itself
-                have [ "back", "place" ] [ "place" ] (mono (picking _ (ptr q)) itself ⨾ applied _)
-                have [ "place", "rest" ] [ "place" ]
-                    (lent_in _ _ only (in_cell CellType (ptr q), tt))
-                exact [ "place", "list" ]
-                    (choosing _ (list_value (ptr q)) (mono itself (list_in below m q)))))
-        update [ "content" ] [ "cell" ] (thread_cell_new G S.home l.address (fborrow β (content m l)))
-        finish [ "cell", "alive" ] (mono (give is_place.1) itself);
-      begins_pinned = tt;
-      twice = some_twice λ _. thread_cell_twice S.home l.address (fborrow β (content m l));
-      shortens = choosing _ β itself;
-    }
+  pub look_cell : IsList (arguments_of ListCell)
+      → S.declarations.types types.ListCell-head.id ≡ some mir.ListCell
+      → S.declarations.types core_types.cell-UnsafeCell-head.id ≡ some core_mir.cell-UnsafeCell
+      → {κ : Lifetime} (τ : Token) (m : Model) (l : Pointer)
+      → τ.lifetime ⊑ κ
+      → shared ListCell κ m l ∗ alive τ ⇛ lent_longer (list_cell ListType) κ m l ∗ alive τ
+  look_cell it has_list =
+      look_pointer ListType list_of list_defining it (declared_variants has_list no_args refl)

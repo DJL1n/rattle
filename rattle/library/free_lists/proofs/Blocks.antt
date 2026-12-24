@@ -6,9 +6,9 @@ from RattleGenerated.Prelude use ThisTarget
 mod Blocks {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌+◌, ◌-◌
 from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use
-    and_scalar, calls_down, naming_latest_pointer, naming_pointer, naming_size, nth_number,
-    nth_pointer, only_starred, plain_part, rewriting_latest, scalars, size_by_model, starred_part,
-    starred_result, the_callee, typing_latest, with_plain
+    and_scalar, bool_by_model, calls_down, naming_latest_pointer, naming_pointer, naming_size,
+    nth_number, nth_pointer, only_starred, plain_part, rewriting_latest, scalars, size_by_model,
+    starred_part, starred_result, the_callee, typing_latest, with_plain
 from Rattle.core.specs.Lemmas.Steps.Entering {𝓁} use entered, passed_on
 from Rattle.core.specs.Lemmas.Steps.Fallible {𝓁} use asking_fallibly
 from Rattle.core.specs.Lemmas.Steps.Invoking use invoking
@@ -25,17 +25,15 @@ from RattleAssertions.Assertion {𝓁} use Resources
 from RattleContracts.Steps {𝓁, 𝓁} use leaving
 from RattleLanguage.Value use Value, ptr
 from RattleOwnership.Meaning {𝓁} use mean
-from RattleOwnership.Model use number_of
 from RattleOwnership.Place {𝓁} use raw_bytes
 from RattleOwnership.Proofs.Lifetime use ⊑_static
-from RattleOwnership.References use scalar_model
 from RattleOwnership.Setting {𝓁} use
     Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
-from RattleOwnership.Values use HasType, a_usize, bool_type, pointer_of
+from RattleOwnership.Values use a_usize, pointer_of
 from RattleSep.Obtaining use learn
 from RattleSep.Places.Laws {𝓁} use raw_join
 from RattleSep.Statements.Copies {𝓁} use past_copies
-from RattleSep.Statements.Scalars use bool_of, typed_bool
+from RattleSep.Statements.Scalars use typed_bool
 from RattleSep.Statements.Steps {𝓁} use assigning, branching, returning
 from RattleSpecs.Contract {𝓁} use the_logic
 from RattleSpecs.Proofs.SepAssertion {𝓁} use along, itself, mono, second, ◌⨾◌
@@ -46,21 +44,11 @@ from RattleSpecs.Proofs.SepScript {𝓁} use have, ◌>>=◌, ◌>>◌
 from RattleStatements.Proofs.Calls {𝓁} use known_by
 from RattleStatements.Use {𝓁} use calls_function
 from RattleTyping.Givens {𝓁} use use_among
-from native.Bool use eqb
-from std.Bool use Bool, cond, false, true
 from std.List use [], ◌∷◌
 from std.Option use none
 from std.Path use ap, refl, ◌∙◌, ◌≡◌
 
 mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
-  as_read : {v : Value} → HasType bool_type v → eqb (number_of (scalar_model v)) 1 ≡ bool_of v
-  as_read {v} typed =
-      ap (λ u. eqb (number_of (scalar_model u)) 1) (typed_bool typed) ∙ by_model (bool_of v)
-    where
-      by_model : (b : Bool) → eqb (cond b 1 0) 1 ≡ b
-      by_model true = refl
-      by_model false = refl
-
   pub impl-Blocks-take-by_hand : goals.impl-Blocks-take
   impl-Blocks-take-by_hand G B x uses _ _ =
       let used = goals.impl-Blocks-take-uses in
@@ -93,7 +81,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
             returning refl
             leaving [] refl
                 (starred_result G _ _ _ (ptr null) (λ _. tt) (give refl ⨾ on_left _))
-          let fitting : IsServed size align = told.1.lower.0 (as_read is_answer ∙ grind only is_yes)
+          let fitting : IsServed size align = told.1.lower.0 (bool_by_model is_answer ∙ grind only is_yes)
           let fits = kind_fits size align fitting
           found ←
               invoking τ t
