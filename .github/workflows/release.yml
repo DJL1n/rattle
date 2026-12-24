@@ -185,7 +185,7 @@ jobs:
             break
           done <<< "$ordered"
           [ -n "$run" ] ||
-            fail "No scheduled or manual bootstrap.yml run passed on its first attempt from source at $GITHUB_SHA. $again"
+            fail "No scheduled or manual bootstrap.yml run passed on its first attempt from source at $GITHUB_SHA. If one is still running, wait for it. Otherwise: $again"
 
           # The same name can refer to a different upload later in the run.
           name=rattle-$GITHUB_SHA
@@ -231,8 +231,8 @@ jobs:
             ${{ runner.temp }}/release/rattle-x86_64-linux.tar.gz
             ${{ runner.temp }}/release/SHA256SUMS
           if-no-files-found: error
-          # As long as GitHub lets the sign job wait for its approval.
-          retention-days: 30
+          # GitHub ends a run after 35 days, its wait for the approval included.
+          retention-days: 35
           compression-level: 0
 
   trial:

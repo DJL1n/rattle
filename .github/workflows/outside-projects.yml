@@ -50,7 +50,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: outside-projects-${{ github.ref }}
+  # A release that calls this has its own name, so a run by hand on the same
+  # tag never takes its place in the queue.
+  group: outside-projects-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -85,6 +87,7 @@ jobs:
         run: |
           if [ "$FOR_RELEASE" = true ]; then
             python3 -B tools/install/comparison.py > picked.json
+            jq -r '"The last compiler is the source build of \(.last.commit) in run \(.last.run)."' picked.json >> "$GITHUB_STEP_SUMMARY"
           else
             python3 -B .github/scripts/outside_projects.py pick "$NEW" "$LAST" > picked.json
           fi
@@ -171,7 +174,17 @@ jobs:
           path: results
       - name: Compare them
         env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FOR_RELEASE: ${{ inputs.for_release }}
           NEW: ${{ needs.compilers.outputs.new }}
         run: |
           mkdir -p results
-          python3 -B .github/scripts/outside_projects.py say results "$NEW"
+          reviews=.github/outside-projects.json
+          if [ "$FOR_RELEASE" = true ]; then
+            # A release builds the commit that this checkout has. No list in
+            # it can name that commit, so whoever looked says so on main.
+            reviews=reviews.json
+            gh api -H "Accept: application/vnd.github.raw+json" "repos/$GH_REPO/contents/.github/outside-projects.json?ref=main" > "$reviews"
+          fi
+          python3 -B .github/scripts/outside_projects.py say results "$NEW" "$reviews"

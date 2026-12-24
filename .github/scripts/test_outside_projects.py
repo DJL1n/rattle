@@ -235,6 +235,15 @@ class TheResult(unittest.TestCase):
         self.assertIn("worse, looked at: their proof was wrong", text)
         self.assertFalse(self.say(*worse, looked=[OLD])[1])
 
+    def test_the_lines_of_another_list_count_only_when_they_say_why(self):
+        good = {"name": "one", "new": NEW, "because": "their proof was wrong"}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "list.json"
+            path.write_text(json.dumps({"projects": "another form", "looked_at": [good, {**good, "because": " "}, {"name": "one", "new": NEW}]}))
+            self.assertEqual(op.reviews(path), [good])
+            path.write_text("{}")
+            self.assertEqual(op.reviews(path), [])
+
 
 class TheWorkflow(unittest.TestCase):
     def job(self, name):

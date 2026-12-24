@@ -4,13 +4,16 @@
 import base64
 import hashlib
 import json
+import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import textwrap
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 import comparison
 
@@ -40,10 +43,11 @@ class Selection(unittest.TestCase):
         self.files = {5: [{"id": 91, "name": "rattle-" + OLD, "expired": False, "digest": "sha256:" + DIGEST}]}
         self.jobs = [source("Compiler artifact 91 " + DIGEST)]
         self.workflow = b"- name: Compiler artifact ..."
+        self.not_older = {}
 
     def test_a_cached_run_with_a_matching_name_is_not_a_source_build(self):
         for name in ("with the last compiler", "with the last compiler / compiler"):
-            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "no earlier source build"):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "no source build of an older commit"):
                 self.jobs = [dict(source(), name=name)]
                 self.choose()
 
@@ -60,6 +64,11 @@ class Selection(unittest.TestCase):
         self.jobs[0]["steps"][1].update(started_at="09:01:30", completed_at="09:01:42")
         self.files[5][0]["created_at"] = "09:01:38"
         self.assertEqual(self.choose()["last"]["sha256"], DIGEST)
+        # A build of today's workflow whose record is missing gets no exception.
+        old, self.workflow = self.workflow, (WORKFLOWS / "bootstrap.yml").read_bytes()
+        with self.assertRaisesRegex(ValueError, "build record"):
+            self.choose()
+        self.workflow = old
         self.files[5][0]["created_at"] = "09:05:00"
         with self.assertRaisesRegex(ValueError, "build record"):
             self.choose()
@@ -83,17 +92,57 @@ class Selection(unittest.TestCase):
             return self.new
         if "/artifacts?" in path:
             return {"artifacts": self.files[int(path.split("/runs/")[1].split("/")[0])]}
-        self.assertIn("/workflows/bootstrap.yml/runs?branch=main&event=", path)
+        if "/compare/" in path:
+            older, newer = path.split("/compare/")[1].split("?")[0].split("...")
+            self.assertEqual(newer, NEW)
+            return {"status": self.not_older.get(older, "ahead")}
+        self.assertIn("/workflows/bootstrap.yml/runs?event=", path)
         self.assertIn("&status=success&per_page=100&page=", path)
         page = int(path.split("page=")[-1])
         runs = self.scheduled if "event=schedule" in path else self.manual
         return {"workflow_runs": runs[(page - 1) * 100:page * 100]}
 
-    def choose(self):
-        return comparison.pair(REPO, "12", NEW, self.api)
+    def choose(self, **options):
+        return comparison.pair(REPO, "12", NEW, self.api, **options)
 
-    def test_the_tag_build_is_paired_with_the_latest_live_earlier_source_build(self):
-        self.manual = [run(1, OLD), run(14, OLD), run(10, NEW), run(8, OLD), run(7, OLD)]
+    def test_a_build_of_a_commit_that_is_not_older_is_passed_over(self):
+        # Main went on after the tag, and its timer built it before the tag's own build started.
+        for status in ("behind", "diverged"):
+            with self.subTest(status=status):
+                later = "d" * 40
+                self.not_older = {later: status}
+                self.manual = [run(11, later)]
+                self.files[11] = [dict(self.files[5][0], name="rattle-" + later)]
+                self.assertEqual(self.choose()["last"]["run"], 5)
+
+    def test_an_older_commit_can_be_built_after_the_tag(self):
+        self.manual = [run(14, OLD, head_branch="older")]
+        self.files[14], self.files[5] = self.files[5], []
+        self.assertEqual(self.choose()["last"]["run"], 14)
+
+    def test_builds_on_main_or_of_a_release_go_before_those_of_other_branches(self):
+        self.manual = [run(11, OLD, head_branch="topic"), run(10, OLD, head_branch="verify")]
+        for number in (11, 10, 6):
+            self.files[number] = self.files[5]
+        self.assertEqual(self.choose()["last"]["run"], 5)
+        self.manual.append(run(6, OLD, head_branch="v0.1.0"))
+        self.assertEqual(self.choose()["last"]["run"], 6)
+
+    def test_the_same_compiler_is_passed_over(self):
+        self.manual = [run(6, OLD)]
+        self.files[6] = [dict(self.files[5][0], digest="sha256:" + DIGEST)]
+        seen = []
+
+        def differs(last):
+            seen.append(last["run"])
+            return last["run"] != 6
+        self.assertEqual(self.choose(differs=differs)["last"]["run"], 5)
+        self.assertEqual(seen, [6, 5])
+        with self.assertRaisesRegex(ValueError, "from=source on a branch at an older commit"):
+            self.choose(differs=lambda last: False)
+
+    def test_the_tag_build_is_paired_with_the_latest_live_source_build_of_an_older_commit(self):
+        self.manual = [run(1, OLD), run(10, NEW), run(8, OLD), run(7, OLD)]
         self.files[8] = [{"name": "compiler", "expired": False}]
         self.files[7] = [{"name": "rattle-" + OLD, "expired": True}]
         self.assertEqual(self.choose(), {"new": {"run": 12, "commit": NEW, "artifact": "rattle-" + NEW},
@@ -120,9 +169,11 @@ class Selection(unittest.TestCase):
             self.choose()
 
     def test_no_baseline_holds_the_release(self):
-        self.manual = [run(2, OLD, head_branch="topic"), run(13, OLD), run(6, NEW), run(4, OLD, run_attempt=2)]
+        later = "d" * 40
+        self.not_older = {later: "behind"}
+        self.manual = [run(2, later, head_branch="topic"), run(13, later), run(6, NEW), run(4, OLD, run_attempt=2)]
         self.files[5] = []
-        with self.assertRaisesRegex(ValueError, "no earlier source build"):
+        with self.assertRaisesRegex(ValueError, "no source build of an older commit"):
             self.choose()
 
 
@@ -160,6 +211,38 @@ class Release(unittest.TestCase):
         self.assertIn("needs: [package, trial, macos, outside]", sign)
         self.assertIn("environment: release", sign)
 
+    def test_a_release_reads_who_looked_from_main(self):
+        # No commit can hold its own ID, so the tag's list never names the compiler of the tag.
+        workflow = (WORKFLOWS / "outside-projects.yml").read_text()
+        step = workflow.split("      - name: Compare them\n")[1]
+        self.assertIn("FOR_RELEASE: ${{ inputs.for_release }}", step)
+        shell = textwrap.dedent(step.split("        run: |\n")[1])
+        listed = json.loads((WORKFLOWS.parent / "outside-projects.json").read_text())
+        project, line = listed["projects"][0], {"new": NEW, "because": "their proof was wrong"}
+        for release, looked, status in (("true", True, 0), ("true", False, 1), ("", True, 1)):
+            with self.subTest(release=release, looked=looked), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / ".github").mkdir()
+                shutil.copytree(WORKFLOWS.parent / "scripts", root / ".github/scripts", ignore=shutil.ignore_patterns("__pycache__"))
+                shutil.copyfile(WORKFLOWS.parent / "outside-projects.json", root / ".github/outside-projects.json")
+                (root / "results").mkdir()
+                for side, compiler, passed in (("last", OLD, 1), ("new", NEW, 0)):
+                    (root / "results" / (side + ".json")).write_text(json.dumps(
+                        {"name": project["name"], "side": side, "commit": project["commit"], "compiler": compiler,
+                         "sha256": DIGEST, "passed": passed, "end": "failed", "why": ""}))
+                # Main has gone on since: its list may have other projects and other fields.
+                (root / "main").write_text(json.dumps(
+                    {"projects": "changed", "looked_at": [dict(line, name=project["name"])] if looked else []}))
+                gh = root / "gh"
+                gh.write_text('#!/bin/sh\ncase "$*" in\n'
+                              '*" repos/test/repo/contents/.github/outside-projects.json?ref=main") cat main ;;\n*) exit 2 ;;\nesac\n')
+                gh.chmod(0o755)
+                env = dict(PATH="%s:%s:/usr/bin:/bin" % (tmp, Path(sys.executable).parent),
+                           GH_REPO=REPO, FOR_RELEASE=release, NEW=NEW)
+                done = subprocess.run(["bash", "-e", "-c", shell], cwd=tmp, env=env, capture_output=True, text=True, timeout=60)
+                self.assertEqual(done.returncode, status, done.stdout + done.stderr)
+                self.assertIn("worse, looked at: their proof was wrong" if status == 0 else "**The release waits.**", done.stdout)
+
     def test_a_different_compiler_stops_the_comparison_before_upload(self):
         workflow = (WORKFLOWS / "outside-projects.yml").read_text()
         step = workflow.split("      - name: Pick them and fetch them\n")[1].split("\n      - uses:", 1)[0]
@@ -188,8 +271,9 @@ class Release(unittest.TestCase):
 set -eu
 case "$*" in
   "api repos/test/repo/actions/runs/12") cat new ;;
-  *"branch=main&event=workflow_dispatch&"*) cat sources ;;
-  *"branch=main&event=schedule&"*) echo '{"workflow_runs":[]}' ;;
+  *"runs?event=workflow_dispatch&"*) cat sources ;;
+  *"runs?event=schedule&"*) echo '{"workflow_runs":[]}' ;;
+  *"/compare/"*"...$GITHUB_SHA?per_page=1") echo '{"status":"ahead"}' ;;
   *"/runs/5/attempts/1/jobs?"*) cat jobs ;;
   *"/runs/5/artifacts?"*) cat uploads ;;
   "api repos/test/repo/actions/artifacts/91/zip") cat old.zip ;;
@@ -201,7 +285,8 @@ esac
 """)
                 gh.chmod(0o755)
                 env = dict(PATH=f"{tmp}:/usr/bin:/bin", FOR_RELEASE="true", COMPILER_SHA256=value,
-                           GH_REPO=REPO, GITHUB_SHA=NEW, NEW="12", GITHUB_OUTPUT=str(root / "outputs"))
+                           GH_REPO=REPO, GITHUB_SHA=NEW, NEW="12", GITHUB_OUTPUT=str(root / "outputs"),
+                           GITHUB_STEP_SUMMARY=str(root / "summary"))
                 done = subprocess.run(["bash", "-e", "-c", helpers + textwrap.dedent(shell)],
                                       cwd=tmp, env=env, capture_output=True, text=True, timeout=15)
                 if not value or value == "0" * 64:
@@ -211,6 +296,32 @@ esac
                     self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
                     self.assertEqual((root / "compilers/last/rattle").read_bytes(), b"earlier compiler")
                     self.assertEqual((root / "outputs").read_text(), f"last={OLD}\nnew={NEW}\n")
+                    self.assertIn(f"source build of {OLD} in run 5", (root / "summary").read_text())
+
+    def test_a_baseline_with_the_packaged_bytes_is_fetched_and_dropped(self):
+        packaged = hashlib.sha256(b"packaged compiler").hexdigest()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cases = {}
+            for number, content in ((91, "packaged compiler"), (92, "earlier compiler")):
+                with zipfile.ZipFile(root / str(number), "w") as archive:
+                    archive.writestr("rattle", content)
+                cases[number] = hashlib.sha256((root / str(number)).read_bytes()).hexdigest()
+
+            def pair(repo, number, commit, differs):
+                tried = [differs({"artifact": n, "sha256": cases[n]}) for n in cases]
+                self.assertEqual(tried, [False, True])
+                return "chosen"
+
+            def fetch(command, stdout, check):
+                stdout.write((root / command[-1].split("/")[-2]).read_bytes())
+            there = Path.cwd()
+            self.addCleanup(os.chdir, there)
+            os.chdir(tmp)
+            with mock.patch.object(comparison, "pair", pair), mock.patch.object(comparison.subprocess, "run", fetch):
+                self.assertEqual(comparison.prepare(REPO, "12", NEW, packaged), "chosen")
+            self.assertEqual(Path("compilers/last/rattle").read_bytes(), b"earlier compiler")
+            os.chdir(there)
 
 
 if __name__ == "__main__":

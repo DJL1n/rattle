@@ -23,7 +23,7 @@ Each project is
 
 A project that is worse holds the release until somebody has looked: until "looked_at" has a line for it,
 {"name": ..., "new": the commit of the new compiler, "because": what was found}. The line counts for that
-compiler only.
+compiler only. A release reads these lines from main's list, and all else from its own.
 
 The code of a project is not ours. Its commands run as a user of their own, who may not use sudo, and get
 an environment with nothing in it but the names in ENVIRONMENT.
@@ -33,7 +33,7 @@ Usage: outside_projects.py check                  the list is well formed
        outside_projects.py pick [NEW [LAST]]      the two runs of bootstrap.yml that hold the compilers
        outside_projects.py run NAME SIDE COMMIT COMPILER OUT
                                                   one project with one compiler (a Linux runner only)
-       outside_projects.py say FOLDER NEW         the table, from the files that "run" wrote
+       outside_projects.py say FOLDER NEW LIST    the table, from the files that "run" wrote; LIST has "looked_at"
 """
 import hashlib
 import json
@@ -130,6 +130,12 @@ def load(path=LIST):
     if found:
         sys.exit("\n".join(f"{path.name}: {line}" for line in found))
     return data
+
+
+def reviews(path):
+    """The lines of another commit's list that say who looked. Its other fields may have changed since."""
+    lines = json.loads(path.read_text(encoding="utf-8")).get("looked_at") or []
+    return [line for line in lines if set(line) == {"name", "new", "because"} and str(line["because"]).strip()]
 
 
 # ---------- the two compilers ----------
@@ -299,7 +305,9 @@ def say(data, results, new):
     lines = ["## Outside projects", "", "| Project | New against last | Last compiler | New compiler |", "| --- | --- | --- | --- |", *rows, ""]
     if held:
         lines.append(f"**The release waits.** Worse with the new compiler: {', '.join(held)}. Either the compiler gets fixed, "
-                     f"or `looked_at` in `.github/outside-projects.json` gets a line that says why it may go on.")
+                     f"or `looked_at` in `.github/outside-projects.json` on `main` gets a line for {new} that says why it may "
+                     f"go on; then re-run the failed jobs. If a project's log shows a failed download or lost memory, "
+                     f"re-run the job of that project instead.")
     elif not ran:
         lines.append("**The release waits.** No project ran with both compilers, so this says nothing about the new one.")
     else:
@@ -338,9 +346,9 @@ def main(argv):
         result = run(Runner(), project, side, commit, compiler)
         Path(out).write_text(json.dumps(result), encoding="utf-8")
         print(f"{name} with the {side} compiler: {how_far(project, result)}")
-    elif command == "say" and len(rest) == 2:
+    elif command == "say" and len(rest) == 3:
         results = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(Path(rest[0]).rglob("*.json"))]
-        text, may_go_on = say(load(), results, rest[1])
+        text, may_go_on = say({**load(), "looked_at": reviews(Path(rest[2]))}, results, rest[1])
         print(text)
         summary(text)
         if not may_go_on:
