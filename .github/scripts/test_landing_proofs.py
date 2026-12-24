@@ -5,7 +5,9 @@ import datetime as dt
 import io
 import re
 import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import landing_proofs as L
@@ -45,8 +47,15 @@ def tree(files=None):
     return L.Tree(files.get, lambda: list(files))
 
 
-def run(crates, commit=HEAD, conclusion="success", scripts=MAIN, at="2026-12-24T01:00:00Z"):
-    return {"display_title": f"prove {crates} at {commit}", "conclusion": conclusion, "head_sha": scripts, "created_at": at}
+def run(crates, commit=HEAD, conclusion="success", scripts=MAIN):
+    return {"display_title": f"prove {crates} at {commit}", "conclusion": conclusion, "head_sha": scripts, "id": 7}
+
+
+JOBS = [{"name": "prove (library/std library/os)", "conclusion": "success"},
+        {"name": "main / prove (compiler/typeck)", "conclusion": "success"},
+        {"name": "prove (compiler/cli)", "conclusion": "failure"},
+        {"name": "prove (compiler/types)", "conclusion": None},
+        {"name": "every crate passed", "conclusion": None}]
 
 
 class Needed(unittest.TestCase):
@@ -229,8 +238,10 @@ class RealTree(unittest.TestCase):
 
 
 class Runs(unittest.TestCase):
-    def passed(self, *runs, heads=(HEAD,)):
-        return L.passed(L.by_hand("o/r", MAIN.__eq__, lambda path: [{"workflow_runs": list(runs)}]), heads)
+    def passed(self, *runs, heads=(HEAD,), jobs=()):
+        def ask(path):
+            return [{"workflow_runs": list(runs)} if "/runs?" in path else {"jobs": list(jobs)}]
+        return L.passed("o/r", L.by_hand("o/r", MAIN.__eq__, ask), heads, ask)
 
     def test_runs_that_passed_at_the_commit_add_up(self):
         self.assertEqual(self.passed(run("library/std"), run("compiler/cli compiler/cli/rattle,compiler/typeck, library/os")),
@@ -244,6 +255,21 @@ class Runs(unittest.TestCase):
         for conclusion in (None, "failure", "cancelled", "skipped"):
             self.assertEqual(self.passed(run("library/std", conclusion=conclusion)), set(), conclusion)
 
+    def test_a_machine_that_passed_counts_before_its_run_has_ended_and_when_another_failed(self):
+        for conclusion in (None, "failure", "cancelled"):
+            self.assertEqual(self.passed(run("all of them", conclusion=conclusion), jobs=JOBS),
+                             {"library/std", "library/os", "compiler/typeck"}, conclusion)
+        self.assertEqual(self.passed(run("all of them", OLD, None), jobs=JOBS), set())
+        self.assertEqual(self.passed(run("all of them", conclusion=None, scripts=OTHER), jobs=JOBS), set())
+
+    def test_a_machine_that_did_not_pass_all_of_its_crates_is_red(self):
+        with mock.patch.object(prove_crates, "prove", lambda *_: {"a": {"state": prove_crates.PASSED, "seconds": 1, "why": ""},
+                                                                  "b": {"state": prove_crates.NOT_RUN, "seconds": 0, "why": ""}}), \
+                mock.patch.dict("os.environ", COMMIT=HEAD, CRATES="a b"), tempfile.TemporaryDirectory() as folder, \
+                contextlib.redirect_stdout(io.StringIO()):
+            Path(folder, "rattle").mkdir()
+            self.assertEqual(prove_crates.main(["prove", folder, folder, "320", f"{folder}/proved.json"]), 1)
+
     def test_a_run_with_scripts_that_are_not_mains_does_not_count(self):
         self.assertEqual(self.passed(run("library/std", scripts=OTHER)), set())
 
@@ -251,7 +277,7 @@ class Runs(unittest.TestCase):
         asked = []
         L.by_hand("o/r", MAIN.__eq__, lambda path: asked.append(path) or [], dt.date(2026, 12, 24))
         self.assertEqual(asked, ["repos/o/r/actions/workflows/prove-crates.yml/runs"
-                                 "?status=completed&created=%3E%3D2026-11-24&per_page=100"])
+                                 "?created=%3E%3D2026-11-24&per_page=100"])
 
 
 class Verdict(unittest.TestCase):
@@ -359,14 +385,15 @@ class Night(unittest.TestCase):
         self.assertEqual(self.due(["antt/lib/A.antt", "rattle/compiler/types/src/a.rt"], *proved),
                          ["compiler/types", "compiler/cli/rattle", "library/core", "library/std", "library/os", "compiler/cli"])
 
-    def test_a_machine_that_passed_counts_when_another_failed(self):
+    def test_tonight_knows_what_passed_by_hand_and_on_a_night(self):
         def ask(path):
             if "/jobs?" in path:
-                return [{"jobs": [{"name": "main / prove (library/std library/os)", "conclusion": "success"},
-                                  {"name": "main / prove (compiler/cli)", "conclusion": "failure"},
-                                  {"name": "main / every crate passed", "conclusion": "failure"}]}]
-            return [{"workflow_runs": [{**run("", MAIN, "failure"), "id": 7}, {**run("", scripts=OTHER), "id": 8}]}]
-        self.assertEqual(L.by_night("o/r", MAIN.__eq__, ask), [("2026-12-24T01:00:00Z", MAIN, {"library/std", "library/os"})])
+                return [{"jobs": JOBS}]
+            found = run("compiler/cli") if "prove-crates.yml" in path else run("")
+            return [{"workflow_runs": [{**found, "created_at": "2026-12-24T01:00:00Z"}]}]
+        with mock.patch.object(L, "tree_of", lambda _: tree()), mock.patch.object(L, "differ", lambda *_: []), \
+                mock.patch.object(L, "from_base", lambda _: MAIN.__eq__), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(L.tonight("o/r", ask), "compiler/cli/rattle, compiler/types, library/core")
 
     def test_the_workflow_proves_what_is_due_with_the_same_jobs(self):
         night = (L.ROOT / ".github/workflows/prove-main.yml").read_text()

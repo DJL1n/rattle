@@ -12,7 +12,7 @@ No check of a pull request runs these proofs: they take an hour and more. So a c
                    crate that is proved with it stands for all (Tree.shared)
                  - what a crate shows to others, its specs and lemmas: also the crates that name it in their deps, if
                    there are at most MOST_USERS
-  passed()       the crates whose run passed at the pull request's head, or at an earlier head since which nothing
+  passed()       the crates that a machine has passed at the pull request's head, or at an earlier head since which nothing
                  that a proof reads has changed but by a clean merge of the base branch. The commits' own diffs say
                  so, never their messages. The run must have used the base branch's own scripts, or a branch could
                  say of itself that it passed.
@@ -189,30 +189,29 @@ class Tree:
 
 
 def runs(repo, workflow, ask, today=None):
-    """The runs of a workflow that ended in the last days."""
+    """The runs of a workflow in the last days, also those that have not ended."""
     since = (today or dt.date.today()) - dt.timedelta(days=DAYS)
     return [run for page in ask(f"repos/{repo}/actions/workflows/{workflow}/runs"
-                                f"?status=completed&created=%3E%3D{since}&per_page=100") for run in page["workflow_runs"]]
+                                f"?created=%3E%3D{since}&per_page=100") for run in page["workflow_runs"]]
 
 
 def by_hand(repo, ours, ask, today=None):
-    """(when, commit, crates) for each run of prove-crates.yml that passed. ours: whether a commit's scripts are main's."""
-    return [(run["created_at"], title[2], set(re.split(r"[\s,]+", title[1].strip())))
-            for run in runs(repo, "prove-crates.yml", ask, today)
-            if (title := TITLE.fullmatch(run["display_title"])) and run["conclusion"] == "success" and ours(run["head_sha"])]
+    """(run, commit, crates) for each run of prove-crates.yml. ours: whether a commit's scripts are main's."""
+    return [(run, title[2], set(re.split(r"[\s,]+", title[1].strip()))) for run in runs(repo, "prove-crates.yml", ask, today)
+            if (title := TITLE.fullmatch(run["display_title"])) and ours(run["head_sha"])]
 
 
-def by_night(repo, ours, ask, today=None):
-    """The same for each machine of prove-main.yml that passed, whatever became of the others in its run."""
-    return [(run["created_at"], run["head_sha"], set(name[1].split()))
-            for run in runs(repo, "prove-main.yml", ask, today) if ours(run["head_sha"])
-            for page in ask(f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100") for job in page["jobs"]
-            if job["conclusion"] == "success" and (name := JOB.fullmatch(job["name"]))]
+def by_machine(repo, run, ask):
+    """The crates of each machine of a run that passed, whatever becomes of the others. A machine passes only with all
+    of its crates. So nobody waits for the run's last job, which gets a machine of its own to list them for people."""
+    return {crate for page in ask(f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100") for job in page["jobs"]
+            if job["conclusion"] == "success" and (name := JOB.fullmatch(job["name"])) for crate in name[1].split()}
 
 
-def passed(proved, heads):
-    """The crates that passed at one of these heads."""
-    return set().union(*(crates for _, commit, crates in proved if commit in heads))
+def passed(repo, asked, heads, ask):
+    """The crates that passed at one of these heads. asked: see by_hand."""
+    return set().union(*(crates if run["conclusion"] == "success" else by_machine(repo, run, ask)
+                         for run, commit, crates in asked if commit in heads))
 
 
 def machines(needed, most=MACHINES):
@@ -235,15 +234,17 @@ def missing(repo, branch, needed, head, untouched, ours, ask):
     """The crates among those needed that have no run that passed. untouched: see review_hold.same_change."""
     if not needed:
         return []
-    proved = by_hand(repo, ours, ask)
-    lacking = needed - passed(proved, [head])
-    if any(lacking & crates for *_, crates in proved):
-        lacking -= passed(proved, review_hold.same_change(repo, head, branch, ask, PROVED_FOLDERS, untouched)[1:])
+    asked = by_hand(repo, ours, ask)
+    lacking = needed - passed(repo, asked, [head], ask)
+    if any(lacking & crates for *_, crates in asked):
+        earlier = review_hold.same_change(repo, head, branch, ask, PROVED_FOLDERS, untouched)[1:]
+        lacking -= passed(repo, asked, earlier, ask)
     return sorted(lacking)
 
 
 def due(tree, proved, changed):
-    """The crates to prove tonight, most urgent first. changed: a commit -> the files that differ now, or None."""
+    """The crates to prove tonight, most urgent first. proved: (when, commit, crates) for what passed. changed: a commit
+    -> the files that differ now, or None."""
     last = {crate: commit for _, commit, crates in sorted(proved, key=lambda it: it[0]) for crate in crates}
     when = {crate: at for at, _, crates in sorted(proved, key=lambda it: it[0]) for crate in crates}
     found = []
@@ -310,7 +311,10 @@ def main(repo, branch, base, head, files, ask=review_hold.pages):
 def tonight(repo, ask=review_hold.pages):
     """The crates that prove-main.yml proves of HEAD, as the input of prove-crates.yml. Empty: none is due."""
     ours = from_base("HEAD")
-    proved = by_hand(repo, ours, ask) + by_night(repo, ours, ask)
+    proved = [(run["created_at"], commit, crates) for run, commit, crates in by_hand(repo, ours, ask)
+              if run["conclusion"] == "success"]
+    proved += [(run["created_at"], run["head_sha"], by_machine(repo, run, ask))
+               for run in runs(repo, "prove-main.yml", ask) if ours(run["head_sha"])]
     tree = tree_of("HEAD")
     waiting = due(tree, proved, functools.cache(lambda commit: differ(commit, "HEAD")))
     chosen = waiting[:NIGHTLY * IN_A_GROUP]

@@ -568,9 +568,9 @@ CONTROLS = [
     ("scripts/landing_proofs.py", "if crate in self.users(files) or any(", "if any(",
      "test_landing_proofs.Night", ("test_a_crate_is_due_when_its_own_or_a_used_contract_changed",
                                    "test_a_crate_that_passed_since_is_not_due")),
-    # At night, a machine that failed counts.
+    # A machine that failed counts.
     ("scripts/landing_proofs.py", 'if job["conclusion"] == "success" and (name', "if (name",
-     "test_landing_proofs.Night", "test_a_machine_that_passed_counts_when_another_failed"),
+     "test_landing_proofs.Runs", "test_a_machine_that_passed_counts_before_its_run_has_ended_and_when_another_failed"),
     # A commit that changes proved code keeps the proof run of before it.
     ("scripts/landing_proofs.py", "return changed is not None and not tree.needs(changed)[0]", "return True",
      "test_landing_proofs.Verdict", ("test_a_proof_from_before_a_commit_that_a_proof_reads_does_not_count",
@@ -585,7 +585,7 @@ CONTROLS = [
     ("scripts/landing_proofs.py", " if commit in heads))", "))",
      "test_landing_proofs.Runs", "test_a_run_of_another_commit_does_not_count"),
     # A run that failed counts.
-    ("scripts/landing_proofs.py", ' and run["conclusion"] == "success"', "",
+    ("scripts/landing_proofs.py", 'crates if run["conclusion"] == "success" else by_machine(repo, run, ask)', "crates",
      "test_landing_proofs.Runs", "test_a_run_that_did_not_pass_does_not_count"),
     # A run whose scripts the pull request changed counts.
     ("scripts/landing_proofs.py", ' and ours(run["head_sha"])', "",
