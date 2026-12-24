@@ -401,6 +401,12 @@ fn malformed() -> Vec<(&'static str, Vec<(&'static str, &'static str)>)> {
         ("an empty content-length", with(&[("content-length", "")])),
         ("two content-lengths that differ", with(&[("content-length", "0"), ("content-length", "1")])),
         ("a content-length that the body does not fill", with(&[("content-length", "3")])),
+        // CONNECT has an :authority and no :scheme or :path (section 8.5).
+        ("a CONNECT with :scheme", vec![(":method", "CONNECT"), (":scheme", "http"), (":authority", "a:1")]),
+        ("a CONNECT with :path", vec![(":method", "CONNECT"), (":authority", "a:1"), (":path", "/hi")]),
+        ("a CONNECT with no :authority", vec![(":method", "CONNECT")]),
+        ("a CONNECT with no :authority but a host", vec![(":method", "CONNECT"), ("host", "a:1")]),
+        ("a CONNECT whose :authority is not a host", vec![(":method", "CONNECT"), (":authority", "u@a:1")]),
     ]
 }
 
@@ -982,6 +988,7 @@ fn a_connection_that_agreed_on_http2_and_is_given_up_reads_the_last_frames_and_a
 // ---------------------------------------------------------------------------
 
 /// Counts what each thread holds, so that a test can ask for the most that a call held at once.
+#[cfg(panic = "unwind")]
 struct Counting;
 
 thread_local! {
@@ -996,6 +1003,7 @@ fn held(change: isize) {
 }
 
 // SAFETY: every call goes to the system's allocator unchanged; the counting allocates nothing.
+#[cfg(panic = "unwind")]
 unsafe impl std::alloc::GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
         held(layout.size() as isize);
@@ -1010,6 +1018,7 @@ unsafe impl std::alloc::GlobalAlloc for Counting {
     }
 }
 
+#[cfg(panic = "unwind")]
 #[global_allocator]
 static COUNTING: Counting = Counting;
 
@@ -1120,6 +1129,7 @@ fn a_request_that_http_1_refuses_is_refused_over_http_2() {
     }
 }
 
+#[cfg(panic = "unwind")]
 #[test]
 fn a_connection_that_waits_for_window_holds_no_more_for_what_the_client_goes_on_to_send() {
     let (_, router) = counted();
