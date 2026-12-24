@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Release inputs to the outside-project comparison. No project is fetched or run."""
 import base64
+import contextlib
 import hashlib
+import io
 import json
 import os
 import shutil
@@ -93,9 +95,9 @@ class Selection(unittest.TestCase):
         if "/artifacts?" in path:
             return {"artifacts": self.files[int(path.split("/runs/")[1].split("/")[0])]}
         if "/compare/" in path:
-            older, newer = path.split("/compare/")[1].split("?")[0].split("...")
+            newer, older = path.split("/compare/")[1].split("?")[0].split("...")
             self.assertEqual(newer, NEW)
-            return {"status": self.not_older.get(older, "ahead")}
+            return {"status": self.not_older.get(older, "behind")}
         self.assertIn("/workflows/bootstrap.yml/runs?event=", path)
         self.assertIn("&status=success&per_page=100&page=", path)
         page = int(path.split("page=")[-1])
@@ -107,7 +109,7 @@ class Selection(unittest.TestCase):
 
     def test_a_build_of_a_commit_that_is_not_older_is_passed_over(self):
         # Main went on after the tag, and its timer built it before the tag's own build started.
-        for status in ("behind", "diverged"):
+        for status in ("ahead", "diverged"):
             with self.subTest(status=status):
                 later = "d" * 40
                 self.not_older = {later: status}
@@ -120,13 +122,34 @@ class Selection(unittest.TestCase):
         self.files[14], self.files[5] = self.files[5], []
         self.assertEqual(self.choose()["last"]["run"], 14)
 
-    def test_builds_on_main_or_of_a_release_go_before_those_of_other_branches(self):
+    def test_builds_on_main_go_before_those_of_other_branches(self):
         self.manual = [run(11, OLD, head_branch="topic"), run(10, OLD, head_branch="verify")]
         for number in (11, 10, 6):
             self.files[number] = self.files[5]
         self.assertEqual(self.choose()["last"]["run"], 5)
-        self.manual.append(run(6, OLD, head_branch="v0.1.0"))
+        self.manual.append(run(6, OLD))
         self.assertEqual(self.choose()["last"]["run"], 6)
+
+    def test_a_build_of_a_tag_is_never_the_older_compiler(self):
+        # Its release may have been held for the fault that the next tag still has.
+        self.manual = [run(11, OLD, head_branch="v0.1.0")]
+        self.files[11] = self.files[5]
+        self.assertEqual(self.choose()["last"]["run"], 5)
+        self.files[5] = []
+        with self.assertRaisesRegex(ValueError, "no source build of an older commit"):
+            self.choose()
+
+    def test_an_odd_build_on_another_branch_is_passed_over_and_one_on_main_is_not(self):
+        self.scheduled, self.manual = [], [run(11, OLD, head_branch="topic"), run(10, OLD, head_branch="verify")]
+        self.files[10] = self.files[5]
+        self.files[11] = [dict(self.files[5][0], digest=None)]
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said):
+            self.assertEqual(self.choose()["last"]["run"], 10)
+        self.assertIn("passed over run 11", said.getvalue())
+        self.manual[0]["head_branch"] = "main"
+        with self.assertRaisesRegex(ValueError, "digest"):
+            self.choose()
 
     def test_the_same_compiler_is_passed_over(self):
         self.manual = [run(6, OLD)]
@@ -170,7 +193,7 @@ class Selection(unittest.TestCase):
 
     def test_no_baseline_holds_the_release(self):
         later = "d" * 40
-        self.not_older = {later: "behind"}
+        self.not_older = {later: "ahead"}
         self.manual = [run(2, later, head_branch="topic"), run(13, later), run(6, NEW), run(4, OLD, run_attempt=2)]
         self.files[5] = []
         with self.assertRaisesRegex(ValueError, "no source build of an older commit"):
@@ -211,16 +234,16 @@ class Release(unittest.TestCase):
         self.assertIn("needs: [package, trial, macos, outside]", sign)
         self.assertIn("environment: release", sign)
 
-    def test_a_release_reads_who_looked_from_main(self):
-        # No commit can hold its own ID, so the tag's list never names the compiler of the tag.
+    def test_who_looked_is_read_from_main(self):
+        # No commit can hold its own ID, and a re-run keeps its checkout.
         workflow = (WORKFLOWS / "outside-projects.yml").read_text()
         step = workflow.split("      - name: Compare them\n")[1]
-        self.assertIn("FOR_RELEASE: ${{ inputs.for_release }}", step)
         shell = textwrap.dedent(step.split("        run: |\n")[1])
         listed = json.loads((WORKFLOWS.parent / "outside-projects.json").read_text())
-        project, line = listed["projects"][0], {"new": NEW, "because": "their proof was wrong"}
-        for release, looked, status in (("true", True, 0), ("true", False, 1), ("", True, 1)):
-            with self.subTest(release=release, looked=looked), tempfile.TemporaryDirectory() as tmp:
+        project = next(project for project in listed["projects"] if len(project["steps"]) > 1)
+        line = {"new": NEW, "because": "their proof was wrong"}
+        for looked, status in ((True, 0), (False, 1)):
+            with self.subTest(looked=looked), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 (root / ".github").mkdir()
                 shutil.copytree(WORKFLOWS.parent / "scripts", root / ".github/scripts", ignore=shutil.ignore_patterns("__pycache__"))
@@ -232,13 +255,13 @@ class Release(unittest.TestCase):
                          "sha256": DIGEST, "passed": passed, "end": "failed", "why": ""}))
                 # Main has gone on since: its list may have other projects and other fields.
                 (root / "main").write_text(json.dumps(
-                    {"projects": "changed", "looked_at": [dict(line, name=project["name"])] if looked else []}))
+                    {"projects": "changed", "looked_at": [dict(line, name=project["name"], commit=project["commit"])] if looked else []}))
                 gh = root / "gh"
                 gh.write_text('#!/bin/sh\ncase "$*" in\n'
                               '*" repos/test/repo/contents/.github/outside-projects.json?ref=main") cat main ;;\n*) exit 2 ;;\nesac\n')
                 gh.chmod(0o755)
                 env = dict(PATH="%s:%s:/usr/bin:/bin" % (tmp, Path(sys.executable).parent),
-                           GH_REPO=REPO, FOR_RELEASE=release, NEW=NEW)
+                           GH_REPO=REPO, NEW=NEW)
                 done = subprocess.run(["bash", "-e", "-c", shell], cwd=tmp, env=env, capture_output=True, text=True, timeout=60)
                 self.assertEqual(done.returncode, status, done.stdout + done.stderr)
                 self.assertIn("worse, looked at: their proof was wrong" if status == 0 else "**The release waits.**", done.stdout)
@@ -273,7 +296,7 @@ case "$*" in
   "api repos/test/repo/actions/runs/12") cat new ;;
   *"runs?event=workflow_dispatch&"*) cat sources ;;
   *"runs?event=schedule&"*) echo '{"workflow_runs":[]}' ;;
-  *"/compare/"*"...$GITHUB_SHA?per_page=1") echo '{"status":"ahead"}' ;;
+  *"/compare/$GITHUB_SHA..."*"?per_page=1") echo '{"status":"behind"}' ;;
   *"/runs/5/attempts/1/jobs?"*) cat jobs ;;
   *"/runs/5/artifacts?"*) cat uploads ;;
   "api repos/test/repo/actions/artifacts/91/zip") cat old.zip ;;

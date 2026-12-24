@@ -20,7 +20,7 @@ on:
   workflow_call:
     inputs:
       for_release:
-        description: Compare the packaged compiler with an earlier source build on main
+        description: Compare the packaged compiler with a source build of an older commit
         type: boolean
         default: false
       compiler_sha256:
@@ -49,9 +49,9 @@ on:
 permissions:
   contents: read
 
+# A release that calls this has its own name, so a run by hand on the same
+# tag never takes its place in the queue.
 concurrency:
-  # A release that calls this has its own name, so a run by hand on the same
-  # tag never takes its place in the queue.
   group: outside-projects-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
@@ -94,7 +94,7 @@ jobs:
           cat picked.json
           for side in last new; do
             run=$(jq -r ".$side.run" picked.json)
-            # comparison.py already fetched and verified the earlier upload by ID.
+            # comparison.py already fetched and verified the older commit's upload by ID.
             if [ "$FOR_RELEASE" != true ] || [ "$side" = new ]; then
               gh run download "$run" --name "$(jq -r ".$side.artifact" picked.json)" --dir "compilers/$side" ||
                 { echo "::error::could not download the compiler of bootstrap.yml run $run (gh's own words are in the log); re-run the failed jobs"; exit 1; }
@@ -113,6 +113,7 @@ jobs:
           name: compilers
           path: compilers
           retention-days: 2
+          overwrite: true
 
   project:
     name: ${{ matrix.name }}, ${{ matrix.side }} compiler
@@ -155,6 +156,9 @@ jobs:
           name: result-${{ matrix.name }}-${{ matrix.side }}
           path: result
           retention-days: 30
+          # A re-run keeps the upload of the attempt before it, and the download
+          # below can take either of the two.
+          overwrite: true
 
   result:
     name: no project is worse
@@ -176,15 +180,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          FOR_RELEASE: ${{ inputs.for_release }}
           NEW: ${{ needs.compilers.outputs.new }}
         run: |
           mkdir -p results
-          reviews=.github/outside-projects.json
-          if [ "$FOR_RELEASE" = true ]; then
-            # A release builds the commit that this checkout has. No list in
-            # it can name that commit, so whoever looked says so on main.
-            reviews=reviews.json
-            gh api -H "Accept: application/vnd.github.raw+json" "repos/$GH_REPO/contents/.github/outside-projects.json?ref=main" > "$reviews"
-          fi
-          python3 -B .github/scripts/outside_projects.py say results "$NEW" "$reviews"
+          # A re-run keeps its checkout, and no list in a release's commit can
+          # name that commit. So whoever looked says so on main.
+          gh api -H "Accept: application/vnd.github.raw+json" "repos/$GH_REPO/contents/.github/outside-projects.json?ref=main" > reviews.json
+          python3 -B .github/scripts/outside_projects.py say results "$NEW" reviews.json

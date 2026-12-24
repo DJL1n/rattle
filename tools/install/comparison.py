@@ -6,8 +6,8 @@
 The packaged compiler can come from a run on the tag itself. Its run ID and
 digest are fixed by release.yml. The other side is a source build of an older
 commit whose compiler is still there and is not the same file. The newest build
-on main or of a release goes first. A build on another branch counts if main has
-its commit, so a missing one can be made: main itself only builds its tip.
+on main goes first. A build on another branch counts if main has its commit, so a
+missing one can be made: main itself only builds its tip. A tag's build doesn't.
 """
 import base64
 import hashlib
@@ -37,7 +37,7 @@ def pages(api, url, field):
 
 
 def baseline(repo, run, api):
-    """Identify an earlier source upload before downloading it by ID."""
+    """Identify an older commit's source upload before downloading it by ID."""
     number, commit = run["id"], run["head_sha"]
     url = f"repos/{repo}/actions/runs/{number}"
     name = "rattle-" + commit
@@ -94,21 +94,30 @@ def pair(repo, number, commit, api=gh, differs=lambda last: True):
     for event in ("schedule", "workflow_dispatch"):
         url = f"{actions}/workflows/bootstrap.yml/runs?event={event}&status=success&"
         candidates.extend(run for run in pages(api, url, "workflow_runs")
-                          if eligible(run) and run["head_sha"] != commit)
+                          if eligible(run) and run["head_sha"] != commit
+                          # The build of a tag whose release was held would hide the same fault in the next tag.
+                          and not re.match(r"v[0-9]", run["head_branch"] or ""))
 
     def order(run):
-        return bool(re.fullmatch(r"main|v[0-9].*", run["head_branch"] or "")), run["created_at"], run["id"]
+        return run["head_branch"] == "main", run["created_at"], run["id"]
 
     for run in sorted(candidates, key=order, reverse=True):
         # A build that started earlier can be of a newer commit than the tag.
-        if api(f"repos/{repo}/compare/{run['head_sha']}...{commit}?per_page=1")["status"] != "ahead":
+        # Asked this way round, the answer has no diff.
+        if api(f"repos/{repo}/compare/{commit}...{run['head_sha']}?per_page=1")["status"] != "behind":
             continue
-        last = baseline(repo, run, api)
+        try:
+            last = baseline(repo, run, api)
+        except ValueError as error:
+            if run["head_branch"] == "main":
+                raise
+            print(f"passed over run {run['id']} on another branch: {error}", file=sys.stderr)
+            continue
         if last and differs(last):
             return {"last": last, "new": {"run": new["id"], "commit": commit, "artifact": "rattle-" + commit}}
     raise ValueError("no source build of an older commit still has a compiler that differs from this one. "
-                     "Start bootstrap.yml with from=source on a branch at an older commit of main. "
-                     "When it has passed, re-run the failed jobs")
+                     "Start bootstrap.yml with from=source on a branch at an older commit of main "
+                     "whose compiler has other sources. When it has passed on its first attempt, re-run the failed jobs")
 
 
 def unpack(archive, expected, binary):
@@ -130,7 +139,7 @@ def prepare(repo, number, commit, packaged):
     binary = Path("compilers/last/rattle")
 
     def differs(last):
-        """Fetch it. The same compiler would show every project as the same."""
+        """Fetch it. Compared with itself, a compiler shows nothing."""
         with tempfile.TemporaryDirectory() as tmp:
             archive = Path(tmp) / "compiler.zip"
             path = f"repos/{repo}/actions/artifacts/{last['artifact']}/zip"
