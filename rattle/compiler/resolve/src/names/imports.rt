@@ -191,7 +191,7 @@ impl<'a, 's> Collector<'a, 's> {
             module,
             visibility,
             name: alias.or(path.last().copied()),
-            is_from_root: is_from_root(&self.names, module, &path),
+            is_from_root: is_from_root(self.edition, &path),
             path,
             may_be_value,
         });
@@ -212,7 +212,7 @@ impl<'a, 's> Collector<'a, 's> {
             file: self.file,
             module,
             visibility,
-            is_from_root: is_from_root(&self.names, module, &path),
+            is_from_root: is_from_root(self.edition, &path),
             path,
             name: None,
             may_be_value: false,
@@ -693,12 +693,13 @@ fn awaited_names(imports: &[Progress<'_, '_>]) -> Vec<(ItemId, Name)> {
     awaited
 }
 
-/// Whether an import with this path starts at the crate's root, though it doesn't say so.
-fn is_from_root(names: &Names, module: ItemId, path: &[Ident<'_>]) -> bool {
+/// Whether an import with this path starts at the crate's root, though it doesn't say so. The year is of the
+/// edition of its file: a block's module isn't among the names yet.
+fn is_from_root(edition: u16, path: &[Ident<'_>]) -> bool {
     let Some(first) = path.first() else {
         return false;
     };
-    names.starts_at_root(module)
+    edition < 2018
         && !matches!(first.as_str(), "crate" | "self" | "super")
         && dollar_crate(first.origin(), Namespace::Types).is_none()
 }
