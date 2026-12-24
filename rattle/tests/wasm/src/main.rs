@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Cases that have to give the same number as a WebAssembly module and as a native program. `check.mjs` compares them,
-//! and tries `stops`, `read` and `copy`, which only a module has a use for.
+//! and tries `stops`, `read`, `read_turns` and `copy`, which only a module has a use for.
 
 mod integers;
 mod lanes;
 mod library;
 mod numbers;
 
-const CASES: [(&str, fn(u64) -> u64); 20] = [
+const CASES: [(&str, fn(u64) -> u64); 21] = [
     ("wide products", integers::wide_products),
     ("wide quotients", integers::wide_quotients),
     ("quotients", integers::quotients),
@@ -30,6 +30,7 @@ const CASES: [(&str, fn(u64) -> u64); 20] = [
     ("text", library::text),
     ("copies and fills", library::moves),
     ("thread locals", library::thread_locals),
+    ("blocks", library::blocks),
 ];
 
 pub fn count() -> u32 {
