@@ -38,6 +38,7 @@ scripts:
   pr_box.py: Holds a pull request, and every long CI job, until its description has the line tools/check.py prints.
   project_yaml.py: Keeps the project YAML templates, their samples and antt's copy in step.
   rattle_refs.py: Fails a link, mount, Bazel label or module in Rattle's build files that names nothing in the tree.
+  prove_crates.py: Proves named crates at a named commit for prove-crates.yml, and lists each as passed, failed or NOT RUN.
   redtest_checklist.py: Writes or checks REDTEST-CHECKLIST.yaml.
   same_bytes.py: Compares the compilers that two bootstraps of one commit made, for the weekly build from source.
   site_assets.py: Versions stylesheet and script links by content hash.

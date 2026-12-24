@@ -95,6 +95,10 @@ workflow lets the last compiler build the next one, as in
 `./bootstrap.sh build/rattle`, and caches it for the proof workflows.
 The weekly run compares that one with its own two.
 
+[`prove-crates.yml`](../../.github/workflows/prove-crates.yml) checks the
+proofs of the crates you name at the commit you name, with that commit's
+own compiler, and says for each crate whether they passed.
+
 ## Run two programs with proofs
 
 Bazelisk 1.31.0 ran Bazel 9.3.1 in batch mode. Both targets used their
