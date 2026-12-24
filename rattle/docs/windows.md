@@ -60,6 +60,8 @@ The compiler is written in Rattle, so a Windows build starts from a Linux one. T
 
 To compare it with the Linux compiler, run [`tests/windows/compiler`](../tests/windows/compiler/README.md): it prints one line for each of six steps, and the exit code is the number of the first one that failed. It needs the reference that `tests/windows/compiler/reference.sh` writes on Linux.
 
+On GitHub, [`windows-compiler.yml`](../../.github/workflows/windows-compiler.yml) goes through these steps on machines of both systems, once a week and by hand.
+
 ## Build and run a first program
 
 `rattle.exe build` compiles and links a program in one process. It needs the standard library as built crates, so first give the files of `std\` the names that `build` looks for: `NAME.interface` becomes `NAME.rti`, `NAME.codegen-interface` becomes `NAME.rtc`, and `NAME.object` becomes `NAME.rto`. This is what [`tests/windows/build/build_check.ps1`](../tests/windows/build/README.md) does, in Windows PowerShell 5.1:
@@ -126,12 +128,12 @@ Taken from the pages named in each row. The numbers are those of the day they we
 |---|---|
 | A download | None. You build everything, and the Linux half takes hours |
 | Proofs | None for Windows. `--unproved` is required, and a step that makes or checks a proof refuses `--target x86_64-windows`, since nothing models Windows. A `rattle.exe` has no verdict. This is the roadmap's A2 level for a target: calls into the OS would be stated assumptions, and even that model is not written |
-| The compiler on Windows | A preview, built by cross-compiling. The checklist says `No` |
+| The compiler on Windows | A preview, built by cross-compiling. [A GitHub job](../../.github/workflows/windows-compiler.yml) builds it once a week and compares what it writes with what the Linux compiler writes. The checklist says `No` |
 | The standard library | Most system calls have no Windows body yet and answer `-38` (`ENOSYS`). Programs that reach one can fail to link and say which |
 | Programs | Of 441 test programs, 18 are not run on Windows (they say `#![targets("x86_64-linux")]`, or link C or Rust code, or need a signal). Of the 423 that run, 416 give the expected result and 7 are known to fail: raw socket options, `read_vectored` of a pipe, `dup2` onto descriptors 1 and 2, `TcpStream::try_clone`, `UnixStream::pair` and file attributes. Measured on `main` 54f640de4. [The list with each cause](../tests/windows/programs/README.md) |
 | Debugging | The code has no unwind data, so a Windows exception handler cannot walk its frames. A panic ends the process with `0xC000001D`, and a stack overflow or full heap with `0x80000003` |
 | Windows ARM64 | Not built. [#17](https://github.com/openrattleorg/rattle/issues/17) is folded into [#16](https://github.com/openrattleorg/rattle/issues/16) |
-| Self-rebuild | [`tests/windows/self-build`](../tests/windows/self-build/README.md) checks that the Windows compiler can rebuild itself, byte for byte. It is a test, not part of the steps above |
+| Self-rebuild | [`tests/windows/self-build`](../tests/windows/self-build/README.md) checks that the Windows compiler can rebuild itself, byte for byte. It is a test, not part of the steps above, and the same GitHub job runs it |
 
 Other pieces that run on Windows:
 

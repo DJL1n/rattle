@@ -109,3 +109,4 @@ workflows:
   release-stale-claims.yml: no-pr
   upstream-sync.yml: no-pr
   welcome.yml: no-pr
+  windows-compiler.yml: no-pr

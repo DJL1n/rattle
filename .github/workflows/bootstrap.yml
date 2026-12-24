@@ -228,3 +228,10 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+
+  # The same compiler as a Windows program (#291)
+  windows:
+    needs: second
+    uses: ./.github/workflows/windows-compiler.yml
+    permissions:
+      contents: read
