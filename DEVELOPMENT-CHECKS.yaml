@@ -40,9 +40,11 @@ scripts:
   rattle_refs.py: Fails a link, mount, Bazel label or module in Rattle's build files that names nothing in the tree.
   redtest_checklist.py: Writes or checks REDTEST-CHECKLIST.yaml.
   same_bytes.py: Compares the compilers that two bootstraps of one commit made, for the weekly build from source.
+  rustc_uses.py: Lets the calls of rustc and cargo outside antt/ only become fewer.
   site_assets.py: Versions stylesheet and script links by content hash.
   site_faq.py: Keeps the FAQ markup and the visible questions equal.
   skill_models.py: Checks that the shipped skills keep their specialist step.
+  source_language.py: Refuses a file, crate or hidden test that rustc alone would build where we write Rattle.
   stack_browser.py: Runs the browser tests of stack/ that it is given in headless Chrome, then one planted bug that they must catch.
   stack_scope.py: Picks the stack crates whose negative controls a pull request runs, on how many parts, and its browser tests (main runs all).
   support_matrix.py: Renders the support grid into the site as text and into the README as drawings.

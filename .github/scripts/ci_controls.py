@@ -179,6 +179,73 @@ CONTROLS = [
     # A lesson that only our own reader can read passes.
     ("scripts/mistakes.py", "order_problems(text) + yaml_problems(text)", "order_problems(text)",
      "test_mistakes", "test_text_another_yaml_reader_refuses_is_named"),
+    # A Rust file in a new folder passes.
+    ("scripts/source_language.py", "        if f.endswith(\".rs\") and not f.startswith(RUST_ROOTS):\n",
+     "        if f.endswith(\".rs\") and not f:\n",
+     "test_source_language", "test_a_rust_file_in_a_new_place_is_refused"),
+    # Cargo may build a crate of the stack.
+    ("scripts/source_language.py", "name in (\"Cargo.toml\", \"Cargo.lock\", \"build.rs\"):",
+     "name in ():",
+     "test_source_language", "test_cargo_never_builds_the_stack"),
+    # A new Cargo crate passes.
+    ("scripts/source_language.py", "elif name == \"Cargo.toml\" and not",
+     "elif not name and not",
+     "test_source_language", "test_a_new_cargo_crate_is_refused_and_upstreams_are_not"),
+    # The proof checker, which is Rust, is refused.
+    ("scripts/source_language.py", "CARGO = (\"antt/\", ",
+     "CARGO = (",
+     "test_source_language", ("test_a_crate_that_rattle_would_never_build_is_refused", "test_a_module_with_two_files_is_refused", "test_a_new_cargo_crate_is_refused_and_upstreams_are_not", "test_a_rust_file_in_a_new_place_is_refused", "test_a_rust_file_that_only_rustc_reaches_is_refused", "test_cargo_never_builds_the_stack", "test_upstreams_rust_and_the_stack_of_today_pass")),
+    # A crate that Rattle never builds passes.
+    ("scripts/source_language.py", "if rest in ROOTS and crate not in built:",
+     "if rest in ROOTS and not crate:",
+     "test_source_language", "test_a_crate_that_rattle_would_never_build_is_refused"),
+    # A file that rustc alone builds passes.
+    ("scripts/source_language.py", "if f.endswith(\".rs\") and name != \"build.rs\" and not rest",
+     "if not f and not rest",
+     "test_source_language", "test_a_rust_file_that_only_rustc_reaches_is_refused"),
+    # The browser examples, which Rattle has no target for, are refused.
+    ("scripts/source_language.py", "RUSTC_ONLY = (\"stack/ui-web/examples/\", ",
+     "RUSTC_ONLY = (",
+     "test_source_language", ("test_a_crate_that_rattle_would_never_build_is_refused", "test_a_module_with_two_files_is_refused", "test_a_new_cargo_crate_is_refused_and_upstreams_are_not", "test_a_rust_file_in_a_new_place_is_refused", "test_a_rust_file_that_only_rustc_reaches_is_refused", "test_cargo_never_builds_the_stack", "test_upstreams_rust_and_the_stack_of_today_pass")),
+    # A module with two files passes.
+    ("scripts/source_language.py", "if f.endswith(\".rt\") and (f[:-3]",
+     "if not f and (f[:-3]",
+     "test_source_language", "test_a_module_with_two_files_is_refused"),
+    # NAME/mod.rs is not seen as the second file.
+    ("scripts/source_language.py", " or f[:-3] + \"/mod.rs\" in have)",
+     ")",
+     "test_source_language", "test_a_module_with_two_files_is_refused"),
+    # One more test may be hidden from Rattle.
+    ("scripts/source_language.py", "        if now > was:\n",
+     "        if now > was + 1:\n",
+     "test_source_language", ("test_a_new_crate_may_not_start_with_a_hidden_test", "test_one_more_test_hidden_from_rattle_is_refused")),
+    # The same number of hidden tests is refused.
+    ("scripts/source_language.py", "        if now > was:\n",
+     "        if now >= was:\n",
+     "test_source_language", ("test_a_mark_that_moves_inside_its_crate_is_no_news", "test_one_more_test_hidden_from_rattle_is_refused")),
+    # The hidden tests are counted for each file, so moving one is refused.
+    ("scripts/source_language.py", "            count[crate_of(path)] = count.get(crate_of(path), 0) + text.count(HIDDEN)\n",
+     "            count[path] = text.count(HIDDEN)\n",
+     "test_source_language", "test_a_mark_that_moves_inside_its_crate_is_no_news"),
+    # A proved file may lose its contracts.
+    ("scripts/source_language.py", "and f[:-3] + \".rs\" in new:",
+     "and f in new:",
+     "test_source_language", "test_a_proved_file_renamed_to_rs_is_refused"),
+    # The crates are read from all of test.sh.
+    ("scripts/source_language.py", "block.group(1), re.M)",
+     "test_sh, re.M)",
+     "test_source_language", "test_the_crates_are_read_from_test_sh"),
+    # A rise in the calls of rustc passes, and a fall is refused.
+    ("scripts/rustc_uses.py", "    if now > was:\n", "    if now < was:\n",
+     "test_rustc_uses", ("test_a_new_rustc_call_fails", "test_a_removed_call_cannot_return",
+                         "test_fewer_the_same_and_a_moved_call_pass")),
+    # A file that had lost its last call may have one again.
+    ("scripts/rustc_uses.py", "if new[path] and path in old and not old[path]:", "if new[path] and path not in old and path:",
+     "test_rustc_uses", ("test_a_new_rustc_call_fails", "test_a_removed_call_cannot_return",
+                         "test_fewer_the_same_and_a_moved_call_pass")),
+    # Any folder named antt is exempt.
+    ("scripts/rustc_uses.py", "path.startswith(EXEMPT) else kind", "any(e in path for e in EXEMPT) else kind",
+     "test_rustc_uses", "test_antt_is_exempt_and_nothing_else"),
     # A required document that is missing passes.
     ("scripts/floor_docs.py", "            problems.append(f\"{name}.yaml: missing, and every checkout holds it\")\n",
      "            pass\n",
