@@ -586,7 +586,8 @@ CONTROLS = [
      "test_landing_proofs.Runs", "test_a_run_of_another_commit_does_not_count"),
     # A run that failed counts.
     ("scripts/landing_proofs.py", 'crates if run["conclusion"] == "success" else by_machine(repo, run, ask)', "crates",
-     "test_landing_proofs.Runs", "test_a_run_that_did_not_pass_does_not_count"),
+     "test_landing_proofs.Runs", ("test_a_run_that_did_not_pass_does_not_count",
+                                  "test_a_machine_that_passed_counts_before_its_run_has_ended_and_when_another_failed")),
     # A run whose scripts the pull request changed counts.
     ("scripts/landing_proofs.py", ' and ours(run["head_sha"])', "",
      "test_landing_proofs.Runs", "test_a_run_with_scripts_that_are_not_mains_does_not_count"),

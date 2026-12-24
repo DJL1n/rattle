@@ -259,8 +259,6 @@ class Runs(unittest.TestCase):
         for conclusion in (None, "failure", "cancelled"):
             self.assertEqual(self.passed(run("all of them", conclusion=conclusion), jobs=JOBS),
                              {"library/std", "library/os", "compiler/typeck"}, conclusion)
-        self.assertEqual(self.passed(run("all of them", OLD, None), jobs=JOBS), set())
-        self.assertEqual(self.passed(run("all of them", conclusion=None, scripts=OTHER), jobs=JOBS), set())
 
     def test_a_machine_that_did_not_pass_all_of_its_crates_is_red(self):
         with mock.patch.object(prove_crates, "prove", lambda *_: {"a": {"state": prove_crates.PASSED, "seconds": 1, "why": ""},
