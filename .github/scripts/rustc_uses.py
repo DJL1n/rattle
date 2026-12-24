@@ -10,6 +10,12 @@ builds nothing, and with --base REF refuses:
 - more: the commit has more calls than REF;
 - returned: a file that REF has with no call has one now, even where another file lost one.
 
+.github/rustc-places.json says of every file that still has a call where it runs on the runners, what blocks the Rattle
+build there and what removes it. The list is exact both ways, and with --base REF it only gets shorter. A place with
+`leaves_after` is one that the Rattle build has to replace with proof: its files lose their calls only when the lists
+of known failures in the script it names are empty, and the row of .github/rattle-compiler.json it names is required
+and has passed on that many commits of main in a row (rattle_compiler.py record).
+
 Not counted: antt/, the proof checker, which is Rust; rattle/bootstrap.sh and rattle/bootstrap/, which build it;
 and a cargo call elsewhere whose line names antt. "cargo rattle" is our own tool and no call of cargo.
 
@@ -17,10 +23,14 @@ and a cargo call elsewhere whose line names antt. "cargo rattle" is our own tool
 
 --under counts one folder only: "--under stack/" says how far the stack is from being built by Rattle alone.
 """
+import json
 import re
 import subprocess
 import sys
 
+import rattle_compiler
+
+PLACES = ".github/rustc-places.json"
 EXEMPT = ("antt/", "rattle/bootstrap/", "rattle/bootstrap.sh")
 CARGO_COMMANDS = "add|bench|build|check|clippy|doc|fetch|fmt|install|metadata|miri|run|rustc|test|tree|update|vendor"
 # As a word of a shell line, with an argument that a sentence would not have.
@@ -67,6 +77,57 @@ def problems(old, new):
     return out
 
 
+def place_problems(new, places):
+    """Where the list and the calls differ: new is path -> its calls, places the rows of the list."""
+    out, rows = [], {}
+    for place in places:
+        for key in ("runs", "blocked_by", "removed_by"):
+            if not place.get(key):
+                out.append(f"places: `{place.get('name')}` does not say `{key}`")
+        for path in place.get("files", []):
+            if path in rows:
+                out.append(f"places: {path} is in two rows")
+            rows[path] = place
+            if not new.get(path):
+                out.append(f"places: {path} has no call of rustc or cargo left, so it leaves `{place.get('name')}`")
+    for path in sorted(new):
+        if new[path] and path not in rows:
+            out.append(f"places: {path} calls rustc or cargo, and no row of {PLACES} says where it runs and what removes it")
+    return out
+
+
+def known(text):
+    """How many entries the lists of known failures of a script hold (KNOWN_NAME=( "entry" ... ))."""
+    return sum(len(re.findall(r'^\s+"', body, re.M)) for body in re.findall(r"^KNOWN_\w+=\(\n(.*?)^\)", text, re.M | re.S))
+
+
+def left_problems(old, new, old_places, new_places, text_of, record):
+    """What is wrong with how the list changed since the base. text_of(path) reads a file of the commit, and
+    record(target, enough) counts the commits of main in a row that passed the Rattle job of a row."""
+    out = []
+    was, now = (sum(len(place.get("files", [])) for place in places) for places in (old_places, new_places))
+    if old_places and now > was:
+        out.append(f"places: the list names {now} files, and {was} before: it only gets shorter")
+    for place in old_places:
+        rule = place.get("leaves_after")
+        gone = [path for path in place.get("files", []) if old.get(path) and not new.get(path)]
+        if not rule or not gone:
+            continue
+        left = known(text_of(rule["lists"]))
+        if left:
+            out.append(f"left: {gone[0]} stops calling rustc, and {rule['lists']} still lists {left} known failures under Rattle")
+        passed = record(rule["target"], rule["green_commits"])
+        if passed < rule["green_commits"]:
+            out.append(f"left: {gone[0]} stops calling rustc, and the Rattle job of {rule['target']} has passed on {passed} commits "
+                       f"of main in a row, not {rule['green_commits']}")
+    return out
+
+
+def places_of(ref):
+    text = git("show", f"{ref}:{PLACES}", ok=(0, 128))
+    return json.loads(text)["places"] if text else []
+
+
 def git(*args, ok=(0,)):
     done = subprocess.run(["git", *args], capture_output=True)
     if done.returncode not in ok:
@@ -94,9 +155,16 @@ def main(argv):
     base = option("--base")
     old = tree(base, under) if base else new
     wrong = problems(old, new)
+    if not under:
+        places = places_of("HEAD")
+        wrong += place_problems(new, places)
+        if base:
+            data = rattle_compiler.load()
+            wrong += left_problems(old, new, places_of(base), places, lambda path: git("show", f"HEAD:{path}"),
+                                   lambda target, enough: rattle_compiler.record(data, target, enough))
     for line in wrong:
         print(f"rustc_uses: {line}", file=sys.stderr)
-    if wrong:
+    if any(line.startswith(("more", "returned")) for line in wrong):
         before = {line.split(": ", 1)[1] for lines in old.values() for line in lines}
         for path in sorted(new):
             for line in new[path]:
@@ -104,6 +172,7 @@ def main(argv):
                     print(f"rustc_uses:   {line}", file=sys.stderr)
         print("rustc_uses: build it with the Rattle compiler (stack/rattle.sh); rustc builds antt/ and nothing new",
               file=sys.stderr)
+    if wrong:
         return 1
     print(f"rustc_uses: ok ({sum(map(len, new.values()))} calls of rustc or cargo left, "
           f"in {sum(map(bool, new.values()))} files)")

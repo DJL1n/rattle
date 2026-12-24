@@ -26,6 +26,7 @@ Usage: rattle_compiler.py fetch NEW_FOLDER   the pinned compiler for this machin
                                              as NEW_FOLDER/package (needs git, and gh with a login)
        rattle_compiler.py matrix             the required rows, as an output of a workflow step
        rattle_compiler.py check              the file keeps its own rules
+       rattle_compiler.py record TARGET      how many commits of main in a row passed that row's part of the job
        rattle_compiler.py pin RUN            move the pin to the compilers of that run of bootstrap.yml on main
        rattle_compiler.py offer RUN          the same, as the pull request `compiler-pin` (bootstrap.yml does this)
 """
@@ -48,6 +49,7 @@ STATES = ("waiting", "required")
 OWN_WAY = re.compile(r"uses: actions/cache[^\n]*\n(?: +[^\n]*\n)*? +path: rattle/build/rattle\n")
 WARN_DAYS = 21  # three weekly builds from source can still replace the pin
 BRANCH = "compiler-pin"
+JOB = "stack library tests, built with Rattle ({name})"  # as antt.yml names a part of the job
 AUTHOR = ["-c", "user.name=github-actions[bot]", "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com"]
 
 
@@ -270,8 +272,38 @@ def offer(data, run_id, path=FILE, ask=gh, run=subprocess.run):
     return f"pull request {number} moves the pin to {new['pin']['commit']}"
 
 
+def green_commits(conclusions):
+    """How many of the newest commits of main passed in a row: `conclusions` is what the job came to on each finished
+    run, newest first. A run where the job did not run (stack/ untouched, or the run replaced) neither counts nor ends
+    the row; a failure ends it."""
+    count = 0
+    for conclusion in conclusions:
+        if conclusion == "success":
+            count += 1
+        elif conclusion in ("failure", "timed_out"):
+            break
+    return count
+
+
+def record(data, target, enough, ask=gh):
+    """green_commits of one row's part, as GitHub has it. Stops asking once `enough` commits are counted."""
+    if target not in [row["name"] for row in required(data)]:
+        return 0  # a row that no merge waits for has no record
+    repo, found = data["repository"], []
+    runs = json.loads(ask("api", f"repos/{repo}/actions/workflows/antt.yml/runs?branch=main&event=push&status=completed&per_page=100"))
+    for run in runs["workflow_runs"]:
+        jobs = json.loads(ask("api", f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100"))["jobs"]
+        found += [job.get("conclusion") for job in jobs if job.get("name") == JOB.format(name=target)]
+        if found[-1:] in (["failure"], ["timed_out"]) or green_commits(found) >= enough:
+            break
+    return green_commits(found)
+
+
 def main(argv):
     data = load()
+    if len(argv) == 2 and argv[0] == "record":
+        print(f"{record(data, argv[1], 10**6)} commits of main in a row passed `{JOB.format(name=argv[1])}`")
+        return 0
     if len(argv) == 2 and argv[0] in ("pin", "offer"):
         try:
             if argv[0] == "offer":

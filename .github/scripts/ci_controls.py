@@ -50,7 +50,7 @@ CONTROLS = [
      "test_rattle_compiler", "test_a_system_with_no_compiler_is_an_error_and_never_another_compiler"),
     # A row that still waits is asked of every merge.
     (RC, ' for row in data.get("targets", []) if row.get("state") == "required"]', ' for row in data.get("targets", [])]',
-     "test_rattle_compiler", ("test_the_matrix_is_the_required_rows", "test_one_row_is_always_required")),
+     "test_rattle_compiler", ("test_the_matrix_is_the_required_rows", "test_one_row_is_always_required", "test_a_row_that_no_merge_waits_for_has_no_record")),
     # A required row may ask for a runner that no merge should wait for.
     (RC, 'if row.get("runner") not in data.get("merges_wait_for", []):', 'if not row.get("runner"):',
      "test_rattle_compiler", "test_a_required_row_has_a_compiler_and_a_runner_that_merges_wait_for"),
@@ -75,6 +75,27 @@ CONTROLS = [
     # A compiler is offered before its two builds are compared.
     ("workflows/bootstrap.yml", "    needs: [same, programs]", "    needs: second",
      "test_rattle_compiler", "test_bootstrap_offers_what_it_built_on_main_and_compared"),
+    # A red commit between green ones is passed over, so ten are soon counted.
+    (RC, 'elif conclusion in ("failure", "timed_out"):\n            break', 'elif conclusion in ("failure", "timed_out"):\n            continue',
+     "test_rattle_compiler", "test_a_failure_ends_the_row_and_a_run_without_the_job_does_not"),
+    # Any job of the run counts for the Rattle job.
+    (RC, "if job.get(\"name\") == JOB.format(name=target)]", "]",
+     "test_rattle_compiler", "test_the_record_is_the_job_s_own_on_the_pushes_to_main"),
+    # rustc leaves the stack's build while tests are still listed as failing under Rattle.
+    ("scripts/rustc_uses.py", "        if left:\n", "        if left < 0:\n",
+     "test_rustc_uses", "test_rustc_leaves_the_stack_only_when_nothing_is_listed_as_failing_under_rattle"),
+    # Nine green commits are enough.
+    ("scripts/rustc_uses.py", 'if passed < rule["green_commits"]:', 'if passed < rule["green_commits"] - 1:',
+     "test_rustc_uses", "test_rustc_leaves_the_stack_only_after_ten_green_commits_of_the_rattle_job"),
+    # A new file starts rustc and nothing says where it runs.
+    ("scripts/rustc_uses.py", "if new[path] and path not in rows:", "if new[path] and not rows:",
+     "test_rustc_uses", "test_a_file_that_calls_rustc_has_a_row"),
+    # A row stays after its file stopped calling rustc, so the list is longer than the truth.
+    ("scripts/rustc_uses.py", "            if not new.get(path):", "            if path not in new:",
+     "test_rustc_uses", "test_a_file_with_no_call_left_leaves_the_list"),
+    # The list grows.
+    ("scripts/rustc_uses.py", "if old_places and now > was:", "if old_places and now > was + 1:",
+     "test_rustc_uses", "test_the_list_only_gets_shorter"),
     # The job gets its compiler some other way than the one script.
     (ANTT, 'run: python3 -B .github/scripts/rattle_compiler.py fetch "$RUNNER_TEMP/rattle"', 'run: stack/fetch.sh "$RUNNER_TEMP/rattle"',
      "test_rattle_compiler", "test_the_job_gets_its_compiler_here_and_nowhere_else"),
@@ -533,7 +554,7 @@ def run(control):
         shutil.copy2(ROOT / "MISTAKES.yaml", base / "MISTAKES.yaml")  # test_mistakes.py reads the real file
         shutil.copy2(ROOT / "AGENTS.md", base / "AGENTS.md")  # test_check_branch.py reads the rules for maintainers
         (base / "stack").mkdir()
-        for name in ("test.sh", "controls.py"):  # stack_scope.py reads both
+        for name in ("test.sh", "controls.py", "rattle.sh"):  # stack_scope.py reads the first two, test_rustc_uses.py the lists of the third
             shutil.copy2(ROOT / "stack" / name, base / "stack" / name)
         apply(base, rel, old, new)
         out = subprocess.run(
