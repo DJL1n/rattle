@@ -56,9 +56,10 @@ pub fn write(it: Runtime, takes: usize, gives: usize) -> Result<Written, String>
             // With no other thread, nothing would ever end a wait without a limit.
             code.get(0);
             code.help(Helper::Narrow);
-            code.load(32, W, 0);
+            code.load(32, Kind::I32, 0);
             code.get(1);
-            code.test(W, EQ);
+            code.op(WRAP);
+            code.test(Kind::I32, EQ);
             code.get(2);
             code.test(W, EQZ);
             code.op(mid_wasm::code::AND);
