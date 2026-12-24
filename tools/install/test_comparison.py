@@ -258,13 +258,18 @@ class Release(unittest.TestCase):
                     {"projects": "changed", "looked_at": [dict(line, name=project["name"], commit=project["commit"])] if looked else []}))
                 gh = root / "gh"
                 gh.write_text('#!/bin/sh\ncase "$*" in\n'
-                              '*" repos/test/repo/contents/.github/outside-projects.json?ref=main") cat main ;;\n*) exit 2 ;;\nesac\n')
+                              '"api -H Accept: application/vnd.github.raw+json repos/test/repo/contents/.github/outside-projects.json?ref=main") cat main ;;\n'
+                              '*) exit 2 ;;\nesac\n')
                 gh.chmod(0o755)
                 env = dict(PATH="%s:%s:/usr/bin:/bin" % (tmp, Path(sys.executable).parent),
                            GH_REPO=REPO, NEW=NEW)
                 done = subprocess.run(["bash", "-e", "-c", shell], cwd=tmp, env=env, capture_output=True, text=True, timeout=60)
                 self.assertEqual(done.returncode, status, done.stdout + done.stderr)
                 self.assertIn("worse, looked at: their proof was wrong" if status == 0 else "**The release waits.**", done.stdout)
+                gh.write_text("#!/bin/sh\nexit 1\n")
+                done = subprocess.run(["bash", "-e", "-c", shell], cwd=tmp, env=env, capture_output=True, text=True, timeout=60)
+                self.assertEqual(done.returncode, 1)
+                self.assertIn("::error::could not read main's list", done.stdout)
 
     def test_a_different_compiler_stops_the_comparison_before_upload(self):
         workflow = (WORKFLOWS / "outside-projects.yml").read_text()

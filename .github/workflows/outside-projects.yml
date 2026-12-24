@@ -185,5 +185,6 @@ jobs:
           mkdir -p results
           # A re-run keeps its checkout, and no list in a release's commit can
           # name that commit. So whoever looked says so on main.
-          gh api -H "Accept: application/vnd.github.raw+json" "repos/$GH_REPO/contents/.github/outside-projects.json?ref=main" > reviews.json
+          gh api -H "Accept: application/vnd.github.raw+json" "repos/$GH_REPO/contents/.github/outside-projects.json?ref=main" > reviews.json ||
+            { echo "::error::could not read main's list of projects (gh's own words are in the log): re-run the failed jobs"; exit 1; }
           python3 -B .github/scripts/outside_projects.py say results "$NEW" reviews.json
