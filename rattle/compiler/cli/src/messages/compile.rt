@@ -199,7 +199,7 @@ fn syntax_error(error: syntax::Error) -> String {
             "`...` isn't supported, in a variadic function or in a range",
         Error::Unsupported(Feature::Keyword) => "this keyword isn't supported yet",
         Error::Unsupported(Feature::RawName) =>
-            "`r#` can't come before `_`, `crate`, `self`, `Self` or `super`",
+            "`r#` can't come before this word; it is for keywords such as `type`",
         Error::Unsupported(Feature::RawLifetime) =>
             "a lifetime can't have `r#` in a `.rt` file; write `'a` for `'r#a`",
     })

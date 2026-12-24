@@ -10,10 +10,10 @@ ghost { from Rattle.syntax.specs.Internal.Entries use CanClose, IsClosing };
 ghost {
   from Rattle.syntax.specs.Tokens use
     after_comment, block_len, char_len, close_braces, close_brackets, closed_block_len,
-    closing_quote, decimal_end, first_token, has_raw_prefix, is_closer, is_identifier,
-    is_last_point, is_opener, is_quote, is_word_byte, lifetime_is_second, may_be_raw, number_len,
-    punctuation_token, quoted, skip_trivia, starts_block, starts_prefixed, starts_raw_name,
-    starts_signed_exponent, unit_len, unraw, wide_len, word_end
+    closing_quote, decimal_end, first_token, has_raw_prefix, is_closer, is_last_point, is_opener,
+    is_quote, is_word_byte, lifetime_is_second, may_be_raw, number_len, punctuation_token, quoted,
+    skip_trivia, starts_block, starts_prefixed, starts_raw_name, starts_signed_exponent, unit_len,
+    wide_len, word_end
 };
 ghost { from RattleLanguage.Options use is_some };
 ghost { from RattleLemmas.Lists use get_or_zero as slice_index, slice as slice_range };
@@ -132,30 +132,7 @@ pub(crate) fn may_be_raw(kind: TokenKind) -> bool
     ensures { result ≡ may_be_raw kind }
 {
     use TokenKind::*;
-    !matches!(kind, Underscore | Crate | SelfType | SelfValue | Super)
-}
-
-fn is_identifier(kind: TokenKind) -> bool
-    ensures { result ≡ is_identifier kind }
-{
-    matches!(kind, TokenKind::Identifier)
-}
-
-/// A name's one spelling in a `.rt` file: `r#a` is `a`. A keyword such as `r#type` or `r#ghost` keeps its
-/// prefix, so that the name can be written back.
-pub fn unraw(text: &str) -> &str
-    ensures { result.now ≡ unraw text.now }
-{
-    let bytes = text.as_bytes();
-    if bytes.len() > 2
-        && bytes[0] == b'r'
-        && bytes[1] == b'#'
-        && is_identifier(word_kind(&bytes[2..]))
-    {
-        &text[2..]
-    } else {
-        text
-    }
+    !matches!(kind, Identifier | Underscore | Crate | SelfType | SelfValue | Super)
 }
 
 /// A number's digits, fraction and exponent, and then the rest of its last word.

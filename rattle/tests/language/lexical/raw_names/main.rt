@@ -73,7 +73,7 @@ macro_rules! adder {
     };
 }
 
-adder!(r#added, r#ghost, r#requires, r#ensures);
+adder!(added, r#ghost, r#requires, r#ensures);
 
 fn main() {
     let value = r#struct { r#type: 1, r#match: Some(2) };
@@ -89,7 +89,7 @@ fn main() {
     let contract = Contract { r#ghost: 1, r#requires: 2, r#ensures: 3 };
     let Contract { r#ghost, r#requires, r#ensures } = contract.clone();
     println!("{contract:?} {ghost} {requires} {ensures} {}", contract == contract.clone());
-    println!("{} {plain}", added(r#ghost, r#requires, r#ensures), r#plain = 7);
+    println!("{} {plain}", added(r#ghost, r#requires, r#ensures), plain = 7);
 
     for r#for in 0..2 {
         match r#for {

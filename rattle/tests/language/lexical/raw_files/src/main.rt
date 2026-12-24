@@ -3,11 +3,10 @@
 
 //! A module's file has its name with no `r#`.
 
-mod r#plain;
 mod r#type;
 
 fn main() {
-    if r#type::size() != 4 || plain::size() != 5 {
+    if r#type::size() != 4 {
         abort();
     }
 }

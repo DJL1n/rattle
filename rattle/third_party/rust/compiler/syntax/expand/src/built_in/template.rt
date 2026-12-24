@@ -281,12 +281,12 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// `{type}` stands for `r#type`, and `{a}` for `a`.
+/// `{type}` stands for `r#type`.
 fn spelled(name: &str, is_in_rs: bool) -> String {
     let raw = format!("r#{name}");
     let is_name = is_in_rs && syntax::first_token(name.as_bytes()).0.is_name_in_rs(name);
     if !is_name && syntax::first_token(raw.as_bytes()).1 == raw.len() {
-        String::from(syntax::unraw(&raw))
+        raw
     } else {
         String::from(name)
     }

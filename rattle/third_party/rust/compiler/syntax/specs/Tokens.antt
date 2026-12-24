@@ -273,28 +273,15 @@ raw_string text =
 
 -- Raw names, such as `r#type`
 
--- As in Rust, any word but `_`, `crate`, `self`, `Self` and `super` may have the prefix.
+-- A name has one spelling, so only a word that is a keyword in some file may have the prefix.
 unfoldable pub may_be_raw : TokenKind → Bool
+may_be_raw Identifier = false
 may_be_raw Underscore = false
 may_be_raw Crate = false
 may_be_raw SelfType = false
 may_be_raw SelfValue = false
 may_be_raw Super = false
 may_be_raw _ = true
-
-unfoldable pub is_identifier : TokenKind → Bool
-is_identifier Identifier = true
-is_identifier _ = false
-
--- A name's one spelling in a `.rt` file: `r#a` is `a`. A keyword keeps its prefix, since it is no name
--- without it.
-unfoldable pub unraw : Text → Text
-unraw text =
-    elim (ltb 2 (length text)
-        && get_or_zero text 0 == b'r'
-        && is_hash (get_or_zero text 1)
-        && is_identifier (word_token (drop 2 text)))
-    [ true ↦ drop 2 text | false ↦ text ]
 
 abbrev pub has_raw_prefix : Text → Bool
 has_raw_prefix text =

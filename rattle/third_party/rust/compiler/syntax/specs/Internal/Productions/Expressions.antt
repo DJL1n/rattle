@@ -24,9 +24,10 @@ from Rattle.syntax.specs.TheConstants use
 from Rattle.syntax.types use
     And, AndAnd, Arrow, Async, Await, Bang, Break, CloseBrace, CloseBracket, CloseFragment,
     CloseParen, Colon, ColonColon, Comma, Const, Continue, Do, Dot, DotDot, Else, Eq, FatArrow, For,
-    Ghost, Identifier, If, In, Let, Lifetime, Loop, Lt, Match, Minus, Move, Mut, Number, OpenBlockLike,
-    OpenBrace, OpenBracket, OpenExpression, OpenParen, Or, OrOr, Pound, Question, Quoted, Return,
-    Semicolon, Shl, Star, Underscore, Unsafe, While, form-Form as Form, token-TokenKind as TokenKind
+    Ghost, Identifier, If, In, Let, Lifetime, Loop, Lt, Match, Minus, Move, Mut, Number,
+    OpenBlockLike, OpenBrace, OpenBracket, OpenExpression, OpenParen, Or, OrOr, Pound, Question,
+    Quoted, Return, Semicolon, Shl, Star, Underscore, Unsafe, While, form-Form as Form,
+    token-TokenKind as TokenKind
 from RattleLemmas.Tests use if◌then◌else◌, ◌==◌
 from RattleLemmas.Text use codes
 from native.Bool use leb

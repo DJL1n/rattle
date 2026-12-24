@@ -47,7 +47,7 @@ pub enum Feature {
     Ellipsis,
     /// A reserved keyword, like `yield`.
     Keyword,
-    /// `r#` before a word that can't be a raw name: `_`, `crate`, `self`, `Self` or `super`.
+    /// `r#` before a word that needs none, or that can't be a name.
     RawName,
     /// A lifetime such as `'r#a`, which only a `.rs` file may have.
     RawLifetime,
@@ -108,7 +108,8 @@ impl Error {
 /// Whether the `'r` that one text ends with and the `#a` that the other starts with are a raw lifetime.
 fn is_raw_lifetime(before: &[u8], rest: &[u8]) -> bool {
     let word = rest.get(1..).unwrap_or(&[]);
+    let kind = scan::token(word).0;
     before.ends_with(b"'r")
         && scan::is_word(scan::byte_at(word, 0))
-        && scan::may_be_raw(scan::token(word).0)
+        && (kind == TokenKind::Identifier || scan::may_be_raw(kind))
 }

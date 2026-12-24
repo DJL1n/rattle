@@ -44,7 +44,7 @@ pub use operator::{ArithmeticOp, BinaryOp, CompareOp, UnaryOp};
 pub use parser::macros::{parse_body_input, parse_expansion, parse_piece};
 pub use parser::{parse_body, parse_body_text, parse_borrowed, parse_file, parse_source};
 pub use raw::{raw_string, starts_raw};
-pub use scan::{find_forbidden, is_word, token as first_token, trivia_len, unit_len, unraw, word_end};
+pub use scan::{find_forbidden, is_word, token as first_token, trivia_len, unit_len, word_end};
 pub use token::TokenKind;
 pub use tokens::{Bracket, Fragment, Kind, Origin, Token, Trace};
 pub use tree::Scratch;
