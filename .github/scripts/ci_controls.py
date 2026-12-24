@@ -145,6 +145,31 @@ CONTROLS = [
      "test_stack_controls", "test_a_clean_build_and_a_build_from_one_are_not_asked_for_at_once"),
     ("../stack/rattle.sh", '! reuse=$(cd "$STACK_REUSE/lib" 2> /dev/null && cd .. && pwd)', '! reuse=$STACK_REUSE',
      "test_stack_controls", "test_the_links_to_a_clean_build_hold_when_its_path_is_not_absolute"),
+    # A script of the stack that wants a program of its own asks test.sh or rattle.sh for it (STACK_PROGRAMS).
+    ("../stack/reach.sh", '[[ "$crates${asked_names[*]-} " == *" $name "* ]]; then', "false; then",
+     "test_stack_programs", ("test_a_line_that_names_no_program_ends_the_run_before_anything_is_built",
+                             "test_a_program_may_have_the_name_of_a_crate_that_the_run_does_not_build")),
+    ("../stack/reach.sh", 'if [ -z "${want// /}" ] || [[ $needed == *" $name "* ]]; then\n      crates+', "if true; then\n      crates+",
+     "test_stack_programs", "test_a_program_may_have_the_name_of_a_crate_that_the_run_does_not_build"),
+    ("../stack/reach.sh", '[[ ! $name =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] ||', "",
+     "test_stack_programs", "test_a_line_that_names_no_program_ends_the_run_before_anything_is_built"),
+    ("../stack/reach.sh", 'if [ ! -f "$source" ]; then', "if false; then",
+     "test_stack_programs", "test_a_source_that_is_no_file_ends_the_run_before_anything_is_built"),
+    ("../stack/test.sh", 'libraries+=(--extern "$name=$out/lib$name.rlib")', 'libraries=(--extern "$name=$out/lib$name.rlib")',
+     "test_stack_programs", "test_a_program_is_built_on_every_library_of_the_run_after_them"),
+    ("../stack/test.sh", ' ${options[@]+"${options[@]}"} --crate-name', " ${asked_options[i]} --crate-name",
+     "test_stack_programs", "test_each_program_gets_its_own_options_and_the_flags_of_the_run"),
+    ("../stack/rattle.sh", '  if [ -n "${asked_options[i]}" ]; then', "  if false; then",
+     "test_stack_programs", "test_options_are_refused_before_anything_is_built"),
+    ("../stack/rattle.sh", '    [[ $want == *" $folder "* ]] && direct+=" $name"', '    direct+=" $name"',
+     "test_stack_programs", "test_a_program_is_built_on_the_named_crates_and_what_they_use"),
+    ("../stack/rattle.sh", '[ "$(cat "$out/log/$name.asked")" = ok ] || problem', "true || problem",
+     "test_stack_programs", "test_a_program_that_does_not_build_is_an_error_of_the_run"),
+    ("../stack/programs.py", 'if flags and asked[0].endswith("rattle.sh"):', "if False:",
+     "test_stack_programs", "test_flags_of_rustc_are_refused_for_rattle"),
+    ("../stack/programs.py", 'compiler = os.environ.get("STACK_COMPILER", "") if compiler is None else compiler',
+     'compiler = os.environ.get("STACK_COMPILER", "")',
+     "test_stack_programs", "test_the_caller_can_name_the_compiler_whatever_the_variable_says"),
     # A folder that moved goes unseen in each mount of it.
     ("scripts/rattle_refs.py", "if not WRITTEN.search(path) and not tree.has(path):", "if not WRITTEN.search(path) and not path:",
      "test_rattle_refs", ("test_logic_a_mounted_folder_that_moved", "test_reference_a_mount_of_nothing",
@@ -666,7 +691,7 @@ def run(control):
                         ignore=shutil.ignore_patterns("__pycache__"))  # root_yaml.py reads with its reader
         shutil.copy2(ROOT / "AGENTS.md", base / "AGENTS.md")  # test_check_branch.py reads the rules for maintainers
         (base / "stack").mkdir()
-        for name in ("test.sh", "reach.sh", "rattle.sh", "controls.py"):  # stack_scope.py and test_stack_controls.py read them
+        for name in ("test.sh", "reach.sh", "rattle.sh", "controls.py", "programs.py"):  # the tests of the stack's scripts read them
             shutil.copy2(ROOT / "stack" / name, base / "stack" / name)
         shutil.copytree(ROOT / "tools/maintainer", base / "tools/maintainer",
                         ignore=shutil.ignore_patterns("__pycache__"))  # test_land_pr.py runs the landing script
