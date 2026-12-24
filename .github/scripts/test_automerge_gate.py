@@ -252,7 +252,8 @@ class Gate(Judging):
         self.held("binary", edits={"docs/a.md": "windows\r\nline\r\n"})
 
     def test_each_invisible_class_is_held(self):
-        for ch in ("\u202e", "\u2066", "\u200b", "\u200d", "\ufeff", "\U000e0041", "\ue000", "\x1b"):
+        for ch in ("\u202e", "\u2066", "\u200b", "\u200d", "\ufeff", "\U000e0041", "\ue000", "\x1b",
+                   "\ufe0f", "\ufe00", "\U000e0100", "\u034f", "\u180b"):
             self.held("invisible", edits={"docs/a.md": f"safe{ch}text\n"})
 
     def test_non_ascii_in_code_is_held(self):
@@ -438,6 +439,13 @@ class Gate(Judging):
     def test_ci_approval_refused_for_a_workflow_edit(self):
         files = self.repo.change({".github/workflows/ci.yml": "x\n"})
         self.assertEqual(G.ci_reasons(GOOD_PR, files, self.repo.ctx()), {"owned"})
+
+    def test_ci_approval_refused_for_every_owned_path(self):
+        # .github/ is not the only owned path: tools/, the site and root files are too, and a
+        # first-time contributor's CI run must not be approved for them either.
+        for path in ("tools/maintainer/land-pr.sh", "site/index.md", "MAINTAINERS", "GC.yaml", "LICENSE"):
+            files = self.repo.change({path: "x\n"})
+            self.assertEqual(G.ci_reasons(GOOD_PR, files, self.repo.ctx()), {"owned"}, path)
 
     def test_ci_caps(self):
         files = self.repo.change({"rattle/examples/x.rt": "fn main() {}\n"})
