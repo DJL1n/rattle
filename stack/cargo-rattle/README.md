@@ -1351,6 +1351,7 @@ that `--submit` is refused for another registry.
 `tests/test_remove.py` covers `remove`: both tables, the refusals (each leaves the file as it was), what is
 needed by a package that stays, the three sources of that, `--dry-run`, and workspace members.
 
+`tests/test_index_round_trip.py` goes the whole way of a package through an index in one test: `new --lib`, `publish` against a folder index, the validator's checks of that change (`.github/scripts/crate_index.py`), `search`, `add NAME`, and a build with `--offline --archives`; with a real compiler the program also runs.
 `tests/test_search.py` covers `search`: what matches and in which order, the display, the
 cleaning of text, and both sources (a folder, and a `search.json` that a fake serves).
 
