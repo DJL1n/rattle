@@ -151,9 +151,9 @@ fn a_clone_of_a_listener_is_the_same_handle() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let clone = listener.clone();
     assert_eq!(clone.handle(), listener.handle(), "a clone made a second handle to the socket");
-    let address = listener.local_addr().unwrap();
     drop(listener);
     // The socket is open as long as one of them is.
+    let address = clone.local_addr().unwrap();
     let client = std::thread::spawn(move || std::net::TcpStream::connect(address).unwrap());
     block_on(async {
         timeout(Duration::from_secs(5), clone.accept()).await.expect("the clone takes no connection").unwrap();
