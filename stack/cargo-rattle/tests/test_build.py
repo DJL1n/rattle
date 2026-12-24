@@ -596,6 +596,55 @@ class Build(Base):
         for argv in (("build",), ("build", "--release"), ("check",)):
             self.assertEqual(self.ran(moved, *argv), (0, []))
 
+    def test_a_file_saved_while_a_command_runs_counts_for_the_crates_above_too(self):
+        both = ["interface", "bodies"]
+        for number, (argv, steps) in enumerate(((("check",), both * 3), (("build", "--lib"), [*both, "object"] * 2))):
+            with self.subTest(argv=argv):
+                folder, saved = self.two_crates("app%d" % number), []
+
+                def compile_and_save(command, cwd):
+                    done = self.fake(command, cwd)
+                    if command[1] == "bodies" and not saved:  # app_a's: app_b, above it, comes next
+                        saved.append(write(folder / "crates/app_a/src/lib.rt", "pub fn a(x: u64) {}\n"))
+                    return done
+                with mock.patch.object(cargo_rattle, "run_compiler", compile_and_save):
+                    self.assertEqual(self.ran(folder, *argv), (0, steps))
+                self.assertEqual(self.ran(folder, *argv), (0, steps))  # app_b was built against the old app_a
+                self.assertEqual(self.ran(folder, *argv), (0, []))
+
+    def test_a_file_saved_while_a_command_runs_and_put_back_counts_as_well(self):
+        both = ["interface", "bodies"]
+        for number, (argv, steps) in enumerate(((("build",), ["build"] * 2 + [*both, "object"] * 2),
+                                                (("check",), both * 4))):
+            with self.subTest(argv=argv):
+                folder, saved = self.two_crates("app%d" % number), []
+                write(folder / "crates/two/src/main.rt", "fn main() {}\n")  # a second program above app_a
+                self.change(folder, lambda crates: crates.update(two={"path": "crates/two", "deps": ["std", "app_a"]}))
+                library, old = folder / "crates/app_a/src/lib.rt", "pub fn a(x: u8) {}\n"
+
+                def compile_and_save(command, cwd):
+                    done = self.fake(command, cwd)
+                    if not saved:
+                        saved.append(write(library, "pub fn a(x: u64) {}\n"))
+                    return done
+                self.assertEqual(self.ran(folder, *argv), (0, steps))
+                write(library, old)
+                with mock.patch.object(cargo_rattle, "run_compiler", compile_and_save):
+                    self.assertEqual(self.ran(folder, *argv), (0, steps))
+                write(library, old)
+                self.assertEqual(self.ran(folder, *argv), (0, steps))  # `two` was built from the other text
+                self.assertEqual(self.ran(folder, *argv), (0, []))
+
+    def test_a_command_reads_each_source_once(self):
+        folder = self.two_crates()
+        for argv in (("build",), ("build", "--lib"), ("check",)):
+            self.ran(folder, *argv)
+            with mock.patch.object(cargo_rattle, "sha256_file", side_effect=cargo_rattle.sha256_file) as read:
+                self.assertEqual(self.ran(folder, *argv), (0, []))
+            sources = [call.args[0].relative_to(folder).as_posix() for call in read.call_args_list
+                       if call.args[0].suffix == ".rt"]
+            self.assertEqual(len(sources), len(set(sources)), (argv, sources))
+
     def test_a_missing_output_builds_again(self):
         folder = self.project()
         self.build(folder)
