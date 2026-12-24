@@ -35,6 +35,21 @@ SWEEP = "workflows/ci-sweep.yml"
 S = "scripts/ci_slots.py"
 
 CONTROLS = [
+    # A project that comes less far with the new compiler passes for the same.
+    ("scripts/outside_projects.py", 'return "better" if new["passed"] > last["passed"] else "worse"', 'return "better" if new["passed"] > last["passed"] else "same"',
+     "test_outside_projects", ("test_worse_holds_the_release", "test_somebody_who_looked_lets_this_compiler_go_on_and_no_other")),
+    # A release goes on when no outside project ran at all.
+    ("scripts/outside_projects.py", 'ran and not held', 'not held',
+     "test_outside_projects", "test_when_nothing_ran_the_release_waits"),
+    # A look at one compiler lets every later one pass.
+    ("scripts/outside_projects.py", 'for line in data["looked_at"] if line["new"] == new}', 'for line in data["looked_at"]}',
+     "test_outside_projects", "test_somebody_who_looked_lets_this_compiler_go_on_and_no_other"),
+    # The code of outside projects sees the job's environment.
+    ("scripts/outside_projects.py", 'USER, "env", "-i", ', 'USER, "env", ',
+     "test_outside_projects", "test_their_code_gets_another_user_and_an_empty_environment"),
+    # The code of outside projects runs beside a token that can read the repository's runs.
+    ("workflows/outside-projects.yml", "    permissions: {}\n", "    permissions:\n      actions: read\n",
+     "test_outside_projects", "test_the_job_that_runs_their_code_has_no_right_and_no_secret"),
     # A changed row counts as an added one, so a landing keeps the old and the new text of it.
     ("scripts/keep_both.py", "if sides[BASE] is None or sides[BASE]:", "if sides[BASE] is None:",
      "test_keep_both", ("test_an_edit_of_the_same_row_is_left_as_a_conflict", "test_one_edit_among_additions_leaves_all_of_it",
