@@ -882,6 +882,15 @@ CONTROLS = [
     # A push that changes antt leaves main without a compiler of its own.
     ("workflows/bootstrap.yml", '      - "antt/**"\n', "",
      "test_compiler_key.Workflows", "test_a_push_starts_the_build_for_exactly_the_sources"),
+    # A unit test of a crate that fails leaves the job green.
+    ("../rattle/tests/checks/run.py", "    if run.returncode:\n", "    if run.returncode > 1:\n",
+     "test_crate_checks", "test_a_failed_function_is_named_and_fails_the_run"),
+    # A compiler that prints more than it should passes an errors_test.
+    ("../rattle/tests/checks/run.py", "if run.stderr != expected:", "if expected not in run.stderr:",
+     "test_crate_checks", "test_a_message_with_a_line_too_many_fails_the_run"),
+    # Without the computed sources, the tests of 30 crates of the compiler are left out and nobody sees it.
+    ("../rattle/tests/checks/builder.py", 'raise Failure(f"its source', 'raise Unsupported(f"its source',
+     "test_crate_checks", "test_a_computed_source_that_is_not_there_fails_the_run"),
     # The programs are built with whatever compiler is in the cache, and fail for want of a newer one.
     ("workflows/rattle-programs.yml", "          fail-on-cache-miss: true\n", "          restore-keys: compiler-Linux-\n",
      "test_compiler_key.Workflows", "test_the_programs_run_only_with_the_compiler_of_these_sources"),
@@ -955,6 +964,8 @@ def run(control):
         example = "stack/ui-web/examples/settings.rs"  # test_stack_browser.py plants its bug there
         (base / example).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / example, base / example)
+        shutil.copytree(ROOT / "rattle/tests/checks", base / "rattle/tests/checks",
+                        ignore=shutil.ignore_patterns("__pycache__"))  # test_crate_checks.py runs it
         shutil.copytree(ROOT / "tools/maintainer", base / "tools/maintainer",
                         ignore=shutil.ignore_patterns("__pycache__"))  # test_land_pr.py runs the landing script
         shutil.copy2(ROOT / "tools/check.py", base / "tools/check.py")
