@@ -41,7 +41,7 @@ def startRegs (s : State) : Regs :=
         vec := s.ymm.zipIdx.foldl (fun t x => t.set (.ofNat 5 x.2) (.ofNat 512 x.1)) (.const 0#512)
         mask := .const 0#64, x87 := .initial, mxcsr := .ofBits (.ofNat 32 s.mxcsr)
         tiles := .initial, pkru := 0#32, ssp := 0#64 }
-    system := (plainHost 0 .manual).toUserConfig.systemRegs 0
+    system := (plainHost 0 .manual).systemRegs 0
     hidden := .initial }
 
 /-- How the instruction ended. -/
