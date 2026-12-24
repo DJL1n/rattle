@@ -37,6 +37,10 @@ S = "scripts/ci_slots.py"
 CHECKER = "../docs/templates/project-yaml/check_project_yaml.py"
 
 CONTROLS = [
+    # A test program that was killed looks like one whose bug broke the module. (The text is in two parts,
+    # because it stands in this file.)
+    ("scripts/ci_controls.py", "out.returncode" " < 0", "out.returncode > 128",
+     "test_ci_controls", "test_tests_ended_from_outside_give_no_verdict"),
     # Of two equal ids in a list the second goes unseen, or only the lists at the top are read.
     ("scripts/root_yaml.py", "            seen.add(one)", "            seen = {one}",
      "test_root_yaml", "test_an_id_used_twice_with_another_between_is_refused"),
@@ -508,6 +512,18 @@ def run(control):
             [sys.executable, "-B", "-m", "unittest", module],
             cwd=base / ".github" / "scripts", capture_output=True, text=True, timeout=600,
         )
+    return verdict(module, out)
+
+
+def verdict(module, out):
+    """The tests of module that failed and those that errored, from the finished process out.
+
+    Tests that something ended from outside, such as a Mac short of memory,
+    say nothing about any planted bug, so the script stops there.
+    """
+    if out.returncode < 0:
+        raise SystemExit(f"ci-controls: {module} was ended from outside by signal {-out.returncode}, "
+                         "so this run says nothing about the planted bugs; run it again")
     found = RESULT.findall(out.stderr)
     fails = {name for what, name in found if what == "FAIL"}
     errors = {name for what, name in found if what == "ERROR"}
