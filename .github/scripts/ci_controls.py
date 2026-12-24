@@ -570,7 +570,11 @@ CONTROLS = [
                                    "test_a_crate_that_passed_since_is_not_due")),
     # A machine that failed counts.
     ("scripts/landing_proofs.py", 'job["conclusion"] == "success")', "True)",
-     "test_landing_proofs.Runs", "test_a_machine_that_passed_counts_before_its_run_has_ended_and_when_another_failed"),
+     "test_landing_proofs.Runs", ("test_a_crate_of_the_compiler_counts_only_with_the_library_that_it_rests_on",
+                                  "test_a_machine_that_passed_counts_before_its_run_has_ended_and_when_another_failed",
+                                  "test_a_run_without_a_machine_for_the_library_checks_it_beside_every_crate",
+                                  "test_the_library_may_be_split_between_two_machines",
+                                  "test_the_library_may_have_passed_in_another_run_that_counts")),
     # A commit that changes proved code keeps the proof run of before it.
     ("scripts/landing_proofs.py", "return changed is not None and not tree.needs(changed)[0]", "return True",
      "test_landing_proofs.Verdict", ("test_a_proof_from_before_a_commit_that_a_proof_reads_does_not_count",
@@ -588,7 +592,10 @@ CONTROLS = [
     # A run that failed counts.
     ("scripts/landing_proofs.py", '(crates if run["conclusion"] == "success" else set())', "crates",
      "test_landing_proofs.Runs", ("test_a_run_that_did_not_pass_does_not_count",
-                                  "test_a_machine_that_passed_counts_before_its_run_has_ended_and_when_another_failed")),
+                                  "test_a_crate_of_the_compiler_counts_only_with_the_library_that_it_rests_on",
+                                  "test_a_machine_that_passed_counts_before_its_run_has_ended_and_when_another_failed",
+                                  "test_a_run_without_a_machine_for_the_library_checks_it_beside_every_crate",
+                                  "test_the_library_may_have_passed_in_another_run_that_counts")),
     # A crate of the compiler counts though the library that it rests on failed beside it.
     ("scripts/landing_proofs.py", "set() if below <= green else", "set() if True else",
      "test_landing_proofs.Runs", ("test_a_crate_of_the_compiler_counts_only_with_the_library_that_it_rests_on",
