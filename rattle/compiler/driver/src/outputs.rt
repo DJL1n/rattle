@@ -34,20 +34,11 @@ use base::{ItemId, Span};
 use codegen::Unit;
 use object::{Declaration, Object};
 use pool::Pool;
-use resolve::{BuildTarget, Interface};
+use resolve::Interface;
 use std::collections::HashSet;
 use std::sync::Arc;
 
 pub type Errors = Vec<Diagnostic>;
-
-/// The target that the session builds for: Linux unless `--target x86_64-windows` was given.
-fn target_of(session: &Session) -> BuildTarget {
-    if session.is_windows {
-        BuildTarget::X64Windows
-    } else {
-        BuildTarget::X64Linux
-    }
-}
 
 impl Session {
     /// What dependents are checked against. Of the bodies, it reads a `const fn`'s, and those that decide a
@@ -415,7 +406,7 @@ fn build_neighbors(
 fn lay_out(session: &mut Session, foreign: &[ItemId], pool: &Pool) -> Result<(), Errors>
     ensures { session.new.engine.inputs ≡ session.old.engine.inputs }
 {
-    let target = target_of(session);
+    let target = session.platform.claimed_target();
     if !session.passes.scope.definitions.targets().contains(&target) {
         let root = ItemId::root(session.name.as_str());
         return Err(vec![Diagnostic::new(

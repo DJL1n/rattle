@@ -1,0 +1,37 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! What a crate is built for. It decides which files are read, and which target's claims the crate relies on.
+
+use resolve::BuildTarget;
+
+#[derive(Clone, Copy)]
+pub enum Platform {
+    Linux,
+    Windows,
+    /// A WebAssembly module. No crate can claim to work in one, as `#![targets(..)]` has no name for it. So it
+    /// counts as Linux there, and what writes the module refuses each system call that the module would reach.
+    Web,
+}
+
+impl Platform {
+    pub fn is_windows(self) -> bool {
+        matches!(self, Platform::Windows)
+    }
+
+    /// The file `NAME.SUFFIX.rt` stands in for `NAME.rt`.
+    pub(crate) fn twin_suffix(self) -> Option<&'static str> {
+        match self {
+            Platform::Linux => None,
+            Platform::Windows => Some("windows"),
+            Platform::Web => Some("wasm"),
+        }
+    }
+
+    pub(crate) fn claimed_target(self) -> BuildTarget {
+        match self {
+            Platform::Linux | Platform::Web => BuildTarget::X64Linux,
+            Platform::Windows => BuildTarget::X64Windows,
+        }
+    }
+}

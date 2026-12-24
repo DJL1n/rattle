@@ -1,0 +1,54 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! `--target wasm32-unknown-unknown`: the steps that read source take it, and those that write machine code or a proof
+//! refuse it. These tests read the command line only.
+
+use cli::arguments::Arguments;
+use driver::Platform;
+
+/// Whether the command line is for WebAssembly, or the message that refuses it.
+fn is_web(step: &str, more: &[&str]) -> Result<bool, String> {
+    let mut all = vec![step, "--crate-name", "app", "--output", "o", "--target", "wasm32-unknown-unknown"];
+    all.extend_from_slice(more);
+    let all: Vec<String> = all.into_iter().map(String::from).collect();
+    match Arguments::parse(&all) {
+        Ok(arguments) => Ok(matches!(arguments.platform, Platform::Web)),
+        Err(message) => Err(message),
+    }
+}
+
+#[test]
+fn the_steps_that_read_source_take_it() {
+    for step in ["interface", "codegen-interface", "shims", "mir", "bodies", "expand", "test-list"] {
+        assert_eq!(is_web(step, &["main.rt"]), Ok(true), "{step}");
+    }
+}
+
+#[track_caller]
+fn is_refused(outcome: Result<bool, String>, reason: &str) {
+    match outcome {
+        Err(message) => assert!(message.contains(reason), "{message}"),
+        Ok(_) => panic!("it has to be refused: {reason}"),
+    }
+}
+
+#[test]
+fn the_steps_that_write_x86_code_refuse_it() {
+    let reason = "writes x86-64 code, so it takes no `--target wasm32-unknown-unknown`";
+    is_refused(is_web("build", &["--unproved", "app=main.rt"]), reason);
+    is_refused(is_web("link", &["--unproved", "a.object"]), reason);
+    for level in ["--baseline", "-O3"] {
+        is_refused(is_web("object", &[level, "app.bodies"]), reason);
+    }
+}
+
+#[test]
+fn the_steps_that_prove_or_read_no_source_refuse_it() {
+    for step in ["contracts", "theorem"] {
+        is_refused(is_web(step, &["main.rt"]), "makes or checks a proof");
+    }
+    for step in ["export", "imports", "interpret"] {
+        is_refused(is_web(step, &["a"]), "reads no source");
+    }
+}
