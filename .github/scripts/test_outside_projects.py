@@ -30,7 +30,7 @@ def result(side, passed, end, **changes):
 
 
 def bootstrap(number, commit, day, **changes):
-    return {"id": number, "head_sha": commit, "head_branch": "main", "conclusion": "success",
+    return {"id": number, "head_sha": commit, "head_branch": "main", "event": "push", "conclusion": "success",
             "path": ".github/workflows/bootstrap.yml", "created_at": f"2026-12-{day:02}T01:23:00Z", **changes}
 
 
@@ -137,6 +137,10 @@ class TheCompilers(unittest.TestCase):
         runs = [bootstrap(1, OLD, 1), bootstrap(2, NEW, 7, head_branch="mine")]
         with self.assertRaisesRegex(ValueError, "2 is not a run"):
             self.pick(runs, "2")
+
+    def test_a_pull_request_from_a_branch_called_main_does_not_count(self):
+        runs = [bootstrap(1, OLD, 1), bootstrap(2, NEW, 7, event="schedule"), bootstrap(3, "d" * 40, 14, event="pull_request")]
+        self.assertEqual(self.pick(runs)["new"]["run"], 2)
 
     def test_one_compiler_is_not_compared_with_itself(self):
         runs = [bootstrap(1, NEW, 1), bootstrap(2, NEW, 7)]

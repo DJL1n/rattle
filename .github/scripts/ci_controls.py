@@ -51,6 +51,9 @@ CONTROLS = [
      "test_source_build.Held", "test_what_is_gone_or_of_another_commit_is_not_there"),
     ("scripts/outside_projects.py", '"artifact": artifact}\n        return None', '"artifact": artifact}\n        return {"run": run["id"]}',
      "test_outside_projects.TheCompilers", ("test_a_run_that_holds_no_compiler_is_passed_over", "test_a_run_that_is_named_and_holds_no_compiler_is_refused")),
+    # A fork's pull request gives the compiler that the outside projects are built with.
+    ("scripts/outside_projects.py", '            and run["event"] in ("push", *source_build.STARTS)\n', "",
+     "test_outside_projects.TheCompilers", "test_a_pull_request_from_a_branch_called_main_does_not_count"),
     # The compiler has another name in the workflow that keeps it than in the one that fetches it.
     ("workflows/last-compiler.yml", "          name: compiler\n", "          name: last\n",
      "test_source_build.Workflow", "test_the_workflows_keep_each_compiler_under_the_name_that_is_looked_for"),

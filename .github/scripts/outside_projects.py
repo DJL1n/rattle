@@ -141,7 +141,9 @@ def pick(runs, holds, new="", last=""):
     holds(run) gives the compilers that a run still has (source_build.held). One of last-compiler.yml is
     compared like one from source: both are the compiler of their commit, and bootstrap.yml fails when the two
     ways give different bytes."""
+    # The branch of a fork's pull request may be called main as well.
     good = [run for run in runs if run["conclusion"] == "success" and run["head_branch"] == "main"
+            and run["event"] in ("push", *source_build.STARTS)
             and run["path"].split("@")[0] == ".github/workflows/bootstrap.yml"]
     good.sort(key=lambda run: run["created_at"], reverse=True)
 
