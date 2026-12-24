@@ -132,16 +132,22 @@ check_destination() {
 }
 
 # Remove what an earlier run left when it was stopped too hard to clean up.
-# Each name ends in the number of the process that made it. Leave its files
-# alone while that process is visible. This cannot see other hosts. A folder
-# with this run's number is from an earlier run too: numbers are reused, and
-# in a container the script can have the same one each time.
+# Each name has the number of the process that made it. Leave its files alone
+# while that process is visible. This cannot see other hosts. In a container
+# the script can have the same number each time. So a folder with this run's
+# number is an earlier run's, or belongs to one that is still going in another
+# container: leave it alone for a day.
 sweep() {
   for left in "$home/.$package.$1."*; do
     pid=${left#"$home/.$package.$1."}
+    pid=${pid%.??????}
     case $pid in ''|0*|*[!0-9]*) continue ;; esac
     managed "$left" || continue
-    if [ "$pid" != "$$" ] && { kill -0 "$pid" 2>/dev/null || [ -e "/proc/$pid" ]; }; then continue; fi
+    if [ "$pid" = "$$" ]; then
+      [ -n "$(find "$left" -prune -mtime +0 2>/dev/null)" ] || continue
+    elif kill -0 "$pid" 2>/dev/null || [ -e "/proc/$pid" ]; then
+      continue
+    fi
     rm -rf "$left" || say "warning: could not remove $left, which an earlier run left behind (rm's own words are above)"
   done
 }
@@ -395,9 +401,11 @@ main() {
   # Moved within $home, so each step is a rename: a broken download never
   # leaves half a package where the old one was. Between the two renames no
   # package is there, so `cleanup` puts the old one back if the script stops
-  # then. Process numbers are reused. Neither name is ours until we take it.
-  mkdir "$home/.$package.new.$$"
-  staged=$home/.$package.new.$$
+  # then. Process numbers are reused, so the names also have the random part
+  # of $work's. Neither name is ours until we take it.
+  id=$$.${work##*.}
+  mkdir "$home/.$package.new.$id"
+  staged=$home/.$package.new.$id
   printf '%s\n' "$package" > "$staged/.rattle-install"
   cp -R "$new/." "$staged"
   # The destination and TMPDIR can have different noexec mount options.
@@ -426,10 +434,10 @@ main() {
   # A link whose target is gone is in the way too, and -e does not see it.
   if [ -e "$home/$package" ] || [ -L "$home/$package" ]; then
     check_destination "$home/$package"
-    if [ -e "$home/.$package.old.$$" ] || [ -L "$home/.$package.old.$$" ]; then
-      die "$home/.$package.old.$$ is already there"
+    if [ -e "$home/.$package.old.$id" ] || [ -L "$home/.$package.old.$id" ]; then
+      die "$home/.$package.old.$id is already there"
     fi
-    old=$home/.$package.old.$$
+    old=$home/.$package.old.$id
     mv "$home/$package" "$old"
   fi
   mv "$staged" "$home/$package"

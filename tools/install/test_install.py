@@ -329,10 +329,10 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(list(elsewhere.iterdir()), [])
 
     def test_what_a_stopped_run_left_behind_is_removed(self):
-        # Each name ends in the number of the process that made it. No process has these: they are
+        # Each name has the number of the process that made it. No process has these: they are
         # above the largest number that Linux or macOS gives one.
         self.assert_installed(self.run_script())
-        for name in (".%s.new.4194998" % PACKAGE, ".%s.old.4194999" % PACKAGE):
+        for name in (".%s.new.4194998.aB3xyz" % PACKAGE, ".%s.old.4194999.aB3xyz" % PACKAGE):
             shutil.copytree(self.home / PACKAGE, self.home / name)
         self.assert_installed(self.run_script())
         self.assertEqual(sorted(p.name for p in self.home.iterdir()), [PACKAGE])
@@ -341,7 +341,7 @@ class InstallTest(unittest.TestCase):
         # The copy may need the space. The stand-in for cp writes down what is there when it starts.
         self.assert_installed(self.run_script())
         for kind in ("new", "old"):
-            shutil.copytree(self.home / PACKAGE, self.home / (".%s.%s.4194998" % (PACKAGE, kind)))
+            shutil.copytree(self.home / PACKAGE, self.home / (".%s.%s.4194998.aB3xyz" % (PACKAGE, kind)))
         seen = self.tmp / "seen"
         fake_cp = self.fake_bin / "cp"
         fake_cp.write_text('#!/bin/sh\nls -A "%s" >> "%s"\nexec "%s" "$@"\n' % (self.home, seen, shutil.which("cp")))
@@ -350,22 +350,28 @@ class InstallTest(unittest.TestCase):
         self.assertIn(PACKAGE, seen.read_text().splitlines())
         self.assertNotIn("4194998", seen.read_text())
 
-    def test_what_a_stopped_run_with_the_same_number_left_behind_is_removed(self):
-        # In a container the script can have the same process number each time.
+    def test_a_folder_with_the_same_number_is_removed_only_when_it_is_a_day_old(self):
+        # In a container the script can have the same process number each time. A run in another
+        # container can have it at this moment too, and a home that both use.
         self.assert_installed(self.run_script())
-        for kind in ("new", "old"):
-            with self.subTest(kind=kind):
+        for kind, day_old in (("new", True), ("old", True), ("new", False), ("old", False)):
+            with self.subTest(kind=kind, day_old=day_old):
                 prefix = self.home / (".%s.%s." % (PACKAGE, kind))
-                done = subprocess.run(["sh", "-c", 'cp -R "$1" "$2$$" || exit 1; shift 2; exec sh "$@"', "prepare",
+                done = subprocess.run(["sh", "-c", 'cp -R "$1" "$2$$" || exit 1; %s shift 2; exec sh "$@"'
+                                       % ('touch -t 202601010000 "$2$$" || exit 1;' if day_old else ""), "prepare",
                                        str(self.home / PACKAGE), str(prefix), str(self.script), "--base-url", self.release.as_uri()],
                                       env=self.environment(), capture_output=True, text=True)
                 self.assert_installed(done)
-                self.assertEqual(sorted(p.name for p in self.home.iterdir()), [PACKAGE])
+                left = [p for p in self.home.iterdir() if p.name != PACKAGE]
+                self.assertEqual(len(left), 0 if day_old else 1)
+                for folder in left:
+                    self.assertTrue((folder / "rattle").is_file())
+                    shutil.rmtree(folder)
 
     def test_what_a_run_that_is_still_going_holds_is_left_alone(self):
         # This test's own process stands for the other run: it is alive for as long as the script runs.
         self.assert_installed(self.run_script())
-        theirs = [".%s.new.%d" % (PACKAGE, os.getpid()), ".%s.old.%d" % (PACKAGE, os.getpid())]
+        theirs = [".%s.%s.%d.aB3xyz" % (PACKAGE, kind, os.getpid()) for kind in ("new", "old")]
         for name in theirs:
             shutil.copytree(self.home / PACKAGE, self.home / name)
         self.assert_installed(self.run_script())
@@ -406,7 +412,7 @@ class InstallTest(unittest.TestCase):
     @unittest.skipIf(os.geteuid() == 0, "root can remove anything")
     def test_a_leftover_that_cannot_be_removed_stops_nothing(self):
         self.assert_installed(self.run_script())
-        left = self.home / (".%s.old.4194997" % PACKAGE)
+        left = self.home / (".%s.old.4194997.aB3xyz" % PACKAGE)
         shutil.copytree(self.home / PACKAGE, left)
         (left / "std").chmod(0o555)
         self.addCleanup((left / "std").chmod, 0o755)
@@ -855,7 +861,10 @@ class InstallTest(unittest.TestCase):
         (mine / "notes").write_text("mine")
         link = self.home / (".%s.old.4194998" % PACKAGE)
         link.symlink_to(backup)
+        named = self.home / (".%s.old.4194999.mine" % PACKAGE)
+        shutil.copytree(self.home / PACKAGE, named)
         self.assert_installed(self.run_script())
+        self.assertTrue((named / "rattle").is_file())
         self.assertTrue((backup / "rattle").is_file())
         self.assertEqual((mine / "notes").read_text(), "mine")
         self.assertTrue(link.is_symlink())
@@ -894,13 +903,18 @@ class InstallTest(unittest.TestCase):
         self.assertIn("not installed by this script", done.stderr)
         self.assertTrue(marker.is_symlink())
 
-    def test_a_reused_process_number_does_not_let_the_script_take_a_file(self):
+    def test_a_reused_name_does_not_let_the_script_take_a_file(self):
         self.assert_installed(self.run_script())
+        # The names also have the random part of the download folder's, which this stand-in fixes.
+        fake = self.fake_bin / "mktemp"
+        fake.write_text('#!/bin/sh\ncase $2 in */rattle-install.XXXXXX) mkdir "${2%%XXXXXX}aB3xyz" && echo "${2%%XXXXXX}aB3xyz" ;; '
+                        '*) exec "%s" "$@" ;; esac\n' % shutil.which("mktemp"))
+        fake.chmod(0o755)
         for kind in ("new", "old"):
             with self.subTest(kind=kind):
                 # exec keeps this shell's process number, so the file has this run's exact name.
                 prefix = self.home / (".%s.%s." % (PACKAGE, kind))
-                done = subprocess.run(["sh", "-c", 'echo mine > "$1$$" || exit 1; shift; exec sh "$@"',
+                done = subprocess.run(["sh", "-c", 'echo mine > "$1$$.aB3xyz" || exit 1; shift; exec sh "$@"',
                                        "prepare", str(prefix), str(self.script), "--base-url", self.release.as_uri()],
                                       env=self.environment(), capture_output=True, text=True)
                 self.assertNotEqual(done.returncode, 0, done.stderr)
