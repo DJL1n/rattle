@@ -65,3 +65,24 @@ pub fn math(seed: u64) -> u64 {
     }
     sum
 }
+
+/// A function's literals lie `pool::FIRST` bytes after the address that its code counts from. Code that leaves this
+/// out reads the literals of another function, or what lies before them all.
+pub fn literals(seed: u64) -> u64 {
+    let (mut state, mut sum) = (seed, 0);
+    for _ in 0..100 {
+        let number = next(&mut state);
+        let (double, single) = ((number >> 40) as f64, (number >> 50) as f32);
+        mix(&mut sum, seen(double * 0.1 + 1234.5678));
+        mix(&mut sum, (single * 0.3 - 7.25).to_bits() as u64);
+        let mut words = [number as u32; 8];
+        let keys = [0x0123_4567, 0x89ab_cdef, 0x0f1e_2d3c, 0x4b5a_6978, 0x8796_a5b4, 0xc3d2_e1f0, 0x0246_8ace, 0x1357_9bdf];
+        for (word, key) in words.iter_mut().zip(keys) {
+            *word ^= key;
+        }
+        for word in std::hint::black_box(words) {
+            mix(&mut sum, word as u64);
+        }
+    }
+    sum
+}

@@ -1,27 +1,22 @@
+# Copyright 2026 Open Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+
 load("//bazel:rules.bzl", "rattle_binary")
 
 rattle_binary(
     name = "wasm_dev",
     proved = False,
     deps = [
-        "//compiler/base",
         "//compiler/backend/bodies:mir_library",
         "//compiler/backend/build:backend",
-        "//compiler/backend/runtime",
-        "//compiler/pool",
         "//compiler/backend/codegen",
+        "//compiler/backend/passes/optimize:mir_optimizer",
+        "//compiler/backend/runtime",
         "//compiler/backend/wasm",
+        "//compiler/base",
         "//compiler/cli",
         "//compiler/limits",
-        "//compiler/backend/abi/layout",
-        "//compiler/backend/codegen/baseline:x64_backend",
-        "//compiler/backend/codegen/common/graph:o3_graph",
-        "//compiler/backend/codegen/optimizing/ir/mid",
-        "//compiler/backend/codegen/optimizing/lowering:to_mid",
-        "//compiler/backend/codegen/optimizing/passes:o3_passes",
-        "//compiler/backend/codegen/optimizing/worker:o3_worker",
-        "//compiler/backend/object",
-        "//compiler/mir",
+        "//compiler/pool",
         "//library/std",
     ],
 )

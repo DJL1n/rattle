@@ -9,7 +9,7 @@ mod lanes;
 mod library;
 mod numbers;
 
-const CASES: [(&str, fn(u64) -> u64); 16] = [
+const CASES: [(&str, fn(u64) -> u64); 17] = [
     ("wide products", integers::wide_products),
     ("wide quotients", integers::wide_quotients),
     ("quotients", integers::quotients),
@@ -20,6 +20,7 @@ const CASES: [(&str, fn(u64) -> u64); 16] = [
     ("float to integer", numbers::to_integers),
     ("integer to float", numbers::from_integers),
     ("float math", numbers::math),
+    ("literals", numbers::literals),
     ("sums of lanes", lanes::sums),
     ("least and greatest of lanes", lanes::extremes),
     ("bytes of lanes", lanes::bytes),
