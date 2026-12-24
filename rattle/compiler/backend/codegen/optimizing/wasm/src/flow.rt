@@ -5,12 +5,12 @@
 //! one that dominates it. One that several jumps reach follows a `block`, which those jumps leave, and the head of a
 //! loop is in a `loop`, which the jumps back repeat.
 
-use crate::code::{Kind, ADD, BLOCK, GT_U, IF, LOOP, SET_GLOBAL, STACK_TOP, SUB, EQ};
+use crate::code::{Kind, ADD, BLOCK, IF, LOOP, SET_GLOBAL, STACK_TOP};
 use crate::fold::end_row;
 use crate::tests::Use;
 use crate::Writer;
-use ids::{Case, Label, Run, ENTRY};
-use mid::{Operand, Otherwise, Term, Test};
+use ids::{Label, Run, ENTRY};
+use mid::{Operand, Otherwise, Reg, Term, Test};
 use mid_flow::dom::Dom;
 use mid_flow::graph::Graph;
 use mid_func::regs;
@@ -144,9 +144,7 @@ impl Writer<'_> {
         match self.f.blocks[block.id as usize].term {
             Term::Jump { to } => self.go(shape, block, to),
             Term::Branch { test, yes, no } => self.write_branch(shape, block, test, yes, no),
-            Term::Switch { on, cases, otherwise } => {
-                self.write_switch(shape, block, Operand::Reg { reg: on }, cases, otherwise);
-            }
+            Term::Switch { on, cases, otherwise } => self.write_switch(shape, block, on, cases, otherwise),
             Term::Return { values } => {
                 self.push_words(row, values);
                 if self.f.area > 0 {
@@ -209,114 +207,23 @@ impl Writer<'_> {
         }
     }
 
-    fn write_switch(&mut self, shape: &Shape<'_>, block: Label, on: Operand, cases: Run, otherwise: Otherwise) {
-        let row = end_row(self.f, block);
-        let other = match otherwise {
-            Otherwise::Goto { to } => self.label(shape, block, to),
-            Otherwise::Stuck => None,
-        };
-        let mut found: Vec<Case> = Vec::new();
-        for at in cases.first..cases.first + cases.len {
-            found.push(self.f.cases[at as usize]);
-        }
-        let Some(range) = Range::of(&found) else {
-            match other {
-                Some(level) => self.code.jump(level),
-                None => self.code.trap(),
+    /// Each switch that is left is a table: `expand` has numbered its keys from 0, and no other number gets here.
+    fn write_switch(&mut self, shape: &Shape<'_>, block: Label, on: Reg, cases: Run, otherwise: Otherwise) {
+        let mut levels: Vec<u32> = Vec::new();
+        for at in 0..cases.len {
+            let case = self.f.cases[(cases.first + at) as usize];
+            if let Some(level) = self.label(shape, block, case.to)
+                && case.key == at as u64
+            {
+                levels.push(level);
             }
+        }
+        let is_table = matches!(otherwise, Otherwise::Stuck) && levels.len() == cases.len as usize;
+        let (true, Some(last)) = (is_table, levels.pop()) else {
+            self.refuse("a switch that isn't a table, which an earlier pass should have replaced");
             return;
         };
-        let kind = if self.facts.bits(on) > 32 { Kind::I64 } else { Kind::I32 };
-        if range.is_dense(found.len()) {
-            self.write_table(shape, block, on, kind, &found, range, other);
-            return;
-        }
-        for at in 0..found.len() {
-            let Some(level) = self.label(shape, block, found[at].to) else { continue };
-            if at + 1 == found.len() && other.is_none() {
-                self.code.jump(level);
-                return;
-            }
-            // An `i32` can't have a key above its range.
-            if kind == Kind::I32 && found[at].key > u32::MAX as u64 {
-                continue;
-            }
-            self.push(row, on, kind);
-            self.code.constant(kind, found[at].key);
-            self.code.test(kind, EQ);
-            self.code.jump_if(level);
-        }
-        match other {
-            Some(level) => self.code.jump(level),
-            None => self.code.trap(),
-        }
-    }
-
-    fn write_table(
-        &mut self,
-        shape: &Shape<'_>,
-        block: Label,
-        on: Operand,
-        kind: Kind,
-        cases: &[Case],
-        range: Range,
-        other: Option<u32>,
-    ) {
-        let row = end_row(self.f, block);
-        // Where no other number can be, any label will do for it.
-        let Some(rest) = other.or(self.label(shape, block, cases[0].to)) else { return };
-        let mut levels: Vec<u32> = vec![rest; (range.last - range.first) as usize + 1];
-        for case in cases {
-            if let Some(level) = self.label(shape, block, case.to) {
-                levels[(case.key - range.first) as usize] = level;
-            }
-        }
-        // The table takes 32 bits, so a number with more is found before.
-        if kind == Kind::I64 && other.is_some() {
-            self.push_from(row, on, kind, range.first);
-            self.code.constant(kind, range.last - range.first);
-            self.code.test(kind, GT_U);
-            self.code.jump_if(rest);
-        }
-        self.push_from(row, on, Kind::I32, range.first);
-        self.code.jump_table(&levels, rest);
-    }
-
-    /// Puts how far a number is above `first` on the stack.
-    fn push_from(&mut self, row: u32, on: Operand, kind: Kind, first: u64) {
-        self.push(row, on, kind);
-        if first != 0 {
-            self.code.constant(kind, first);
-            self.code.math(kind, SUB);
-        }
-    }
-}
-
-/// The least and the greatest key of a switch.
-#[derive(Clone, Copy)]
-struct Range {
-    first: u64,
-    last: u64,
-}
-
-impl Range {
-    fn of(cases: &[Case]) -> Option<Range> {
-        if cases.is_empty() {
-            return None;
-        }
-        let mut range = Range { first: cases[0].key, last: cases[0].key };
-        for case in cases {
-            range = Range { first: range.first.min(case.key), last: range.last.max(case.key) };
-        }
-        // A few rows more are shorter than the subtraction.
-        if range.first <= 4 {
-            range.first = 0;
-        }
-        Some(range)
-    }
-
-    /// Whether a table is shorter than a comparison for each key.
-    fn is_dense(self, count: usize) -> bool {
-        count >= 3 && self.last - self.first <= 4 * count as u64
+        self.push(end_row(self.f, block), Operand::Reg { reg: on }, Kind::I32);
+        self.code.jump_table(&levels, last);
     }
 }

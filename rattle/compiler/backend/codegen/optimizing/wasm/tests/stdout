@@ -14,6 +14,14 @@ call of the code in a constant: a call through a pointer to a C function
 no atomic step: an atomic step that isn't one
 loop entered in one place: written
 loop entered in two places: a loop that is entered in two places
+call of a descriptor with 255 words: written with 255 products
+call of a descriptor with 256 words: written with 256 products
+table: written
+switch with other numbers: a switch that isn't a table, which an earlier pass should have replaced
+switch from 7: a switch that isn't a table, which an earlier pass should have replaced
+switch with a gap: a switch that isn't a table, which an earlier pass should have replaced
+switch above 32 bits: a switch that isn't a table, which an earlier pass should have replaced
+switch without a key: a switch that isn't a table, which an earlier pass should have replaced
 each Add: written 8 16 32 64
 each Sub: written 8 16 32 64
 each Mul: written 16 32 64; refused: a sum, product or shift of lanes of this width
