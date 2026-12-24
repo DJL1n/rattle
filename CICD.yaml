@@ -44,6 +44,7 @@ enforcement:
   - test:.github/scripts/test_ci_slots.py::test_one_pusher_starts_no_more_than_their_share
   - test:.github/scripts/test_ci_slots.py::test_maintainers_never_take_the_last_slot
   - test:.github/scripts/test_ci_slots.py::test_a_pusher_over_their_share_is_cancelled
+  - test:.github/scripts/test_ci_slots.py::test_the_sweep_leaves_a_run_with_machines_while_no_contributor_waits
   - workflow:.github/workflows/ci-sweep.yml::Start the runs that wait for a slot, in a fair order
   long-jobs-start-after-the-tests-pass:
   - gate:.github/scripts/ci_slots.py
@@ -74,7 +75,7 @@ body:
   a-standing-request-holds-every-merge: A request for changes from the owner, a core maintainer or a maintainer holds the pull request, for every way of merging and for every author, until that reviewer approves, or until 7 days after a new review request another core maintainer who did not write the change approves the exact head and answers each blocking point; that approval outlives only a merge of the base branch that no hand touched, which the script proves by making the merge of each changed file again; a new commit, the author's word, silence and a dismissal by the author's side never end it.
   every-workflow-is-in-the-ci-budget: Every workflow has a kind in .github/ci-budget.yaml; a job over long_minutes lives only in a long workflow, and every matrix sets max-parallel.
   a-cached-compiler-is-named-by-its-sources: The cache of main holds compilers that runs of bootstrap.yml built, each under the key that compiler_key.py makes of its sources; a workflow only restores one, and says so when it was built from other sources.
-  one-pusher-holds-a-bounded-share-of-ci: One pusher runs at most author_runs pull request test runs at once, the owner's account included, and maintainers never take the last contributor slot.
+  one-pusher-holds-a-bounded-share-of-ci: One pusher runs at most author_runs pull request test runs at once, the owner's account included, and maintainers never take the last contributor slot; the sweep ends a run beyond that share, but one that holds a machine only while a contributor waits for one.
   long-jobs-start-after-the-tests-pass: A long job on a pull request is started by the sweep, only after that commit's tests passed; antt code still never merges without it.
   no-merge-waits-for-a-mac: No required check runs on a Mac; the Mac build runs the same checks as the Linux one four times a day, and a release workflow calls it first.
   main-is-red-only-on-a-real-failure: Main is red when a job failed or ran out of time, never because a machine did not come or a run was cancelled.
