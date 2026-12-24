@@ -21,6 +21,8 @@
 //!
 //! A server may ask for the client's certificate (`ServerConfig::client_auth`), in the handshake and as over records: the
 //! request and the answer are bytes of the `Handshake` level. After the handshake nobody may ask (section 4.4).
+//! The write secret of the `Application` level comes before the client has said who it is: whoever sends with it before
+//! `is_complete` sends to a stranger, also if the server lets nobody in without a certificate.
 //!
 //! There is no 0-RTT: no ticket is sent or kept, and none is offered. The AEAD is always that of
 //! [`CIPHER_SUITE`]. The key update of QUIC (section 6) needs nothing from here.

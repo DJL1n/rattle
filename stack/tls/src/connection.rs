@@ -455,7 +455,8 @@ impl ServerConnection {
 
     /// Who the client is: its certificate (DER), once the handshake is done. The verifier of `ServerConfig::client_auth`
     /// has judged its chain, and the client has proved that it holds the key. `None` if the client presented none, or
-    /// was not asked. The other certificates that the client sent are not here: nothing says that all of them were
+    /// was not asked, and as long as the handshake is not done: a client that leaves before that is `Status::Closing`
+    /// with no certificate, also under `ClientAuth::Required`. The other certificates that the client sent are not here: nothing says that all of them were
     /// needed for the verdict.
     pub fn client_certificate(&self) -> Option<&[u8]> {
         match &self.state {

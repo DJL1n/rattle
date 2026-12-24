@@ -332,7 +332,9 @@ mod tests {
                 let verify = proof(&client);
                 sent.extend(client.say(&verify));
             }
-            sent.extend(client.say(&server::write_finished(&stale).unwrap()));
+            // (first, so that a refused proof, whose alert is the same, is not taken for a refused Finished)
+            feed(&mut conn, &sent, 1 << 20).unwrap();
+            let sent = client.say(&server::write_finished(&stale).unwrap());
             assert_eq!(refused(&mut conn, &mut client, &sent), A::DecryptError, "{}", chain.len());
         }
     }

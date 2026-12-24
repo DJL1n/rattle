@@ -11842,7 +11842,7 @@ CONTROLS = [
      ("trust::a_certificate_for_another_name_is_not_for_the_name", "trust::a_name_that_cannot_be_a_host_name_is_refused_and_not_skipped")),
     # A server that asks for the certificate of its client: tls::client_auth and its states in tls::connection.
     ("tls", "tls/src/connection.rs",
-     "        if has_none && self.config.client_auth.is_required() {", "        if has_none && false {",
+     "        if has_none && self.config.client_auth.is_required() {", "        if has_none && self.config.client_auth.is_required() && false {",
      ("a_client_without_a_certificate_is_let_in_or_refused_as_the_server_was_told",
       "a_server_that_asks_for_a_certificate_knows_the_client_when_the_handshake_is_complete")),
     ("tls", "tls/src/connection.rs",
@@ -11873,7 +11873,7 @@ CONTROLS = [
       "a_server_that_asks_for_a_certificate_knows_the_client_when_the_handshake_is_complete")),
     ("tls", "tls/src/connection.rs",
      "            pending.hash = self.transcript.hash();\n            State::WaitFinished(pending)",
-     "            State::WaitFinished(pending)",
+     "            let _ = &mut pending;\n            State::WaitFinished(pending)",
      ("a_client_without_a_certificate_is_let_in_or_refused_as_the_server_was_told",
       "a_finished_that_leaves_out_the_clients_messages_is_decrypt_error",
       "a_server_that_asks_for_a_certificate_knows_the_client_when_the_handshake_is_complete")),

@@ -4,12 +4,12 @@
 //! which refuses a key that is not that of its certificate: `tls/src/client_auth_tests.rs` has those.
 
 use super::tls::{make_ca, make_intermediate, make_leaf, make_leaf_for, roots_of, why_not, Folder, Issued, Kind, When};
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpListener;
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tls::client_auth::ClientAuth;
 use tls::connection::{EcdsaP256, ServerConfig, ServerConnection, Status, SystemRandom};
 use tls::error::AlertDescription;
@@ -20,9 +20,27 @@ const LINE: &str = "who am I\n";
 /// How a connection ended for the server: the alert that it refused the client with, or who the client was.
 type Outcome = Result<Option<Vec<u8>>, AlertDescription>;
 
+/// The first client. If OpenSSL ends before it connects, the test fails and does not wait for ever.
+fn accept(listener: &TcpListener) -> TcpStream {
+    listener.set_nonblocking(true).unwrap();
+    let started = Instant::now();
+    loop {
+        match listener.accept() {
+            Ok((tcp, _)) => {
+                tcp.set_nonblocking(false).unwrap();
+                return tcp;
+            }
+            Err(e) if e.kind() == ErrorKind::WouldBlock => {}
+            Err(e) => panic!("no client: {e}"),
+        }
+        assert!(started.elapsed() < Duration::from_secs(20), "openssl s_client did not connect");
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
 /// Serves one connection: each line comes back to a client that is let in.
 fn serve(listener: TcpListener, config: ServerConfig) -> Outcome {
-    let (mut tcp, _) = listener.accept().unwrap();
+    let mut tcp = accept(&listener);
     tcp.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
     let mut conn = ServerConnection::new(Arc::new(config), Box::new(SystemRandom));
     let mut buf = [0u8; 4096];
@@ -81,7 +99,7 @@ impl World {
                 command.args(["-cert_chain", &issuer.pem]);
             }
         }
-        let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+        let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
         // (a client that is refused may be gone already)
         let mut stdin = child.stdin.take().unwrap();
         let _ = stdin.write_all(LINE.as_bytes());
@@ -90,9 +108,10 @@ impl World {
         let mut line = String::new();
         BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
         drop(stdin);
-        let outcome = server.join().unwrap();
-        child.wait().unwrap();
-        assert_eq!(line, if outcome.is_ok() { LINE } else { "" }, "only a client that is let in gets an answer");
+        let said = child.wait_with_output().unwrap().stderr;
+        let said = String::from_utf8_lossy(&said);
+        let outcome = server.join().unwrap_or_else(|_| panic!("the server failed; openssl said: {said}"));
+        assert_eq!(line, if outcome.is_ok() { LINE } else { "" }, "only a client that is let in gets an answer: {said}");
         outcome
     }
 }

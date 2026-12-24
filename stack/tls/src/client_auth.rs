@@ -54,7 +54,8 @@ pub enum ClientAuth {
     Off,
     /// The server asks, and lets a client in that has none.
     Optional(Box<dyn ClientCertVerifier>),
-    /// The server asks, and refuses a client that has none.
+    /// The server asks, and refuses a client that has none. (A client is refused in the handshake: over QUIC, wait for
+    /// `QuicHandshake::is_complete` before anything is sent that not everybody may see. Over records `write` waits.)
     Required(Box<dyn ClientCertVerifier>),
 }
 

@@ -5,7 +5,7 @@
 //! The key and the certificate are made by `openssl` for each run and are thrown away with it. Where `openssl`
 //! is not installed the test prints why and passes: a skip, not a check. Under `CI` a skip fails (`usable`).
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -85,8 +85,26 @@ struct Seen {
     retried: bool,
 }
 
+/// The first client. If OpenSSL ends before it connects, the test fails and does not wait for ever.
+fn accept(listener: &TcpListener) -> TcpStream {
+    listener.set_nonblocking(true).unwrap();
+    let started = Instant::now();
+    loop {
+        match listener.accept() {
+            Ok((stream, _)) => {
+                stream.set_nonblocking(false).unwrap();
+                return stream;
+            }
+            Err(e) if e.kind() == ErrorKind::WouldBlock => {}
+            Err(e) => panic!("no client: {e}"),
+        }
+        assert!(started.elapsed() < Duration::from_secs(20), "openssl s_client did not connect");
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
 fn serve(listener: TcpListener, config: Arc<ServerConfig>) -> Seen {
-    let (mut stream, _) = listener.accept().expect("a client");
+    let mut stream = accept(&listener);
     stream.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
     let mut conn = ServerConnection::new(config, Box::new(SystemRandom));
     let started = Instant::now();
