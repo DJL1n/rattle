@@ -283,7 +283,7 @@ impl Finish<'_> {
         } else {
             pool
         };
-        let is_windows = parsed.listed.is_windows;
+        let is_windows = parsed.listed.platform.is_windows();
         (
             position,
             compile(&mut parsed.session, level, is_windows, has_debug_info, pool),

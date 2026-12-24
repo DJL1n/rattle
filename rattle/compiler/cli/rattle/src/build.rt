@@ -101,7 +101,7 @@ fn build_listed<'a>(
             // This compiles the built crates too, so the size of the source doesn't tell its work.
             pool.grow(most_threads, started);
             pool.set_brief(false);
-            if arguments.is_windows {
+            if arguments.platform.is_windows() {
                 link_optimized(arguments, listed, build, pool)?;
             } else {
                 whole::write_executable(arguments, &build.bodies, &build.positions, pool)?;
