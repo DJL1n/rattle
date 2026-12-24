@@ -49,7 +49,7 @@ PROVED_FOLDERS = ("antt", "rattle", "x86-model")
 # What the antt that checks the proofs is built from, and its libraries that rattle/antt/BUILD.bazel declares.
 ANTT = re.compile(r"antt/(Cargo\.lock$|(crates/[^/]+|kernels/([^/]+/)+?)/?(src|prelude|modules)/|lib/|port/(collections|seplogic)/)")
 THIRD_PARTY = re.compile(r"third_party/[^/]+/")
-# NAME.windows.rt takes the place of NAME.rt for Windows only, and every proof is about Linux.
+# NAME.windows.rt takes the place of NAME.rt for Windows only, and NAME.wasm.rt for WebAssembly. Every proof is about Linux.
 OTHER_PLATFORM = re.compile(r"\.\w+\.rt$")
 READ = re.compile(r"BUILD\.bazel|(src|specs|lemmas|proofs)/.*\.(rt|rs|antt)")  # by a crate's proof, in its folder
 SHOWN = re.compile(r"(specs|lemmas)/.*|proofs/Impls(\.antt|/.*)")  # what the contracts that others read are made of
