@@ -32,6 +32,7 @@ enforcement:
   - test:.github/scripts/test_ci_slots.py::test_one_pusher_starts_no_more_than_their_share
   - test:.github/scripts/test_ci_slots.py::test_maintainers_never_take_the_last_slot
   - test:.github/scripts/test_ci_slots.py::test_a_pusher_over_their_share_is_cancelled
+  - test:.github/scripts/test_ci_slots.py::test_the_sweep_leaves_a_run_with_machines_while_no_contributor_waits
   - workflow:.github/workflows/ci-sweep.yml::Start the runs that wait for a slot, in a fair order
   long-jobs-start-after-the-tests-pass:
   - gate:.github/scripts/ci_slots.py
@@ -57,7 +58,7 @@ body:
   repo-check-scripts-are-tested: The repo-check scripts have unit tests, and each planted bug in ci_controls.py fails exactly its named tests.
   merge-only-the-reviewed-head: A maintainer lands a pull request at the commit they reviewed, after the full check list passes.
   every-workflow-is-in-the-ci-budget: Every workflow has a kind in .github/ci-budget.yaml; a job over long_minutes lives only in a long workflow, and every matrix sets max-parallel.
-  one-pusher-holds-a-bounded-share-of-ci: One pusher runs at most author_runs pull request test runs at once, the owner's account included, and maintainers never take the last contributor slot.
+  one-pusher-holds-a-bounded-share-of-ci: One pusher runs at most author_runs pull request test runs at once, the owner's account included, and maintainers never take the last contributor slot; the sweep ends a run beyond that share, but one that holds a machine only while a contributor waits for one.
   long-jobs-start-after-the-tests-pass: A long job on a pull request is started by the sweep, only after that commit's tests passed; antt code still never merges without it.
   main-is-red-only-on-a-real-failure: Main is red when a job failed or ran out of time, never because a machine did not come or a run was cancelled.
   limits-are-twice-the-slowest-run: A required job's time limit is at least twice its slowest run; the daily report opens an issue for one that is not.
