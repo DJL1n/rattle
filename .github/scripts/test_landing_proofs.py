@@ -13,7 +13,7 @@ from unittest import mock
 import landing_proofs as L
 import prove_crates
 
-HEAD, OLD, MAIN, OTHER = "a" * 40, "b" * 40, "c" * 40, "d" * 40
+HEAD, OLD, MAIN, OTHER, MERGED = "a" * 40, "b" * 40, "c" * 40, "d" * 40, "e" * 40
 LIBRARY = 'rattle_library(name = "x")\n'
 LEMMAS = 'antt_library(name = "x")\n'
 SUM = "0" * 64
@@ -130,6 +130,51 @@ class Stated(unittest.TestCase):
     def test_a_folder_without_code_and_one_that_ships_nothing_are_not_asked(self):
         self.assertEqual(tree().unstated(["rattle/compiler/BUILD.bazel", "rattle/compiler/lemmas/src/A.antt", "rattle/logic/sep/src/A.antt",
                                           "rattle/library/std/tests/fs/src/main.rt", "README.md"]), [])
+
+
+class Dropped(unittest.TestCase):
+    AT = "rattle/compiler/types/"
+    OLD = {**FILES, f"{AT}src/lib.rt": "", f"{AT}specs/A.antt": ""}
+    UNPROVED = 'rattle_library(name = "x", proved = False)\n'
+
+    def dropped(self, new, moves=None, old=OLD):
+        files = [path for path in old.keys() | new.keys() if old.get(path) != new.get(path)]
+        return L.dropped(tree(old), tree(new), files, lambda: moves or {})
+
+    def without(self, *paths):
+        return {path: text for path, text in self.OLD.items() if path not in paths}
+
+    def test_a_crate_that_loses_its_theorem_is_dropped(self):
+        for build in (self.UNPROVED, LEMMAS, ""):
+            self.assertEqual(self.dropped({**self.OLD, f"{self.AT}BUILD.bazel": build}), ["compiler/types"], build)
+        self.assertEqual(self.dropped(self.without(f"{self.AT}BUILD.bazel")), ["compiler/types"])
+
+    def test_a_crate_that_keeps_it_or_never_had_one_is_not(self):
+        listing = "rattle/compiler/cli/listing/BUILD.bazel"
+        self.assertEqual(self.dropped({**self.OLD, f"{self.AT}BUILD.bazel": LIBRARY, f"{self.AT}src/lib.rt": "new"}), [])
+        self.assertEqual(self.dropped({**self.OLD, "rattle/compiler/new/BUILD.bazel": self.UNPROVED}), [])
+        self.assertEqual(self.dropped(self.without(listing)), [])
+
+    def test_a_proof_moves_along_with_its_folder(self):
+        gone = [path for path in self.OLD if path.startswith(self.AT)]
+        to = {path: path.replace("types", "kinds") for path in gone}
+        new = {**self.without(*gone), **{it: self.OLD[path] for path, it in to.items()}}
+        self.assertEqual(self.dropped(new, to), [])
+        # Its code goes to a crate without a theorem, a file of it is gone, or all of it.
+        self.assertEqual(self.dropped({**new, "rattle/compiler/kinds/BUILD.bazel": self.UNPROVED}, to), ["compiler/types"])
+        self.assertEqual(self.dropped(new, {**to, f"{self.AT}specs/A.antt": None}), ["compiler/types"])
+        self.assertEqual(self.dropped(self.without(*gone), dict.fromkeys(gone)), ["compiler/types"])
+
+    def test_a_crate_is_named_by_its_own_folder(self):
+        for text in ("compiler/types", "`compiler/types`: why", "of rattle/compiler/types.", "(//compiler/types)", "compiler/types/"):
+            self.assertTrue(L.is_named("compiler/types", text), text)
+        for text in ("", "types", "compiler/types/inner", "compiler/types2", "compiler/types-x", "other/compiler/types"):
+            self.assertFalse(L.is_named("compiler/types", text), text)
+
+    def test_git_says_where_a_file_went(self):
+        said = "R100\0rattle/a\0rattle/b\0D\0rattle/c\0R062\0rattle/d\0rattle/e\0"
+        with mock.patch.object(L, "git", lambda *args: subprocess.CompletedProcess(args, 0, said, "")):
+            self.assertEqual(L.moves(OLD, MERGED), {"rattle/a": "rattle/b", "rattle/c": None, "rattle/d": "rattle/e"})
 
 
 class Users(unittest.TestCase):
@@ -341,16 +386,16 @@ class Runs(unittest.TestCase):
 class Verdict(unittest.TestCase):
     FILES = ["rattle/library/std/src/fs.rt", "rattle/compiler/cli/src/lib.rt"]
 
-    def judged(self, runs, files=None, ask=None, own=None, fork=False, tree=None, jobs=()):
-        """own: what the one commit since OLD changed, or None when there is none."""
+    def judged(self, runs, files=None, ask=None, own=None, fork=False, tree=None, jobs=(), old=None, soundness=""):
+        """own: what the one commit since OLD changed, or None when there is none. old: the tree of main, if another."""
         tree = tree or FILES
 
         def git(*args):
-            text = tree.get(args[1].partition(":")[2]) if args[0] == "show" else ""
+            text = (old or tree if args[1].startswith(MAIN) else tree).get(args[1].partition(":")[2]) if args[0] == "show" else ""
             if args[0] == "ls-tree":
                 text = "\0".join(tree)
             if args[0] == "diff":
-                text = None if own is None else "\0".join(own)
+                text = "" if "--name-status" in args else None if own is None else "\0".join(own)
             if args[0] == "branch" and not fork:
                 text = "  origin/x\n"
             fine = args[2] == MAIN if args[0] == "merge-base" else text is not None
@@ -363,7 +408,7 @@ class Verdict(unittest.TestCase):
                 return [{"jobs": list(jobs)}]
             return [{"tree": {"sha": "t"}, "parents": [{"sha": OLD}] if path.endswith(HEAD) else []}]
         with mock.patch.object(L, "git", git), contextlib.redirect_stdout(io.StringIO()) as out:
-            code = L.main("o/r", "main", MAIN, HEAD, self.FILES if files is None else files, ask or answer)
+            code = L.main("o/r", "main", MAIN, HEAD, MERGED, self.FILES if files is None else files, soundness, ask or answer)
         return code, out.getvalue()
 
     def test_proved_code_waits_for_every_crates_run(self):
@@ -383,6 +428,19 @@ class Verdict(unittest.TestCase):
             self.assertEqual(status, 1)
             self.assertIn(crate, out)
             self.assertIn("`proved = False`", out)
+
+    def test_a_dropped_proof_lands_only_if_the_soundness_section_names_its_crate(self):
+        build = "rattle/compiler/types/BUILD.bazel"
+
+        def judged(soundness):
+            return self.judged([], files=[build], old=FILES, soundness=soundness,
+                               tree={**FILES, build: 'rattle_library(name = "x", proved = False)\n'})
+        self.assertEqual(judged("`compiler/types` has no theorem for a while, because its model changes."), (0, ""))
+        for soundness in ("", "Nothing to say.", "compiler/types/inner"):
+            code, out = judged(soundness)
+            self.assertEqual(code, 1, soundness)
+            self.assertIn("This drops the proof of compiler/types", out)
+            self.assertIn("name the crate there by its folder, `compiler/types`", out)
 
     def test_a_theorem_that_failed_holds_the_landing(self):
         for conclusion, code in (("failure", 1), ("success", 0)):

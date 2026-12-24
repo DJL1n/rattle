@@ -180,9 +180,10 @@ class CoreSelfMerge(unittest.TestCase):
         for answer, code in ((0, 0), (1, 1), (2, 1)):
             with mock.patch.object(T.landing_proofs, "main", return_value=answer) as asked, \
                     mock.patch.object(T, "changed_files", return_value=["antt/lib/a.antt"]), \
-                    mock.patch.dict(os.environ, PR="7", GH_REPO="o/r"), contextlib.redirect_stdout(io.StringIO()):
+                    mock.patch.object(T, "merged_tree", return_value="c" * 40), \
+                    mock.patch.dict(os.environ, PR="7", GH_REPO="o/r", PR_BODY="## Soundness\nfine\n"), contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(T.unproved("b" * 40, "a" * 40), code)
-            asked.assert_called_once_with("o/r", "main", "b" * 40, "a" * 40, ["antt/lib/a.antt"])
+            asked.assert_called_once_with("o/r", "main", "b" * 40, "a" * 40, "c" * 40, ["antt/lib/a.antt"], "fine")
 
     def test_the_workflow_may_read_the_proof_runs(self):
         text = (T.ROOT / ".github/workflows/trusted-base.yml").read_text()

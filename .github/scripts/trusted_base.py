@@ -176,17 +176,23 @@ def soundness_text(body):
     return m.group(1).strip() if m else ""
 
 
+def merged_tree(base, head, cwd=ROOT):
+    """The id of the tree that merging head into base gives, or None on a merge conflict."""
+    said = subprocess.run(["git", "merge-tree", "--write-tree", "--no-messages", base, head],
+                          cwd=cwd, capture_output=True, text=True)
+    return None if said.returncode else said.stdout.split()[0]
+
+
 def changed_files(base, head, cwd=ROOT):
     """The files merging head into base changes, or None on a merge conflict.
 
     Judge the merge itself: a three-dot diff reads from one merge base and,
     with two (a criss-cross history), can hide a file the real merge changes.
     """
-    tree = subprocess.run(["git", "merge-tree", "--write-tree", "--no-messages", base, head],
-                          cwd=cwd, capture_output=True, text=True)
-    if tree.returncode:
+    tree = merged_tree(base, head, cwd)
+    if tree is None:
         return None
-    diff = subprocess.run(["git", "diff", "--name-only", "-z", "--no-renames", base, tree.stdout.split()[0]],
+    diff = subprocess.run(["git", "diff", "--name-only", "-z", "--no-renames", base, tree],
                           cwd=cwd, check=True, capture_output=True, text=True).stdout
     return [f for f in diff.split("\0") if f]
 
@@ -205,14 +211,15 @@ def review_holds(head):
 
 
 def unproved(base, head):
-    """1 when the PR that $PR names changes proved code and its proof run has not passed, else 0."""
+    """1 when landing_proofs.py holds the PR that $PR names: a proof has not passed, or is dropped unsaid. Else 0."""
     files = changed_files(base, head)
     if files is None:
         return 0  # judge() has refused it: it does not merge
     if not os.environ.get("PR"):
         print("trusted-base: no pull request is named in $PR, so its proof runs were not read")
         return 0
-    return 1 if landing_proofs.main(os.environ.get("GH_REPO", ""), "main", base, head, files) else 0
+    return 1 if landing_proofs.main(os.environ.get("GH_REPO", ""), "main", base, head, merged_tree(base, head), files,
+                                    soundness_text(os.environ.get("PR_BODY", ""))) else 0
 
 
 def main(argv, statuses=statuses_of, holds=review_holds, proofs=unproved):

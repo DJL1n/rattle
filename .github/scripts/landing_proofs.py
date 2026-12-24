@@ -14,6 +14,8 @@ No check of a pull request runs these proofs: they take an hour and more. So a c
                    there are at most MOST_USERS
   Tree.unstated() changed crates whose BUILD.bazel doesn't tell whether they have a theorem. None lands: a crate
                  without one says `proved = False`, and only then nothing is asked for it
+  dropped()      crates that had a theorem on the base branch and have none after the merge. One lands only if the
+                 "## Soundness" section of the pull request names its folder, so nobody drops a proof unseen
   passed()       the crates that a machine has passed at the pull request's head, or at an earlier head since which nothing
                  that a proof reads has changed but by a clean merge of the base branch. The commits' own diffs say
                  so, never their messages. The run must have used the base branch's own scripts, or a branch could
@@ -23,16 +25,18 @@ No check of a pull request runs these proofs: they take an hour and more. So a c
                  main from the commit they last passed at. It finds what needs() leaves out: the other users of a
                  crate that very many use, and all the crates that one stood for.
 
-trusted_base.py, a required check, asks for the first two. So they hold for every way of merging: land-pr.sh, the merge
+trusted_base.py, a required check, asks for the first four. So they hold for every way of merging: land-pr.sh, the merge
 bot, and the button on GitHub.
 
-Usage: landing_proofs.py REPO BRANCH BASE_REV HEAD_REV     (exit 0: proved or none needed, 1: missing, 2: not readable)
+Usage: landing_proofs.py REPO BRANCH BASE_REV HEAD_REV     (exit 0: free to land, 1: not, 2: not readable; the text of the
+                                                            pull request in $PR_BODY)
        landing_proofs.py due REPO                          (prints crates=... for GITHUB_OUTPUT; HEAD is main's)
 """
 import ast
 import datetime as dt
 import functools
 import json
+import os
 import re
 import subprocess
 import sys
@@ -215,6 +219,27 @@ class Tree:
         return 1 if any(map(self.shared, files)) else None
 
 
+def dropped(old, new, files, moves):
+    """The crates with a theorem in the tree `old` that have none in `new`. files: the paths that differ between them.
+
+    A crate whose files have all gone to crates with a theorem took its proof along. moves(): {a path that only `old`
+    has: where git finds that file in `new`, or None}.
+    """
+    lost = {found[0] for path in files if (found := old.owner(path)) and found[1] == "BUILD.bazel" and new.crate(found[0]) is None}
+    where = moves() if lost else {}
+
+    def moved(crate):
+        read = [path for path in old.paths() if f"/{crate}/" in path and not path.endswith("/BUILD.bazel")
+                and (found := old.owner(path)) and found[0] == crate]
+        return bool(read) and all((path := where.get(it, it)) and new.owner(path) for it in read)
+    return sorted(crate for crate in lost if not moved(crate))
+
+
+def is_named(crate, text):
+    """Whether a text names the folder of this crate, and not only of one inside it."""
+    return re.search(rf"(?<![\w./-])(//|rattle/)?{re.escape(crate)}(?![./]?[\w-])", text) is not None
+
+
 def runs(repo, workflow, ask, today=None):
     """The runs of a workflow in the last days, also those that have not ended."""
     since = (today or dt.date.today()) - dt.timedelta(days=DAYS)
@@ -320,11 +345,23 @@ def differ(old, new):
     return [path for path in said.stdout.split("\0") if path] if said.returncode == 0 else None
 
 
+def moves(old, new):
+    """{each path in rattle/ that only the tree `old` has: where git finds that file in `new`, or None}"""
+    said = git("diff", "--name-status", "-z", "--find-renames", "--diff-filter=RD", old, new, "--", "rattle/")
+    said.check_returncode()
+    words, found = iter(said.stdout.split("\0")[:-1]), {}
+    for status in words:
+        path = next(words)
+        found[path] = next(words) if status.startswith("R") else None
+    return found
+
+
 def from_base(base):
     return lambda commit: git("merge-base", "--is-ancestor", commit, base).returncode == 0
 
 
-def main(repo, branch, base, head, files, ask=review_hold.pages):
+def main(repo, branch, base, head, merged, files, soundness, ask=review_hold.pages):
+    """merged: the tree of merging head into base, which changes these files. soundness: the pull request's section."""
     tree = tree_of(head)
 
     def untouched(parent, commit):
@@ -333,6 +370,8 @@ def main(repo, branch, base, head, files, ask=review_hold.pages):
 
     try:
         unstated = tree.unstated(files)
+        unnamed = [crate for crate in dropped(tree_of(base), tree_of(merged), files, lambda: moves(base, merged))
+                   if not is_named(crate, soundness)]
         needed, left_out = tree.needs(files)
         lacking = missing(repo, branch, needed, head, untouched, from_base(base), ask)
         is_fork = bool(lacking) and not git("branch", "-r", "--contains", head).stdout.strip()
@@ -346,8 +385,12 @@ def main(repo, branch, base, head, files, ask=review_hold.pages):
         print(f"::error::rattle/{folder} has code, but its BUILD.bazel doesn't tell whether it has a theorem. Please declare "
               "it with rattle_library or rattle_binary. If it has no theorem, write `proved = False` in that rule, and no "
               "proof is asked for it.")
+    for crate in unnamed:
+        print(f"::error::This drops the proof of {crate}: it has a theorem on the base branch, and none after this change. "
+              "If that is meant, please say why in the `## Soundness` section of the pull request's description, and name "
+              f"the crate there by its folder, `{crate}`. This check then runs again by itself.")
     if not lacking:
-        return 1 if unstated else 0
+        return 1 if unstated or unnamed else 0
     print(f"::error::This changes what {', '.join(lacking)} proves, and no passed run of prove-crates.yml has it at "
           f"{head[:9]} (CICD.yaml, a-proof-passes-before-the-landing). Thank you for working on proved code! There is "
           "nothing that the author has to do for this: a maintainer starts the proofs, and runs this check again when "
@@ -381,4 +424,5 @@ if __name__ == "__main__":
     changed_files = trusted_base.changed_files(*sys.argv[3:])
     if changed_files is None:
         sys.exit("landing-proofs: it does not merge cleanly into its base; merge main into it first")
-    sys.exit(main(*sys.argv[1:3], *map(trusted_base.commit, sys.argv[3:]), changed_files))
+    sys.exit(main(*sys.argv[1:3], *map(trusted_base.commit, sys.argv[3:]), trusted_base.merged_tree(*sys.argv[3:]),
+                  changed_files, trusted_base.soundness_text(os.environ.get("PR_BODY", ""))))

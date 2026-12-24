@@ -602,8 +602,11 @@ CONTROLS = [
                                   "test_the_library_may_be_split_between_two_machines",
                                   "test_the_library_may_have_passed_in_another_run_that_counts")),
     # A crate that doesn't tell whether it has a theorem lands without a word.
-    ("scripts/landing_proofs.py", "return 1 if unstated else 0", "return 0",
+    ("scripts/landing_proofs.py", "return 1 if unstated or unnamed else 0", "return 1 if unnamed else 0",
      "test_landing_proofs.Verdict", "test_a_crate_without_a_theorem_lands_only_if_it_says_so"),
+    # A proof is dropped, and nobody has to say so.
+    ("scripts/landing_proofs.py", "if not is_named(crate, soundness)]", "if False]",
+     "test_landing_proofs.Verdict", "test_a_dropped_proof_lands_only_if_the_soundness_section_names_its_crate"),
     # A run whose scripts the pull request changed counts.
     ("scripts/landing_proofs.py", ' and ours(run["head_sha"])', "",
      "test_landing_proofs.Runs", "test_a_run_with_scripts_that_are_not_mains_does_not_count"),
