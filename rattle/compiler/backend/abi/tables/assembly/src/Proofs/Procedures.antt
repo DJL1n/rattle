@@ -129,7 +129,7 @@ mod _ (it : Activation) (rules : Rules it) where
 are_callable : (room : ℕ) (it : Activation) (rules : Rules it)
     → HasProcedures it rules
     → it.handler ≤ top it
-    → (frame : ℕ) → bottom it + frame_bytes * room ≤ frame × IsFrame it frame
+    → (frame : ℕ) → bottom it + frame_bytes * room < frame × IsFrame it frame
     → IsCallable it frame (Calls it.caller room)
 unfolding Nested
 are_callable zero _ _ _ _ _ _ = λ _ _ _ _ _ _ called. absurd called.runs
