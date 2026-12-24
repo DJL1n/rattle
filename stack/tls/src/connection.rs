@@ -175,6 +175,14 @@ pub struct ServerConfig {
     pub limits: Limits,
 }
 
+impl ServerConfig {
+    /// A server with this chain and key, no ALPN and the limits of `Limits::default()`. Start from this and set the
+    /// fields that differ: a field that is added later then changes nothing for the caller.
+    pub fn new(chain: Vec<Vec<u8>>, signer: Box<dyn Signer>) -> ServerConfig {
+        ServerConfig { chain, alpn: Vec::new(), signer, limits: Limits::default() }
+    }
+}
+
 /// What a connection ended with: the alert, a fixed text for the log, and whether it was the peer's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Failed {
@@ -789,12 +797,9 @@ pub(crate) mod harness {
     }
 
     pub(crate) fn config() -> ServerConfig {
-        ServerConfig {
-            chain: chain(),
-            alpn: vec![b"h2".to_vec(), b"http/1.1".to_vec()],
-            signer: Box::new(EcdsaP256(key())),
-            limits: Limits::default(),
-        }
+        let mut config = ServerConfig::new(chain(), Box::new(EcdsaP256(key())));
+        config.alpn = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+        config
     }
 
     pub(crate) fn connection(config: ServerConfig) -> ServerConnection {

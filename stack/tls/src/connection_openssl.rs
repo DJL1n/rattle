@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::connection::{EcdsaP256, Limits, ServerConfig, ServerConnection, Status, SystemRandom};
+use crate::connection::{EcdsaP256, ServerConfig, ServerConnection, Status, SystemRandom};
 
 const LIMIT: Duration = Duration::from_secs(30);
 const CHACHA20: &str = "TLS_CHACHA20_POLY1305_SHA256";
@@ -209,12 +209,9 @@ fn live(suites: &str, groups: &str, retry: bool) {
     assert_eq!(key[..7], [0x30, 0x77, 0x02, 0x01, 0x01, 0x04, 0x20], "an unexpected key encoding");
     let scalar: [u8; 32] = key[7..39].try_into().unwrap();
     let signing = crypto::p256::SigningKey::from_bytes(&scalar).expect("a usable key");
-    let config = Arc::new(ServerConfig {
-        chain: vec![std::fs::read(&cert_path).unwrap()],
-        alpn: vec![b"h2".to_vec()],
-        signer: Box::new(EcdsaP256(signing)),
-        limits: Limits::default(),
-    });
+    let mut config = ServerConfig::new(vec![std::fs::read(&cert_path).unwrap()], Box::new(EcdsaP256(signing)));
+    config.alpn = vec![b"h2".to_vec()];
+    let config = Arc::new(config);
 
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
