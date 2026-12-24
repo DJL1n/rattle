@@ -3,7 +3,9 @@
 
 //! The items of an `extern` block, which belong to the module around it.
 
-use crate::attributes::{Attributes, check_marks_agree, check_on_item, find, refuse, string};
+use crate::attributes::{
+    Attributes, check_link, check_marks_agree, check_on_item, find, refuse, string,
+};
 use crate::collect::{Collector, Declared, Kind, bind, visibility};
 use crate::definitions::Home;
 use crate::error::Outcome;
@@ -178,7 +180,15 @@ impl<'s> Block<'s> {
             ))?),
             _ => return Err((span, Error::Unsupported(Feature::Abi))),
         };
-        check_only(attributes, rust_path.and(Some("rust_path")), Kind::Other)?;
+        let allowed = match rust_path {
+            Some(_) => Some("rust_path"),
+            None if is_linked => None,
+            None => Some("link"),
+        };
+        check_only(attributes, allowed, Kind::Other)?;
+        if let Some(link) = find(attributes, "link") {
+            check_link(link)?;
+        }
         Ok(Block {
             rust_path,
             is_linked,

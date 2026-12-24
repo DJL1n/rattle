@@ -1,0 +1,9 @@
+# Copyright 2026 Open Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+
+files:
+  - {"path": "rattle/compiler/resolve/src/attributes.rt", "change": "edited", "why": "`check_link`: the forms of `#[link(..)]` that a block of foreign functions may have (#294)"}
+  - {"path": "rattle/compiler/resolve/src/collect/foreign.rt", "change": "edited", "why": "A block of C or Windows functions may have one `#[link(..)]` (#294)"}
+  - {"path": "rattle/compiler/resolve/src/error.rt", "change": "edited", "why": "`Feature::Link`: the refusal of any other `link` (#294)"}
+  - {"path": "rattle/compiler/resolve/tests/src/errors.rt", "change": "edited", "why": "Test `#[link(..)]` (#294)"}
+  - {"path": "rattle/compiler/backend/abi/ffi/README.md", "change": "edited", "why": "Say what `#[link(..)]` means (#294)"}

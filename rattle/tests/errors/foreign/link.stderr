@@ -1,0 +1,49 @@
+error: not supported yet: a `link` that says more than a library's `name` and the `kind` "dylib" or "raw-dylib"
+  --> link.rt:16:3
+   |
+16 | #[link(name = "four", kind = "static")]
+   |   ^^^^
+
+error: not supported yet: a `link` that says more than a library's `name` and the `kind` "dylib" or "raw-dylib"
+  --> link.rt:19:3
+   |
+19 | #[link(name = "five", modifiers = "+verbatim")]
+   |   ^^^^
+
+error: not supported yet: a `link` that says more than a library's `name` and the `kind` "dylib" or "raw-dylib"
+  --> link.rt:22:3
+   |
+22 | #[link(name = "six", name = "seven")]
+   |   ^^^^
+
+error: this attribute has the wrong form
+  --> link.rt:26:3
+   |
+26 | #[link(kind = "dylib")]
+   |   ^^^^
+
+error: this attribute has the wrong form
+  --> link.rt:29:3
+   |
+29 | #[link = "eight"]
+   |   ^^^^
+
+error: this attribute has the wrong form
+  --> link.rt:32:3
+   |
+32 | #[link(nine)]
+   |   ^^^^
+
+error: this attribute can't go here
+  --> link.rt:36:3
+   |
+36 | #[link(name = "ten")]
+   |   ^^^^
+
+error: this attribute can't go here
+  --> link.rt:39:3
+   |
+39 | #[link(name = "eleven")]
+   |   ^^^^
+
+found 8 errors

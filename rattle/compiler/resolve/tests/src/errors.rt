@@ -420,6 +420,12 @@ fn attributes() {
     assert_refused("fn f<#[cfg(test)] T>() {}", Error::UnknownAttribute);
     assert_refused("struct S(#[inline] u8);", Error::MisplacedAttribute);
     assert_refused("#[derive(Clone)] fn f() {}", Error::MisplacedAttribute);
+    assert_refused("#[link(name = \"a\")] fn f() {}", Error::MisplacedAttribute);
+    assert_accepted("#[link(name = \"a\", kind = \"dylib\")] unsafe extern \"C\" {}");
+    assert_refused(
+        "#[link(name = \"a\", kind = \"static\")] unsafe extern \"C\" {}",
+        Error::Unsupported(resolve::Feature::Link),
+    );
     assert_refused("#[total] const A: u8 = 1;", Error::MisplacedAttribute);
     assert_refused("#[never_panics] use core::mem;", Error::MisplacedAttribute);
     assert_refused("#[never_panics] struct S;", Error::MisplacedAttribute);

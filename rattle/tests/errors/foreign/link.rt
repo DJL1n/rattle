@@ -1,0 +1,40 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+// What `#[link(..)]` may say, and where. The first three blocks are right.
+
+#[link(name = "one")]
+unsafe extern "C" {}
+
+#[link(name = "two", kind = "raw-dylib")]
+unsafe extern "system" {}
+
+#[link(kind = "dylib", name = "three")]
+unsafe extern "win64" {}
+
+// It would have to be put into the program.
+#[link(name = "four", kind = "static")]
+unsafe extern "C" {}
+
+#[link(name = "five", modifiers = "+verbatim")]
+unsafe extern "C" {}
+
+#[link(name = "six", name = "seven")]
+unsafe extern "C" {}
+
+// No library.
+#[link(kind = "dylib")]
+unsafe extern "C" {}
+
+#[link = "eight"]
+unsafe extern "C" {}
+
+#[link(nine)]
+unsafe extern "C" {}
+
+// These blocks are of functions in no library.
+#[link(name = "ten")]
+unsafe extern "Rattle" {}
+
+#[link(name = "eleven")]
+fn not_a_block() {}
