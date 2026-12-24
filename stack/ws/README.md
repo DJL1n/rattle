@@ -93,14 +93,14 @@ while !input.is_empty() {
 | Holds of a message | up to `Limits::max_message` | up to `PieceLimits::max_piece` (16 KiB unless set; under 4 counts as 4), whatever the frame: one frame of a gigabyte comes in pieces too |
 | Limits | `Limits::max_frame`, `Limits::max_message` | `PieceLimits::max_frame`, `PieceLimits::max_message`, as `u64`; the same as `Limits` unless set |
 | A fault | no byte of the message was given | the pieces before it were given; the bytes of the failing call that were not are dropped |
-| The peer's close inside a message | `Event::Close`; the message is dropped | `Part::Cut` if a piece was given, else `Part::Close`; over a socket an `UnexpectedEof` error |
+| The peer's close inside a message | `Event::Close`; the message is dropped | `Part::Cut` if a piece was given (over a socket an `UnexpectedEof` error), else `Part::Close` |
 
 Both ways are one decoder, so the same bytes give the same error and the same close code, at the same byte, and however the bytes are cut the pieces of a message joined are the message that the other way gives. Pings, pongs and the close come as before, in their order on the wire, also between the pieces of a message, and are owed the same answers.
 
 - **Text.** Each text piece is valid UTF-8. The bytes of a character that a frame border, a read or the piece size cuts are held back (3 at most) and come with the next piece. A byte that cannot be valid is refused when it is read, and a message that ends inside a character at its last frame.
 - **Limits.** The limit on the whole message still holds, checked when a frame's header is read: it no longer bounds memory, only how much a peer may send as one message. Unless `with_pieces` raises them, the limits are the connection's `Limits`, so a program that only changes the call refuses exactly what it refused before.
 - **One way for a message.** A message belongs to the way that read its first byte. Whole messages and messages in pieces may follow one another on a connection; asking for a message the other way in its middle is `Error::Misuse` (over a socket `InvalidInput`), reads nothing and is not kept. Its close code is 1011, should the caller fail the connection for it.
-- **Stopping early.** `skip_message` gives up the message that is open: the rest of it is read, checked and dropped, and the next message can be read either way. Dropping the decoder, the connection or the socket owes nothing.
+- **Stopping early.** `skip_message` gives up the message that is open: the rest of it is read, checked and dropped, and the next message can be read either way. The reading still costs time, up to the limit on a message. Dropping the decoder, the connection or the socket owes nothing.
 - **Compressed messages are not in pieces yet** (part of [#1793](https://github.com/openrattleorg/rattle/issues/1793)). With `permessage-deflate`, a message that carries RSV1 is held until its last fragment under `Limits`, exactly as the whole way holds it, and comes as one piece with `last`, which may be larger than `max_piece`. `compress` inflates only a whole buffer; a decoder that works in pieces is [#1772](https://github.com/openrattleorg/rattle/issues/1772).
 
 ## The closing handshake
@@ -133,18 +133,20 @@ match accept(call.request, &[]) {
 
 `recv` gives data messages in order and answers what is owed on the way: a pong for each ping, the close that ends the handshake. It gives `None` once the peer's close is answered. A fault of the peer sends its close frame once and is an `InvalidData` error; a stream that ends before a close is `UnexpectedEof`. `close` sends ours and reads until the peer's, dropping messages that come in between (section 7.1.2). Timeouts are the stream's own: set them on `get_ref()`.
 
-`recv_piece` reads a message in pieces ([above](#a-message-in-pieces): they are not a message until the piece with `last`). It answers what `recv` answers and gives `None` only for a close between two messages. Inside a message, the peer's close (answered first) and the end of the stream are `UnexpectedEof` errors, a fault is `InvalidData`, and `recv` is an `InvalidInput` error that reads nothing and closes nothing. `skip_message` drops the rest of the message, and `close` does so by itself. An error of the stream, a timeout too, loses nothing: call again.
+`recv_piece` reads a message in pieces ([above](#a-message-in-pieces): they are not a message until the piece with `last`). It answers what `recv` answers. Once it has given a piece of a message it never gives `None` before the piece with `last`: the peer's close there (answered first) and the end of the stream are `UnexpectedEof` errors, a fault is `InvalidData`, and every call after such a close or fault is `UnexpectedEof` again until `skip_message` gives the message up. A close that comes before any piece of a message was given is the plain close, `None`. `recv` in the middle of a message in pieces is an `InvalidInput` error that reads nothing and closes nothing. `skip_message` drops the rest of the message, and `close` does so by itself. A read of the stream that fails, with a timeout too, loses nothing: make the same call again (the same one, since the call may have read the first bytes of the next message, which is then its to read).
 
 ```rust
 let mut socket = Socket::new(stream, Connection::server(limits).with_pieces(pieces), early);
 loop {
     match socket.recv_piece() {
         Ok(Some(piece)) => { out.write_all(piece.as_bytes())?; if piece.is_last() { commit(&mut out)? } }
-        Ok(None) => break,                              // closed between messages
+        Ok(None) => break,                              // closed, and no message was cut
         Err(error) => { discard(&mut out); return Err(error) }   // the message never ended
     }
 }
-``` The stream that `switching` hands over is a `Box<dyn http::response::Wire>`, so the same code serves `ws://` and, with the `https` crate, `wss://`.
+```
+
+The stream that `switching` hands over is a `Box<dyn http::response::Wire>`, so the same code serves `ws://` and, with the `https` crate, `wss://`.
 
 ## `permessage-deflate`
 

@@ -507,6 +507,35 @@ fn a_piece_that_waits_is_given_before_a_control_frame() {
         Part::Pong(b"q".to_vec()),
     ];
     assert_eq!(parts, expected);
+    // With a part of a character waiting: the whole characters go first,
+    // the ping next, and the character when it is whole.
+    let stream = [client(TEXT_MORE, b"a\xE2"), client(PING, b""), client(LAST, b"\x82\xAC")].concat();
+    let mut decoder = server(PIECE);
+    let mut parts = Vec::new();
+    let mut rest = &stream[..];
+    while !rest.is_empty() {
+        let (used, part) = decoder.feed_piece(rest).unwrap();
+        rest = &rest[used..];
+        parts.extend(part);
+    }
+    let expected = [
+        Part::Piece(Piece::Text { text: "a".into(), last: false }),
+        Part::Ping(Vec::new()),
+        Part::Piece(Piece::Text { text: "\u{20ac}".into(), last: true }),
+    ];
+    assert_eq!(parts, expected);
+}
+
+#[test]
+fn the_limit_is_on_each_message_and_starts_again_with_the_next() {
+    // Three messages of exactly the limit, one after another, the second in
+    // fragments: none is counted against the next, in either way.
+    let limits = Limits::new(10);
+    let stream = [client(BINARY, &[1; 10]), client(BINARY_MORE, &[2; 6]), client(LAST, &[2; 4]), client(BINARY, &[3; 10])].concat();
+    let events = vec![binary(&[1; 10]), binary(&[2; 10]), binary(&[3; 10])];
+    assert_eq!(whole(Decoder::new(Role::Server, limits), &[&stream]), (events.clone(), None));
+    let seen = in_pieces(Decoder::new(Role::Server, limits), &[&stream]);
+    assert_eq!((seen.events, seen.error), (events, None));
 }
 
 #[test]
@@ -695,12 +724,17 @@ enum Step {
     Bytes(Vec<u8>),
     /// The read fails with this kind, once: a timeout of the stream.
     Fails(ErrorKind),
+    /// From here on every write fails; the read goes on to the next step.
+    Stuck,
 }
 
 /// A stream that reads what its steps say and then ends, and keeps what is written.
 struct Script {
     steps: VecDeque<Step>,
     output: Vec<u8>,
+    /// Every write fails, as when the peer reads nothing and a timeout is
+    /// set (`Step::Stuck`).
+    stuck: bool,
 }
 
 impl Read for Script {
@@ -708,6 +742,10 @@ impl Read for Script {
         match self.steps.pop_front() {
             None => Ok(0),
             Some(Step::Fails(kind)) => Err(kind.into()),
+            Some(Step::Stuck) => {
+                self.stuck = true;
+                self.read(buf)
+            }
             Some(Step::Bytes(mut bytes)) => {
                 let n = bytes.len().min(buf.len());
                 buf[..n].copy_from_slice(&bytes[..n]);
@@ -722,6 +760,9 @@ impl Read for Script {
 
 impl Write for Script {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if self.stuck {
+            return Err(ErrorKind::TimedOut.into());
+        }
         self.output.write(buf)
     }
     fn flush(&mut self) -> std::io::Result<()> {
@@ -731,7 +772,7 @@ impl Write for Script {
 
 /// A server's socket over a stream that gives each of `reads` at one read.
 fn socket(reads: Vec<Step>) -> Socket<Script> {
-    let script = Script { steps: reads.into(), output: Vec::new() };
+    let script = Script { steps: reads.into(), output: Vec::new(), stuck: false };
     Socket::new(script, Connection::server(Limits::new(1 << 20)), Vec::new())
 }
 
@@ -766,7 +807,7 @@ fn recv_piece_holds_one_piece_whatever_the_stream_gives() {
     // One read gives a frame far larger than a piece: the pieces are of the
     // size that was asked for, and join to the frame.
     let data: Vec<u8> = (0..5000u32).map(|i| (i % 251) as u8).collect();
-    let script = Script { steps: vec![bytes(&[client(BINARY, &data)])].into(), output: Vec::new() };
+    let script = Script { steps: vec![bytes(&[client(BINARY, &data)])].into(), output: Vec::new(), stuck: false };
     let limits = Limits::new(1 << 20);
     let connection = Connection::server(limits).with_pieces(piece_limits(1000, limits));
     let mut socket = Socket::new(script, connection, Vec::new());
@@ -794,6 +835,15 @@ fn recv_in_the_middle_of_a_message_in_pieces_is_refused_and_harmless() {
     // The next message may be read whole.
     assert_eq!(socket.recv().unwrap(), Some(Message::Binary(b"whole".to_vec())));
     assert!(socket.into_inner().output.is_empty());
+    // The other way round: `recv` began a message and the stream timed
+    // out. `recv_piece` is refused the same way, and `recv` still gets it.
+    let frame = client(BINARY, b"whole");
+    let mut socket = self::socket(vec![Step::Bytes(frame[..8].to_vec()), Step::Fails(ErrorKind::TimedOut), Step::Bytes(frame[8..].to_vec())]);
+    assert_eq!(socket.recv().unwrap_err().kind(), ErrorKind::TimedOut);
+    assert_eq!(socket.recv_piece().unwrap_err().kind(), ErrorKind::InvalidInput);
+    assert_eq!(socket.state(), State::Open);
+    assert_eq!(socket.recv().unwrap(), Some(Message::Binary(b"whole".to_vec())));
+    assert!(socket.into_inner().output.is_empty());
 }
 
 #[test]
@@ -803,19 +853,32 @@ fn a_message_that_never_ends_is_an_error_over_a_socket_and_never_none() {
     assert_eq!(cut.recv_piece().unwrap(), binary_piece(b"abc", false));
     assert_eq!(cut.recv_piece().unwrap_err().kind(), ErrorKind::UnexpectedEof);
     // The peer closes inside the message: the close is answered, and it is
-    // an error once; after it the socket is closed.
+    // an error, also when asked again, until the message is given up.
     let mut closed = socket(vec![bytes(&[client(BINARY_MORE, b"abc")]), bytes(&[client(CLOSE, b"\x03\xE8")])]);
     assert_eq!(closed.recv_piece().unwrap(), binary_piece(b"abc", false));
     assert_eq!(closed.recv_piece().unwrap_err().kind(), ErrorKind::UnexpectedEof);
     assert_eq!(closed.state(), State::Closed);
+    assert_eq!(closed.recv_piece().unwrap_err().kind(), ErrorKind::UnexpectedEof);
+    closed.skip_message();
     assert_eq!(closed.recv_piece().unwrap(), None);
     assert_eq!(closed.into_inner().output, unmasked(CLOSE, b"\x03\xE8"));
-    // A fault late in the message: `InvalidData`, and its close frame goes out.
+    // The answer to that close cannot be written: the caller still hears
+    // of the cut, not of the write, and never a clean end.
+    let mut stuck = socket(vec![bytes(&[client(BINARY_MORE, b"abc")]), Step::Stuck, bytes(&[client(CLOSE, b"")])]);
+    assert_eq!(stuck.recv_piece().unwrap(), binary_piece(b"abc", false));
+    assert_eq!(stuck.recv_piece().unwrap_err().kind(), ErrorKind::UnexpectedEof);
+    assert_eq!(stuck.recv_piece().unwrap_err().kind(), ErrorKind::UnexpectedEof);
+    // A fault late in the message: `InvalidData`, and its close frame goes
+    // out; asked again, it is still not a clean end.
     let mut faulty = socket(vec![bytes(&[client(TEXT_MORE, b"abc")]), bytes(&[client(LAST, b"\xFF")])]);
     assert_eq!(faulty.recv_piece().unwrap(), Some(Piece::Text { text: "abc".into(), last: false }));
     assert_eq!(faulty.recv_piece().unwrap_err().kind(), ErrorKind::InvalidData);
     assert_eq!(faulty.state(), State::Closed);
+    assert_eq!(faulty.recv_piece().unwrap_err().kind(), ErrorKind::UnexpectedEof);
     assert_eq!(faulty.into_inner().output, unmasked(CLOSE, b"\x03\xEFinvalid UTF-8 in a text message"));
+    // A close before any piece of a message was given is the plain close.
+    let mut early = socket(vec![bytes(&[client(BINARY_MORE, b""), client(CLOSE, b"")])]);
+    assert_eq!(early.recv_piece().unwrap(), None);
 }
 
 #[test]

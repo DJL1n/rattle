@@ -18,14 +18,16 @@
 //! `recv_piece` reads a message in pieces, for one that should not be held
 //! whole. **Its pieces are not a message until one with `last` has come: an
 //! error after the first pieces means the message never was.** It answers
-//! what `recv` answers; it gives `None` only for a close between messages,
-//! and a close or an end of the stream inside a message is an
-//! `UnexpectedEof` error; `recv` in the middle of such a message is an
-//! `InvalidInput` error that reads nothing and closes nothing;
-//! `skip_message` drops the rest of it, and `close` does that by itself. An
-//! error of the stream, a timeout too, leaves everything as it was, so the
-//! call can be made again; the socket never holds more than one piece and
-//! one read of the stream.
+//! what `recv` answers; once a piece of a message was given it never gives
+//! `None` before the piece with `last`: the peer's close there, the end of
+//! the stream, and every call after either or after a fault is an
+//! `UnexpectedEof` error, until `skip_message` gives the message up; `recv`
+//! in the middle of such a message is an `InvalidInput` error that reads
+//! nothing and closes nothing; `skip_message` drops the rest of it, and
+//! `close` does that by itself. A read of the stream that fails, with a
+//! timeout too, leaves everything as it was, so the same call can be made
+//! again; the socket never holds more than one piece and one read of the
+//! stream.
 
 use crate::close::{CloseCode, Error};
 use crate::connection::{Connection, State};
@@ -39,13 +41,15 @@ pub struct Socket<S: Read + Write> {
     connection: Connection,
     /// Bytes read and not yet given to the connection.
     buffer: Vec<u8>,
+    /// Whether `recv_piece` gave a piece of a message and not yet its last.
+    unfinished: bool,
 }
 
 impl<S: Read + Write> Socket<S> {
     /// A socket over `stream`, whose handshake is done. `early` are bytes
     /// read past the handshake: the first of the frames.
     pub fn new(stream: S, connection: Connection, early: Vec<u8>) -> Socket<S> {
-        Socket { stream, connection, buffer: early }
+        Socket { stream, connection, buffer: early, unfinished: false }
     }
 
     /// The stream, to set its timeouts, say.
@@ -108,18 +112,27 @@ impl<S: Read + Write> Socket<S> {
     /// Waits for the next piece of a data message, at most
     /// `PieceLimits::max_piece` bytes (`Connection::with_pieces`), and
     /// answers pings and the close on the way as `recv` does. `None` when
-    /// the peer has closed between two messages and our answer is sent, or
-    /// when the connection was closed before. Inside a message there is no
-    /// `None`: the peer's close there is answered and is an `UnexpectedEof`
-    /// error, as is the end of the stream; a fault of the peer is
-    /// `InvalidData`, as for `recv`. Whole messages and messages in pieces
-    /// may follow one another on a connection, but not inside one message:
-    /// see `recv` and `skip_message`.
+    /// the peer has closed and our answer is sent, or when the connection
+    /// was closed before, and no message was cut by it. After a piece that
+    /// is not the last there is no `None`: the peer's close there is
+    /// answered and is an `UnexpectedEof` error, as is the end of the
+    /// stream, and a fault of the peer is `InvalidData`, as for `recv`;
+    /// every call after such a close or fault is `UnexpectedEof` again,
+    /// until `skip_message` gives the message up. Whole messages and
+    /// messages in pieces may follow one another on a connection, but not
+    /// inside one message: see `recv` and `skip_message`. A call that gave
+    /// nothing (a timeout of the stream) may have read the first bytes of
+    /// a message, which is then this way's: make the same call again.
     ///
     /// Part of #1793: a compressed message comes as one piece (`decode`).
     pub fn recv_piece(&mut self) -> io::Result<Option<Piece>> {
         loop {
             if matches!(self.connection.state(), State::Closed | State::CloseReceived) {
+                // A message whose pieces were given and that never ended
+                // is never passed off as a clean end.
+                if self.unfinished {
+                    return Err(io::Error::new(ErrorKind::UnexpectedEof, "the connection closed in the middle of a message"));
+                }
                 return Ok(None);
             }
             let (used, part) = match self.connection.receive_piece(&self.buffer) {
@@ -128,13 +141,21 @@ impl<S: Read + Write> Socket<S> {
             };
             self.buffer.drain(..used);
             match part {
-                Some(Part::Piece(piece)) => return Ok(Some(piece)),
+                Some(Part::Piece(piece)) => {
+                    self.unfinished = !piece.is_last();
+                    return Ok(Some(piece));
+                }
+                Some(Part::Cut(close)) => {
+                    // The answer is owed, but the cut is what the caller
+                    // must hear of, also when the answer cannot be written.
+                    if let Some(frame) = self.connection.answer_part(&Part::Cut(close)) {
+                        let _ = self.write(&frame);
+                    }
+                    return Err(io::Error::new(ErrorKind::UnexpectedEof, "the peer closed in the middle of a message"));
+                }
                 Some(part) => {
                     if let Some(frame) = self.connection.answer_part(&part) {
                         self.write(&frame)?;
-                    }
-                    if matches!(part, Part::Cut(_)) {
-                        return Err(io::Error::new(ErrorKind::UnexpectedEof, "the peer closed in the middle of a message"));
                     }
                 }
                 None => self.fill()?,
@@ -144,16 +165,23 @@ impl<S: Read + Write> Socket<S> {
 
     /// Gives up the message that is being read: the calls that follow read
     /// the rest of it and drop it, and `recv` or `recv_piece` then gives the
-    /// next message. Between messages this does nothing.
+    /// next message. Between messages this does nothing. The rest is still
+    /// read, up to the limit on a message: to be rid of a peer at once,
+    /// drop the socket.
     pub fn skip_message(&mut self) {
         self.connection.skip_message();
+        self.unfinished = false;
     }
 
     /// Starts the closing handshake with `code` and `reason`, and reads
     /// until the peer's close comes. Nothing more is sent or given after it.
-    /// A message that was being read is given up.
+    /// A message that was being read in pieces is given up.
     pub fn close(&mut self, code: CloseCode, reason: &str) -> io::Result<()> {
-        self.connection.skip_message();
+        // A message in pieces is open if reading nothing the other way is
+        // refused: it is dropped with what else comes before the close.
+        if let Err(Error::Misuse(_)) = self.connection.receive(&[]) {
+            self.skip_message();
+        }
         if self.connection.state() == State::Open {
             let frame = self.connection.close(code, reason).map_err(refused)?;
             self.write(&frame)?;

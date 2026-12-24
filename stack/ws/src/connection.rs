@@ -113,7 +113,9 @@ impl Connection {
     }
 
     /// Reads bytes of the peer; see `Decoder::feed`. Call `answer` with each
-    /// event, and `fail` with an error.
+    /// event, and `fail` with an error. `Error::Misuse` (the message in
+    /// progress was begun with `receive_piece`) need not fail the
+    /// connection: nothing was read.
     pub fn receive(&mut self, input: &[u8]) -> Result<(usize, Option<Event>), Error> {
         if self.failed {
             return Err(Error::Protocol("the connection has failed"));

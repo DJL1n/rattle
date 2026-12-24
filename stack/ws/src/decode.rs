@@ -394,7 +394,10 @@ impl Decoder {
     /// has not given are dropped then.
     ///
     /// `Error::Misuse` if the message in progress was begun with `feed`:
-    /// nothing is read, and the error is not kept.
+    /// nothing is read, and the error is not kept. A message is begun by
+    /// the call that reads its first byte, which may be a call that gave
+    /// nothing; so after a call that gave nothing, make the same call
+    /// again, or `skip_message`.
     ///
     /// Part of #1793: a compressed message comes as one piece with `last`,
     /// held until then under `Limits` (see `PieceLimits`).
@@ -416,7 +419,8 @@ impl Decoder {
     /// its UTF-8 are checked as before, so a fault in it still fails the
     /// connection; a compressed one is not inflated. After this either way
     /// may be called, and a close that comes before the message ends is a
-    /// `Part::Close`. Between messages this does nothing.
+    /// `Part::Close`. Between messages this does nothing. Skipping is not
+    /// free: the rest is still read, up to the limit on a message.
     pub fn skip_message(&mut self) {
         if self.way.is_some() {
             self.skipping = true;
