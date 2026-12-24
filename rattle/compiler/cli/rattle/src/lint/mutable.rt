@@ -6,7 +6,7 @@
 
 use super::levels::Lint;
 use super::page::Page;
-use super::tokens::{Tokens, is_name};
+use super::tokens::{Tokens, bare, is_name};
 use super::{Finding, may_be_variable, span_of};
 
 #[never_panics]
@@ -139,9 +139,4 @@ fn takes_shared(method: &str) -> bool {
         method,
         "as_bytes" | "as_str" | "clone" | "is_empty" | "iter" | "len" | "to_owned" | "to_string" | "to_vec"
     )
-}
-
-#[never_panics]
-fn bare(text: &str) -> &str {
-    text.strip_prefix("r#").unwrap_or(text)
 }

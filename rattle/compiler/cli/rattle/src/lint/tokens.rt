@@ -100,6 +100,12 @@ impl<'a> Tokens<'a> {
     }
 }
 
+/// The name without the `r#` that keeps it from being a keyword.
+#[never_panics]
+pub fn bare(text: &str) -> &str {
+    text.strip_prefix("r#").unwrap_or(text)
+}
+
 /// A keyword counts too, but not a literal.
 #[never_panics]
 pub fn is_name(text: &str) -> bool {

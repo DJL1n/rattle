@@ -30,7 +30,7 @@ use syntax::{
     AnyNode, Attribute, Form, Function, Ident, Item, ItemKind, List, Parameter, PatternKind,
     Scratch, TokenKind, Visibility,
 };
-use tokens::Tokens;
+use tokens::{Tokens, bare};
 
 #[derive(Drop)]
 struct Finding {
@@ -237,7 +237,7 @@ fn add_unused_variables(
         let Some(written) = source.get(start_of(span)..end_of(span)) else {
             continue;
         };
-        let name = written.strip_prefix("r#").unwrap_or(written);
+        let name = bare(written);
         if may_be_variable(name)
             && page.has_at(name, start_of(span))
             && page.count_in(name, item.span()) == 1
