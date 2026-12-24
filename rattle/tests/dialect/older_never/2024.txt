@@ -11,7 +11,7 @@ with a number u8
 written u16
 async block !
 async statement !
-caught !
+safe to unwind !
 ["!", "()", "u8"] 3
 variable !
 in a pair !

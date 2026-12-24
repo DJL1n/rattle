@@ -69,11 +69,9 @@ fn beside_a_number(names: &mut Vec<&'static str>) -> u8 {
     }
 }
 
-fn catch<T: Any>(run: impl FnOnce() -> T + std::panic::UnwindSafe) -> &'static str {
-    match std::panic::catch_unwind(run) {
-        Ok(_) => "no panic",
-        Err(_) => type_name::<T>(),
-    }
+/// The bound that catch_unwind asks for says nothing about the result.
+fn result_of_safe<T: Any>(_: &(impl FnOnce() -> T + std::panic::UnwindSafe)) -> &'static str {
+    type_name::<T>()
 }
 
 macro_rules! stops {
@@ -83,8 +81,6 @@ macro_rules! stops {
 }
 
 fn main() {
-    std::panic::set_hook(Box::new(|_| {}));
-
     println!("panic {}", result_of(&|| panic!("one")));
     println!("block {}", result_of(&|| { panic!("two") }));
     println!(
@@ -117,7 +113,7 @@ fn main() {
             panic!("three");
         })
     );
-    println!("caught {}", catch(|| panic!("four")));
+    println!("safe to unwind {}", result_of_safe(&|| panic!("four")));
 
     let mut names = Vec::new();
     beside_a_return(&mut names);
