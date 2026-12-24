@@ -40,9 +40,10 @@ steps:
                           linker; foreign code that the crate calls has to be linked beside it
   interpret MIR...        interpret the crate's main, print its output and write how it ended
   expand ROOT             write what the crate's macros write outside its bodies, for a reader
-  lint ROOT               warn about variables and private items that the crate never uses, print the
-                          warnings and write them too; `#[allow(..)]`, `#[deny(..)]` and the like
-                          set each lint, and a denied one fails the step
+  lint ROOT               warn about variables and private items that the crate never uses and about
+                          its uses of its deprecated items, print the warnings and write them too;
+                          `#[allow(..)]`, `#[deny(..)]` and the like set each lint, and a denied one
+                          fails the step
   logic                   check the logic into a folder, for the steps below
   contracts ROOT          check the crate's specs/, and write what other crates' proofs rely on
   theorem ROOT            check the crate's proofs/ and any --spec, and write its theorem
@@ -73,7 +74,8 @@ options:
                             `.rt` files, as it does in `.rs` files and always in build; a step that
                             makes or checks a proof refuses it
   --edition CRATE/YEAR      the edition of that crate's `.rs` files; an older one
-                            changes captures, temporaries, the prelude and `into_iter`
+                            changes captures, temporaries, the prelude, `into_iter`,
+                            `panic!`, what macros match, and the paths of 2015
   --env CRATE/NAME=VALUE    what `env!(\"NAME\")` gives in that crate
   --interface FILE          the interface of a dependency
   --codegen-interface FILE  the codegen interface of a dependency
@@ -169,11 +171,11 @@ mir, bodies, expand, test-list, and object with --baseline or -O3), and of link:
   --target NAME     x86_64-linux (default), or x86_64-windows, for which a file NAME.windows.rt
                     takes the place of NAME.rt where both are there. A step that makes or checks
                     a proof refuses it, since nothing models Windows yet. build takes it only in a
-                    rattle that runs on Windows, with --unproved and --baseline, and says that no proof
-                    covers the program. `link` takes it only through the program `link_windows`
-                    (compiler/cli/link_windows), which writes a PE executable with no theorem. With
-                    an `--image` it is a DLL, whose functions the program calls in C's convention.
-                    The other programs refuse the target. For object -O3 it only makes
+                    rattle that runs on Windows, with --unproved and either --baseline or -O3, and says
+                    that no proof covers the program. `link` takes it only through the program
+                    `link_windows` (compiler/cli/link_windows), which writes a PE executable with no
+                    theorem. With an `--image` it is a DLL, whose functions the program calls in C's
+                    convention. The other programs refuse the target. For object -O3 it only makes
                     the optimizing generator keep nothing below the stack pointer, since Windows
                     has no red zone; the bodies it reads are those of `bodies --target x86_64-windows`
 
@@ -663,17 +665,17 @@ impl<'a> Arguments<'a> {
     }
 
     /// `build` makes a Windows program only with `--unproved` (which `check_unproved` has seen), in a `rattle` that
-    /// runs on Windows, and with the one generator that makes code for Windows. A program with a verdict never
-    /// links for Windows, and the others write ELF files.
+    /// runs on Windows, and with `--baseline` or `-O3`, the two levels that make code for Windows. A program with a
+    /// verdict never links for Windows, and the others write ELF files.
     fn check_windows_build(&self, links_windows: bool) -> Result<(), String> {
         if !links_windows {
             return Err(String::from(
                 "error: `build --target x86_64-windows` is done only by a `rattle` that runs on Windows. Here `object --baseline --target x86_64-windows` compiles a crate, and the program `link_windows` (compiler/cli/link_windows) links them",
             ));
         }
-        if !matches!(self.level(), Level::Baseline) {
+        if !matches!(self.level(), Level::Baseline | Level::O3) {
             return Err(String::from(
-                "error: `build --target x86_64-windows` takes `--baseline`, the one generator that makes code for Windows yet",
+                "error: `build --target x86_64-windows` takes `--baseline` or `-O3`, since a dev build makes no code for Windows yet",
             ));
         }
         if self.is_incremental {
@@ -772,7 +774,12 @@ impl<'a> Arguments<'a> {
     /// Whether to tell of each function that a pass gave up on. A default build doesn't, and nor
     /// does the library's, which every user's first build runs.
     pub fn wants_notes(&self) -> bool {
-        let is_library = has_name(&self.library_crates, self.crate_name);
+        self.wants_notes_of(self.crate_name)
+    }
+
+    /// The same for one crate of a `build`.
+    pub fn wants_notes_of(&self, crate_name: &str) -> bool {
+        let is_library = has_name(&self.library_crates, crate_name);
         self.asks_for_notes || matches!(self.level(), Level::O3) && !is_library
     }
 
