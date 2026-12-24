@@ -22,7 +22,6 @@ use crate::imports::{Imported, Loaded};
 use crate::modules::{Asked, Module};
 use crate::passes::Claims;
 use crate::passes::markers::Markers;
-use crate::platform::Platform;
 use crate::query::{Building, Key, Passes, Value};
 use crate::scope::are_shared;
 use crate::scope::reals::Reals;
@@ -52,8 +51,6 @@ pub struct Session {
     /// See [`Session::start_from`].
     pub(crate) loaded: Option<Loaded>,
     pub(crate) configuration: Configuration,
-    /// See [`Session::set_platform`].
-    pub(crate) platform: Platform,
     pub(crate) may_be_library: bool,
 
     /// The modules edited since the crate last resolved, or `None` if all of it has to resolve again.
@@ -152,7 +149,6 @@ impl Session {
             },
             loaded: None,
             configuration: Configuration::without_features(tests),
-            platform: Platform::Linux,
             may_be_library: true,
             edited: None,
             batches,

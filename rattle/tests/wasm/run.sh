@@ -21,7 +21,7 @@ mkdir -p "$writes" "$native"
 
 echo "The sources that are generated"
 [ -x build/cargo/release/antt ] ||
-  build_antt --config profile.release.lto=false --config profile.release.codegen-units=16
+  build_antt antt --config profile.release.lto=false --config profile.release.codegen-units=16
 generate_sources
 
 echo "The program that writes modules"
