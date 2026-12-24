@@ -210,9 +210,23 @@ CONTROLS = [
     ("scripts/rattle_refs.py", "if link.startswith(FOLDERS) and not tree.has(link):", "if link.startswith(FOLDERS) and link not in tree.files:",
      "test_rattle_refs", ("test_antt_a_link_to_nothing", "test_bootstrap_a_link_to_nothing")),
     # A label of a package that is gone is passed over like one of Bazel's own.
-    ("scripts/rattle_refs.py", "if folder in computed:", "if folder in computed or folder not in packages:",
+    ("scripts/rattle_refs.py", "if any(p.fullmatch(name) for p in computed.get(folder, ())):",
+     "if any(p.fullmatch(name) for p in computed.get(folder, ())) or folder not in packages:",
      "test_rattle_refs", ("test_compiler_a_label_of_a_package_that_is_gone", "test_examples_a_label_of_nothing",
                           "test_manifests_a_label_in_the_top_build_file")),
+    # One computed name excuses every label in its package, including ones it could never make.
+    ("scripts/rattle_refs.py", "if any(p.fullmatch(name) for p in computed.get(folder, ())):",
+     "if folder in computed:",
+     "test_rattle_refs", ("test_a_computed_name_does_not_excuse_an_unrelated_label_in_its_package",
+                          "test_a_computed_name_does_not_excuse_a_missing_file_in_its_package",
+                          "test_only_the_names_the_computed_expression_can_make_are_skipped",
+                          "test_a_derived_target_outside_a_computed_pattern_is_refused")),
+    # A derived target of a computed name is refused, though its rule makes it.
+    ("scripts/rattle_refs.py",
+     "                    and (name[:-len(end)] in names or any(p.fullmatch(name[:-len(end)]) for p in patterns))",
+     "                    and name[:-len(end)] in names",
+     "test_rattle_refs", ("test_a_derived_target_of_a_computed_name_is_skipped",
+                          "test_a_derived_target_outside_a_computed_pattern_is_refused")),
     # Only .rt modules are looked up, so the logic and the lemmas can lose a file.
     ("scripts/rattle_refs.py", 'if end not in (".rt", ".antt") or', 'if end not in (".rt",) or',
      "test_rattle_refs", ("test_compiler_a_lemma_module_in_neither_folder", "test_logic_a_module_whose_file_is_gone")),
