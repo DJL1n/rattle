@@ -60,8 +60,8 @@
 # found by its name; a run on a tag looks among that tag's own entries before
 # main's; anyone who may push a tag can put an entry there; and an entry is
 # never replaced. So a cache can hold a compiler that nobody built from these
-# sources. Its key leaves out antt/ as well, which is linked into the
-# compiler.
+# sources. The cache key names the inputs but gives no record of an upload
+# from the two independent source builds.
 #
 # Use a scheduled or manual run of this commit's bootstrap.yml. A pull
 # request run can be listed at its head commit while running the workflow
@@ -146,7 +146,7 @@ jobs:
         run: |
           set -o pipefail
           fail() { echo "::error::$*"; exit 1; }
-          again="Start a new run of bootstrap.yml on $TAG (tools/install/README.md, Making a release), then run this workflow again."
+          again="Run gh workflow run bootstrap.yml --ref $TAG -f from=source, wait for it to pass, then run this workflow again."
           api=repos/$GH_REPO/actions
           # Filter on the server before paging. A re-run can reuse artifacts
           # from an earlier attempt, including the input to stage 2.
@@ -154,20 +154,34 @@ jobs:
             gh api --paginate "$api/workflows/bootstrap.yml/runs?head_sha=$GITHUB_SHA&event=$event&status=success&per_page=100" \
               --jq ".workflow_runs[] | select(.head_sha == \"$GITHUB_SHA\" and .event == \"$event\" and .conclusion == \"success\" and .run_attempt == 1) | .id" || exit 1
           done) || fail "Could not list runs of bootstrap.yml at $GITHUB_SHA. Retry this workflow."
-          run=$(sort -n <<< "$runs" | tail -n 1)
-          [[ $run =~ ^[0-9]+$ ]] ||
-            fail "No scheduled or manual bootstrap.yml run passed on its first attempt at $GITHUB_SHA. Wait for a run in progress, or start a new one. $again"
-
-          # Use the ID and digest that the build job itself recorded. The
-          # same name can refer to a different upload later in the same run.
-          record=$(gh api --paginate "$api/runs/$run/attempts/1/jobs?per_page=100" \
-            --jq '.jobs[] | select(.name == "stages 2 to 5" and .conclusion == "success") | .steps[] | select(.conclusion == "success" and (.name | startswith("Compiler artifact "))) | .name') ||
-            fail "Could not read the jobs of bootstrap.yml run $run. Retry this workflow."
+          # A manual run with from=last can succeed without building anything.
+          # Skip only that job. A source build with a bad record must stop here.
+          ordered=$(sort -nru <<< "$runs")
+          run=
           pattern='^Compiler artifact ([0-9]+) ([0-9a-f]{64})$'
-          [[ $record =~ $pattern ]] ||
-            fail "Expected one compiler artifact ID and SHA-256 from stages 2 to 5 in run $run. $again"
-          id=${BASH_REMATCH[1]}
-          digest=${BASH_REMATCH[2]}
+          while IFS= read -r candidate; do
+            [ -n "$candidate" ] || continue
+            [[ $candidate =~ ^[0-9]+$ ]] || fail "Invalid bootstrap.yml run ID."
+            record=$(gh api --paginate "$api/runs/$candidate/attempts/1/jobs?per_page=100" \
+              --jq '.jobs[] | select(.conclusion == "success") |
+                if .name == "with the last compiler" then "last"
+                elif .name == "stages 2 to 5" then
+                  [.steps[] | select(.conclusion == "success" and (.name | startswith("Compiler artifact "))) | .name]
+                  | if length == 1 then .[0] else "invalid" end
+                else empty end') ||
+              fail "Could not read the jobs of bootstrap.yml run $candidate. Retry this workflow."
+            [ "$record" != last ] || continue
+            [[ $record =~ $pattern ]] ||
+              fail "Expected one compiler artifact ID and SHA-256 from stages 2 to 5 in run $candidate. $again"
+            id=${BASH_REMATCH[1]}
+            digest=${BASH_REMATCH[2]}
+            run=$candidate
+            break
+          done <<< "$ordered"
+          [ -n "$run" ] ||
+            fail "No scheduled or manual bootstrap.yml run passed on its first attempt from source at $GITHUB_SHA. $again"
+
+          # The same name can refer to a different upload later in the run.
           name=rattle-$GITHUB_SHA
           listed=$(gh api --paginate "$api/runs/$run/artifacts?per_page=100" \
             --jq ".artifacts[] | select(.name == \"$name\") | \"\(.id) \(.expired)\"") ||
@@ -175,7 +189,7 @@ jobs:
           case $listed in
             "$id false") ;;
             "$id true") fail "Artifact $id ($name) of run $run has expired. $again" ;;
-            "") fail "Run $run has no artifact $name. GitHub keeps it for 30 days. $again" ;;
+            "") fail "Run $run has no artifact $name. The requested retention is 90 days. $again" ;;
             *) fail "Run $run does not have exactly one $name with the build job's ID $id. Check its uploads before starting another run." ;;
           esac
 
