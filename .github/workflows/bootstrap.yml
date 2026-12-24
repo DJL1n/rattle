@@ -123,7 +123,7 @@ jobs:
         with:
           name: rattle-${{ github.sha }}${{ matrix.suffix }}
           path: ${{ matrix.folder }}/rattle/build/rattle
-          # stack/rattle-compiler.sh names one of these for the pull requests' tests
+          # .github/rattle-compiler.json names one of these for the pull requests' tests
           retention-days: 90
       # The proof workflows take their compiler from the cache, and none of them
       # can build the first one (#640, #1214). Path and key are the ones they

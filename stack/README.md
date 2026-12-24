@@ -115,7 +115,7 @@ A change to the crates' sources is a new `version`. Their tests are `test.sh`'s:
 stack/test.sh              # build the stack and run every crate's tests
 stack/test.sh ui-state     # build the stack and run only ui-state tests
 stack/controls.py          # negative controls: each planted bug must fail its named test
-stack/rattle-compiler.sh NEW_FOLDER  # get the Rattle compiler that CI uses (x86-64 Linux, gh with a login)
+python3 -B .github/scripts/rattle_compiler.py fetch NEW_FOLDER  # get the Rattle compiler that CI uses, as NEW_FOLDER/package (x86-64 Linux, gh with a login)
 stack/rattle.sh /absolute/path/to/package  # build and test with the Rattle compiler
 stack\test.ps1 [CRATE...]  # test.sh on Windows, in PowerShell (see below)
 python3 -B stack/app/test.py  # a browser test; stack/chrome.py drives headless Chrome for each

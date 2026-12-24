@@ -11,7 +11,7 @@
 # PACKAGE is a folder with rattle (the compiler) and std/ (the standard library, built: core.rti,
 # core.rtc, core.rtg and core.rts for each of its seven crates): rattle-std.sh makes one from a compiler. Nothing is
 # proved: every build is --unproved, so run this in a sandbox and trust no result as a theorem. No Bazel and no network.
-# rattle-compiler.sh gets the compiler that CI uses, and calls rattle-std.sh.
+# .github/scripts/rattle_compiler.py fetch gets the compiler that CI uses, and calls rattle-std.sh.
 # STACK_OUT names the folder for the outputs (default: a new one). STACK_JOBS (a positive integer, default 4) is how many
 # crates run their tests side by side, STACK_TEST_TIMEOUT (default 60) the seconds that one test may take.
 #

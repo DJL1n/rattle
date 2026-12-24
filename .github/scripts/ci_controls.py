@@ -34,7 +34,35 @@ CLOSED = "workflows/pr-closed.yml"
 SWEEP = "workflows/ci-sweep.yml"
 S = "scripts/ci_slots.py"
 
+RC = "scripts/rattle_compiler.py"
+
 CONTROLS = [
+    # A pull request's own upload, named like main's, is taken for the compiler.
+    (RC, 'and run.get("head_branch") == "main"', 'and run.get("head_branch")',
+     "test_rattle_compiler", "test_only_an_artifact_of_a_run_on_main_of_this_repository_counts"),
+    (RC, ' and run.get("head_repository_id") == run.get("repository_id")):', "):",
+     "test_rattle_compiler", "test_only_an_artifact_of_a_run_on_main_of_this_repository_counts"),
+    # Any bytes that came down are run.
+    (RC, "if found != sha256:", "if not found:",
+     "test_rattle_compiler", "test_other_bytes_than_the_named_ones_are_refused_before_anything_runs"),
+    # A machine with no compiler of its own gets another system's.
+    (RC, 'if (row["system"], row["machine"]) == (system, machine):', 'if row["system"] == system:',
+     "test_rattle_compiler", "test_a_system_with_no_compiler_is_an_error_and_never_another_compiler"),
+    # A row that still waits is asked of every merge.
+    (RC, ' for row in data.get("targets", []) if row.get("state") == "required"]', ' for row in data.get("targets", [])]',
+     "test_rattle_compiler", ("test_the_matrix_is_the_required_rows", "test_one_row_is_always_required")),
+    # A required row may ask for a runner that no merge should wait for.
+    (RC, 'if row.get("runner") not in data.get("merges_wait_for", []):', 'if not row.get("runner"):',
+     "test_rattle_compiler", "test_a_required_row_has_a_compiler_and_a_runner_that_merges_wait_for"),
+    # A workflow takes a compiler its own way, and nothing says so.
+    (RC, "if path not in listed:", "if not found:",
+     "test_rattle_compiler", "test_a_workflow_that_takes_a_compiler_by_itself_is_refused"),
+    # The job gets its compiler some other way than the one script.
+    (ANTT, 'run: python3 -B .github/scripts/rattle_compiler.py fetch "$RUNNER_TEMP/rattle"', 'run: stack/fetch.sh "$RUNNER_TEMP/rattle"',
+     "test_rattle_compiler", "test_the_job_gets_its_compiler_here_and_nowhere_else"),
+    # A pull request that moves the pin does not try the new compiler on the stack.
+    (ANTT, "|\\.github/rattle-compiler\\.json$)')", ")')",
+     "test_stack_scope", "test_a_stack_change_must_build_and_pass_with_rattle_before_it_merges"),
     # A changed row counts as an added one, so a landing keeps the old and the new text of it.
     ("scripts/keep_both.py", "if sides[BASE] is None or sides[BASE]:", "if sides[BASE] is None:",
      "test_keep_both", ("test_an_edit_of_the_same_row_is_left_as_a_conflict", "test_one_edit_among_additions_leaves_all_of_it",

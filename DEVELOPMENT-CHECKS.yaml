@@ -36,6 +36,7 @@ scripts:
   platform_lanes.py: Decides whether a pull request builds the Linux arm64 and Windows lanes (main always does).
   pr_box.py: Holds a pull request, and every long CI job, until its description has the line tools/check.py prints.
   project_yaml.py: Keeps the project YAML templates, their samples and antt's copy in step.
+  rattle_compiler.py: Gets the pinned Rattle compiler for a runner's system, names the systems the stack is built for with it, and checks .github/rattle-compiler.json.
   rattle_refs.py: Fails a link, mount, Bazel label or module in Rattle's build files that names nothing in the tree.
   redtest_checklist.py: Writes or checks REDTEST-CHECKLIST.yaml.
   same_bytes.py: Compares the compilers that two bootstraps of one commit made, for the weekly build from source.

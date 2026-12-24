@@ -76,6 +76,7 @@ def repo_steps(base, upstream):
         Step("names follow Rust", script("naming.py", "--check")),
         Step("workflow time limits", script("workflow_limits.py", "--check")),
         Step("CI budget", script("ci_slots.py", "check")),
+        Step("the Rattle compiler of the runners", script("rattle_compiler.py", "check")),
         Step("project YAML templates", script("project_yaml.py", "--check")),
         Step("page assets", script("site_assets.py", "--check")),
         Step("page FAQ", script("site_faq.py")),
