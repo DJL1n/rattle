@@ -249,7 +249,7 @@ def how_far(project, result):
     if result["end"] == "passed":
         return "passed"
     step = " ".join(["bazel", *project["steps"][result["passed"]]])
-    return ("out of time in " if result["end"] == "slow" else "failed in ") + chr(96) + step + chr(96)
+    return ("out of time in " if result["end"] == "slow" else "failed in ") + f"`{step}`"
 
 
 def say(data, results, new):
@@ -274,7 +274,7 @@ def say(data, results, new):
     lines = ["## Outside projects", "", "| Project | New against last | Last compiler | New compiler |", "| --- | --- | --- | --- |", *rows, ""]
     if held:
         lines.append(f"**The release waits.** Worse with the new compiler: {', '.join(held)}. Either the compiler gets fixed, "
-                     f"or {chr(96)}looked_at{chr(96)} in {chr(96)}.github/outside-projects.json{chr(96)} gets a line that says why it may go on.")
+                     f"or `looked_at` in `.github/outside-projects.json` gets a line that says why it may go on.")
     elif not ran:
         lines.append("**The release waits.** No project ran with both compilers, so this says nothing about the new one.")
     else:
