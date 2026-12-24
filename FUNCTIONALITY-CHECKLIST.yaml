@@ -3992,7 +3992,9 @@ rows:
     rust: "opentelemetry"
     openrattle: "No"
     issue: 1428
-    reason: "Logs are JSON lines and a metrics endpoint exists (cloud-health-metrics); nothing sends them on."
+    reason: "stack/telemetry sends logs and spans and metrics with OTLP over HTTP, tested against a collector on one machine. It has never sent to the monitoring of a cloud."
+    done_steps: [a queue with a limit and one sending thread, lost lines are counted]
+    open_steps: [a run against the monitoring of each cloud]
   - id: infra-deploy-action
     area: cloud
     feature: "Deploy from GitHub Actions to each cloud"
