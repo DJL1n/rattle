@@ -48,6 +48,7 @@ async function session(port) {
             }),
             registerHoverProvider: record("hover"),
             registerDefinitionProvider: record("definition"),
+            registerReferenceProvider: record("references"),
             registerCompletionItemProvider: record("completion"),
         },
         workspace: {
@@ -96,9 +97,10 @@ async function session(port) {
         events.ChangeTextDocument.fire({document});
     };
     const at = {line: 2, character: 10};
-    const {hover, definition, completion} = {
+    const {hover, definition, references, completion} = {
         hover: () => seen.providers.hover.provideHover(document, at),
         definition: () => seen.providers.definition.provideDefinition(document, at),
+        references: (includeDeclaration) => seen.providers.references.provideReferences(document, at, {includeDeclaration}),
         completion: () => seen.providers.completion.provideCompletionItems(document, at),
     };
 
@@ -116,12 +118,21 @@ async function session(port) {
     assert.match(seen.log, /not trusted/);
     assert.equal(await hover(), null);
 
+    // One call is in the open document, the other on disk after a character two UTF-16 units wide.
+    const more = path.resolve("src/more.rt");
+    fs.writeFileSync(more, "fn g() { /*𝄞*/ crate::go(); }");
     vscode.workspace.isTrusted = true;
     await Promise.all(events.GrantWorkspaceTrust.fire());
     assert.equal((await hover()).contents.value, "```rust\nfn go()\n```\n\nDœc.");
     const place = {uri: document.uri.toString(), range: [1, 3, 1, 5]};
     const plainly = ({uri, range}) => ({uri: uri.toString(), range: Object.values(range)});
     assert.deepEqual((await definition()).map(plainly), [place]);
+    const calls = [
+        {...place, range: [2, 9, 2, 11]},
+        {uri: pathToFileURL(more).href, range: [0, 23, 0, 25]},
+    ];
+    assert.deepEqual((await references(false)).map(plainly), calls);
+    assert.deepEqual((await references(true)).map(plainly), [place, ...calls]);
     assert.deepEqual(seen.completion, [".", ":"]);
     const offered = await completion();
     assert.equal(offered.isIncomplete, false);

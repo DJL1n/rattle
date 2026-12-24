@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The editor's side of the Rattle language server: starts the program that the
-// user's own settings name, and shows its errors, hovers, definitions and
-// completions. It has no other parts, downloads nothing and sends nothing.
+// user's own settings name, and shows its errors, hovers, definitions,
+// references and completions. It has no other parts, downloads nothing and
+// sends nothing.
 "use strict";
 
 const vscode = require("vscode");
@@ -37,6 +38,7 @@ function activate(context) {
         workspace.onDidCloseTextDocument((document) => tell("didClose", document)),
         languages.registerHoverProvider(FILES, {provideHover: hover}),
         languages.registerDefinitionProvider(FILES, {provideDefinition: definition}),
+        languages.registerReferenceProvider(FILES, {provideReferences: references}),
         languages.registerCompletionItemProvider(FILES, {provideCompletionItems: completion}, ".", ":"),
     );
     return restart();
@@ -125,9 +127,9 @@ function tell(what, document, params = {textDocument: {uri: document.uri.toStrin
     }
 }
 
-function ask(what, document, {line, character}) {
+function ask(what, document, {line, character}, context) {
     if (!isReady) return null;
-    return client.ask(`textDocument/${what}`, {textDocument: {uri: document.uri.toString()}, position: {line, character}});
+    return client.ask(`textDocument/${what}`, {textDocument: {uri: document.uri.toString()}, position: {line, character}, context});
 }
 
 async function hover(document, position) {
@@ -138,6 +140,10 @@ async function hover(document, position) {
 
 async function definition(document, position) {
     return (await ask("definition", document, position))?.map(place);
+}
+
+async function references(document, position, {includeDeclaration}) {
+    return (await ask("references", document, position, {includeDeclaration}))?.map(place);
 }
 
 async function completion(document, position) {
