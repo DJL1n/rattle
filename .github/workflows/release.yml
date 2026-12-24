@@ -155,7 +155,9 @@ jobs:
               --jq ".workflow_runs[] | select(.head_sha == \"$GITHUB_SHA\" and .event == \"$event\" and .conclusion == \"success\" and .run_attempt == 1) | .id" || exit 1
           done) || fail "Could not list runs of bootstrap.yml at $GITHUB_SHA. Retry this workflow."
           # A manual run with from=last can succeed without building anything.
-          # Skip only that job. A source build with a bad record must stop here.
+          # The jobs API lists a called workflow as "caller / job". Match
+          # just the two names for that build, before and after #1624.
+          # A source build with a bad record must stop here.
           ordered=$(sort -nru <<< "$runs")
           run=
           pattern='^Compiler artifact ([0-9]+) ([0-9a-f]{64})$'
@@ -164,7 +166,7 @@ jobs:
             [[ $candidate =~ ^[0-9]+$ ]] || fail "Invalid bootstrap.yml run ID."
             record=$(gh api --paginate "$api/runs/$candidate/attempts/1/jobs?per_page=100" \
               --jq '.jobs[] | select(.conclusion == "success") |
-                if .name == "with the last compiler" then "last"
+                if .name == "with the last compiler" or .name == "with the last compiler / compiler" then "last"
                 elif .name == "stages 2 to 5" then
                   [.steps[] | select(.conclusion == "success" and (.name | startswith("Compiler artifact "))) | .name]
                   | if length == 1 then .[0] else "invalid" end

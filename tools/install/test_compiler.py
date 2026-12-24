@@ -15,6 +15,7 @@ WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/release.yml"
 SHA = "a" * 40
 SOURCE = "stages 2 to 5"
 LAST = "with the last compiler"
+CALLED = LAST + " / compiler"
 # Apply the step's real filters. Simulate an API error after an apparently good page.
 GH = r"""#!/bin/bash
 set -eu
@@ -86,6 +87,10 @@ class Compiler(unittest.TestCase):
     def test_bootstrap_records_the_upload_in_the_expected_job(self):
         text = WORKFLOW.with_name("bootstrap.yml").read_text()
         self.assertIn("  last:\n    name: " + LAST + "\n", text)
+        last = text.split("\n  last:\n", 1)[1].split("\n  first:\n", 1)[0]
+        self.assertIn("    uses: ./.github/workflows/last-compiler.yml\n", last)
+        called = WORKFLOW.with_name("last-compiler.yml").read_text()
+        self.assertIn("  build:\n    name: compiler\n", called)
         second = text.split("\n  second:\n", 1)[1].split("\n  same:\n", 1)[0]
         self.assertIn("    name: " + SOURCE + "${{ matrix.suffix }}\n", second)
         upload = second.split("      - uses: actions/upload-artifact@", 1)[1].split("\n      - ", 1)
@@ -148,22 +153,33 @@ class Compiler(unittest.TestCase):
         self.assertEqual(self.binary.read_bytes(), b"from source")
 
     def test_newer_cached_build_does_not_hide_a_scheduled_source_build(self):
-        self.page("42", jobs=[job(LAST)])
+        self.page("42", jobs=[job(CALLED)])
         run = self.take(manual=(42,), scheduled=(41,))
         self.assertEqual(run.returncode, 0, run.stdout)
         self.assertEqual(self.binary.read_bytes(), b"from source")
 
     def test_only_a_cached_build(self):
-        self.page("42", jobs=[job(LAST)])
-        self.refuses("from=source", manual=(42,))
+        for name in (LAST, CALLED):
+            with self.subTest(name=name):
+                self.page("42", jobs=[job(name)])
+                self.refuses("No scheduled or manual", manual=(42,))
+
+    def test_an_unknown_job_in_the_called_workflow_stops_the_release(self):
+        self.page("42", jobs=[job(LAST + " / another job")])
+        self.refuses("Expected one compiler artifact ID")
+        self.assertNotIn("/runs/41/", (self.root / "calls").read_text())
 
     def test_no_fallback_for_a_missing_build_record(self):
         self.page("42", jobs=[job(SOURCE)])
         self.refuses("Expected one compiler artifact ID")
 
     def test_no_fallback_for_an_ambiguous_build(self):
-        self.page("42", jobs=[job(LAST), job(SOURCE, self.record)])
-        self.refuses("Expected one compiler artifact ID")
+        self.page("recent", artifacts=[{"name": "rattle-" + SHA, "id": 91, "expired": False}])
+        for name in (LAST, CALLED):
+            with self.subTest(name=name):
+                self.page("42", jobs=[job(name), job(SOURCE, self.record)])
+                self.refuses("Expected one compiler artifact ID")
+                self.assertNotIn("/runs/42/artifacts?", (self.root / "calls").read_text())
 
     def test_no_fallback_after_a_partial_job_list(self):
         self.page("42", jobs=[job(LAST)])
