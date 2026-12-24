@@ -360,6 +360,9 @@ CONTROLS = [
     ("scripts/rustc_uses.py", "if new[path] and path in old and not old[path]:", "if new[path] and path not in old and path:",
      "test_rustc_uses", ("test_a_new_rustc_call_fails", "test_a_removed_call_cannot_return",
                          "test_fewer_the_same_and_a_moved_call_pass")),
+    # The name of a CI job in a script counts as a call.
+    ("scripts/rustc_uses.py", r'r")\b(?! \())))")', r'r")\b)))")',
+     "test_rustc_uses", "test_what_starts_no_program_is_no_call"),
     # Any folder named antt is exempt.
     ("scripts/rustc_uses.py", "path.startswith(EXEMPT) else kind", "any(e in path for e in EXEMPT) else kind",
      "test_rustc_uses", "test_antt_is_exempt_and_nothing_else"),
