@@ -24,6 +24,7 @@ on:
       - "rattle/tests/windows/std/compare.py"
       - "rattle/tests/unproved/*.sh"
       - "stack/cargo-rattle/tests/real_compiler.py"
+      - "stack/rattle-std.sh"
   workflow_dispatch:
 
 permissions:
