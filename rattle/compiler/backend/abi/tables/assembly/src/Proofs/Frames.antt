@@ -102,7 +102,7 @@ mod _ {it : Activation} {frame count : ℕ} {base stack : Stack} {variables : Va
           fits = fits;
         };
         keeps_callers = λ other above.
-            changed-other stack address stored other (omega only (at, above))
+            changed-other stack address stored other (omega only (fits, at, inside, above))
             ∙ before.keeps_callers other above;
       }
 

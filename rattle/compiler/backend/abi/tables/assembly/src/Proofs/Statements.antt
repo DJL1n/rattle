@@ -446,9 +446,10 @@ mod _ (it : Activation) (rules : Rules it) (labels : Label → ℕ) (frame count
               done (n ∷ values) last _ all_given (popping has_last)
                 (setting_below framed_last address _ (omega only (has_room, few)))
                 (elim [
-                  | zero ↦ λ _ _ at. changed-same _ _ _ _ (omega only at) ∙ has_last.each.0
+                  | zero ↦
+                      λ _ _ at. changed-same _ _ _ _ (omega only (at, has_room)) ∙ has_last.each.0
                   | suc number ↦ λ other inside at.
-                      changed-other _ _ _ _ (omega only at)
+                      changed-other _ _ _ _ (omega only (at, has_room))
                       ∙ stored number other (omega only inside) (omega only at)
                 ])
                 (omega only short))
