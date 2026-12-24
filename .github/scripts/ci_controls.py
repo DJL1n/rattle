@@ -57,6 +57,24 @@ CONTROLS = [
     # A workflow takes a compiler its own way, and nothing says so.
     (RC, "if path not in listed:", "if not found:",
      "test_rattle_compiler", "test_a_workflow_that_takes_a_compiler_by_itself_is_refused"),
+    # A compiler that one build made, with nothing to compare it with, is pinned.
+    (RC, '!= ["success"]:', '== ["failure"]:',
+     "test_rattle_compiler", "test_a_run_that_did_not_compare_its_two_builds_gives_nothing"),
+    # A branch's build of bootstrap.yml gives the compiler that everybody uses.
+    (RC, ' or run.get("head_branch") != "main"', "",
+     "test_rattle_compiler", "test_only_a_run_on_main_of_the_workflow_that_builds_from_source_counts"),
+    # Of two artifacts of one name the first is taken.
+    (RC, "if len(found) != 1:", "if not found:",
+     "test_rattle_compiler", "test_a_run_that_lacks_a_compiler_moves_nothing"),
+    # An older run that ends late moves the pin back.
+    (RC, "commit]).returncode != 0:", "commit]).returncode == 2:",
+     "test_rattle_compiler", "test_the_pin_never_moves_back"),
+    # The tests of the pull request run on main, not on the new pin.
+    (RC, 'ask("workflow", "run", "antt.yml", "--ref", BRANCH)', 'ask("workflow", "run", "antt.yml", "--ref", "main")',
+     "test_rattle_compiler", "test_a_new_compiler_comes_as_a_pull_request_whose_tests_are_started"),
+    # A compiler is offered before its two builds are compared.
+    ("workflows/bootstrap.yml", "    needs: [same, programs]", "    needs: second",
+     "test_rattle_compiler", "test_bootstrap_offers_what_it_built_on_main_and_compared"),
     # The job gets its compiler some other way than the one script.
     (ANTT, 'run: python3 -B .github/scripts/rattle_compiler.py fetch "$RUNNER_TEMP/rattle"', 'run: stack/fetch.sh "$RUNNER_TEMP/rattle"',
      "test_rattle_compiler", "test_the_job_gets_its_compiler_here_and_nowhere_else"),

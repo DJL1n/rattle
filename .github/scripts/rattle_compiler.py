@@ -7,7 +7,10 @@ Every workflow and script that needs a Rattle compiler it did not build itself a
   pin         the commit of main whose compiler is used, and the day GitHub stops keeping it. The compiler is the
               one that bootstrap.yml built from source there, twice, to the same bytes. It is named, and not "the
               newest", so that a new compiler comes in with a pull request of its own: only that pull request
-              can be broken by it.
+              can be broken by it. bootstrap.yml opens that pull request after each of its builds on main
+              (`offer`), so the pin moves long before GitHub drops the old compiler, and nobody has to remember.
+  built_twice the job of that workflow which shows that two builds from source gave the same bytes. A run
+              where it did not pass gives no compiler to pin.
   compilers   one row for each system that a compiler of that commit runs on: the name of its artifact and
               the SHA-256 of the artifact's zip. A system with no row has no Rattle compiler, and fetch says so
               and stops. Nothing here ever starts rustc in its place.
@@ -23,7 +26,10 @@ Usage: rattle_compiler.py fetch NEW_FOLDER   the pinned compiler for this machin
                                              as NEW_FOLDER/package (needs git, and gh with a login)
        rattle_compiler.py matrix             the required rows, as an output of a workflow step
        rattle_compiler.py check              the file keeps its own rules
+       rattle_compiler.py pin RUN            move the pin to the compilers of that run of bootstrap.yml on main
+       rattle_compiler.py offer RUN          the same, as the pull request `compiler-pin` (bootstrap.yml does this)
 """
+import copy
 import datetime
 import hashlib
 import json
@@ -41,6 +47,8 @@ STATES = ("waiting", "required")
 # A step that takes the compiler from the cache by itself.
 OWN_WAY = re.compile(r"uses: actions/cache[^\n]*\n(?: +[^\n]*\n)*? +path: rattle/build/rattle\n")
 WARN_DAYS = 21  # three weekly builds from source can still replace the pin
+BRANCH = "compiler-pin"
+AUTHOR = ["-c", "user.name=github-actions[bot]", "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com"]
 
 
 class Refused(Exception):
@@ -138,7 +146,7 @@ def choose(artifacts, name):
                 and run.get("head_repository_id") is not None and run.get("head_repository_id") == run.get("repository_id")):
             return it["id"]
     raise Refused(f"GitHub has no artifact {name} from a run on main (it keeps one until the pin's `expires`). "
-                  "Move the pin in .github/rattle-compiler.json to a newer run of bootstrap.yml on main.")
+                  "Take the pull request `compiler-pin`, or run `rattle_compiler.py pin` on a newer run of bootstrap.yml.")
 
 
 def days_left(data, today):
@@ -173,7 +181,7 @@ def fetch(data, folder, system, machine, today, ask=gh, run=subprocess.run):
     name = row["artifact"].format(commit=commit)
     left = days_left(data, today)
     if left < WARN_DAYS:
-        print(f"::warning::GitHub keeps the pinned Rattle compiler for {left} more days. Move the pin in .github/rattle-compiler.json to a newer run of bootstrap.yml on main.")
+        print(f"::warning::GitHub keeps the pinned Rattle compiler for {left} more days. Take the pull request `compiler-pin`, which bootstrap.yml opens after each build on main.")
     found = json.loads(ask("api", f"repos/{repo}/actions/artifacts?name={name}&per_page=100"))
     artifact = choose(found.get("artifacts", []), name)
     folder = Path(folder)
@@ -195,8 +203,85 @@ def fetch(data, folder, system, machine, today, ask=gh, run=subprocess.run):
     return folder / "package"
 
 
+def pinned(data, run, jobs, artifacts):
+    """The file with its pin moved to the compilers of one run, as GitHub describes the run, its jobs and its artifacts.
+    Only a run on main of this repository counts, of the workflow that builds from source, and only when its two
+    builds gave the same bytes. Every system keeps a compiler: a run that lacks one moves nothing."""
+    here, there = (run.get("repository") or {}).get("id"), (run.get("head_repository") or {}).get("id")
+    if run.get("path") != data["workflow"] or run.get("head_branch") != "main" or here is None or here != there:
+        raise Refused(f"only a run of {data['workflow']} on main of this repository gives a compiler to pin")
+    if [job.get("conclusion") for job in jobs if job.get("name") == data["built_twice"]] != ["success"]:
+        raise Refused(f"the run does not show that two builds from source gave the same bytes (its job `{data['built_twice']}`)")
+    new, commit, days = copy.deepcopy(data), run["head_sha"], []
+    for row in new["compilers"]:
+        name = row["artifact"].format(commit=commit)
+        found = [it for it in artifacts if it.get("name") == name and not it.get("expired")
+                 and re.fullmatch(r"sha256:[0-9a-f]{64}", it.get("digest") or "")]
+        if len(found) != 1:
+            raise Refused(f"the run has {len(found)} artifacts {name} with a SHA-256 sum, not one; a new pin never drops a system")
+        row["sha256"] = found[0]["digest"].split(":")[1]
+        days.append(found[0]["expires_at"][:10])
+    new["pin"] = {"commit": commit, "expires": min(days)}
+    return new
+
+
+def of_run(data, run_id, ask, run):
+    """The file as `pinned` moves it for the run of that number. The pin only moves forward on main."""
+    at = f"repos/{data['repository']}/actions/runs/{int(run_id)}"
+    new = pinned(data, json.loads(ask("api", at)), json.loads(ask("api", f"{at}/jobs?per_page=100"))["jobs"],
+                 json.loads(ask("api", f"{at}/artifacts?per_page=100"))["artifacts"])
+    old, commit = data["pin"]["commit"], new["pin"]["commit"]
+    if old != commit and run(["git", "merge-base", "--is-ancestor", old, commit]).returncode != 0:
+        raise Refused(f"{commit} does not come after the pinned {old} on main (or this clone lacks the history)")
+    return new
+
+
+def body(new, run_id):
+    """The description of the pull request that moves the pin."""
+    commit, repo = new["pin"]["commit"], new["repository"]
+    return (f"The runners build and test `stack/` with the Rattle compiler that `{new['workflow']}` built from source at {commit}, "
+            f"in [this run](https://github.com/{repo}/actions/runs/{int(run_id)}). GitHub keeps it until {new['pin']['expires']}.\n\n"
+            "The tests of this pull request ran with the new compiler. If a test that `stack/rattle.sh` lists as failing "
+            "now passes, the job says so: take its row out here, so that no other pull request meets it.\n\n"
+            "## Soundness\n\n"
+            "Two builds from source on main gave this compiler, byte for byte, and `rattle_compiler.py fetch` takes only the bytes "
+            "whose SHA-256 sum this file names. Nothing is proved with it: the stack is built `--unproved`.\n")
+
+
+def offer(data, run_id, path=FILE, ask=gh, run=subprocess.run):
+    """Moves the pin as the pull request BRANCH, and starts its tests. Returns what it did, as a sentence."""
+    new = of_run(data, run_id, ask, run)
+    if new == data:
+        return f"{data['pin']['commit']} is the pin already"
+    Path(path).write_text(json.dumps(new, indent=2) + "\n", encoding="utf-8")
+    title = f"Build and test with the Rattle compiler of {new['pin']['commit'][:10]}"
+    for command in (["git", "checkout", "-q", "-B", BRANCH],
+                    ["git", *AUTHOR, "commit", "-q", "-m", title, "--", str(path)],
+                    ["git", "push", "-q", "--force", "origin", BRANCH]):
+        run(command, check=True)
+    # A pull request that a workflow opens starts no workflow, so its tests are started here.
+    ask("workflow", "run", "antt.yml", "--ref", BRANCH)
+    if json.loads(ask("pr", "list", "--head", BRANCH, "--state", "open", "--json", "number")):
+        ask("pr", "edit", BRANCH, "--title", title, "--body", body(new, run_id))
+    else:
+        ask("pr", "create", "--base", "main", "--head", BRANCH, "--title", title, "--body", body(new, run_id))
+    number = json.loads(ask("pr", "view", BRANCH, "--json", "number"))["number"]
+    ask("workflow", "run", "trusted-base.yml", "--ref", BRANCH, "-f", f"pr={number}")
+    return f"pull request {number} moves the pin to {new['pin']['commit']}"
+
+
 def main(argv):
     data = load()
+    if len(argv) == 2 and argv[0] in ("pin", "offer"):
+        try:
+            if argv[0] == "offer":
+                print("rattle_compiler.py: " + offer(data, argv[1]))
+            else:
+                FILE.write_text(json.dumps(of_run(data, argv[1], gh, subprocess.run), indent=2) + "\n", encoding="utf-8")
+        except Refused as why:
+            print(f"::error::rattle_compiler.py: {why}", file=sys.stderr)
+            return 1
+        return 0
     if argv == ["check"]:
         found = problems(data, tree_workflows())
         for line in found:

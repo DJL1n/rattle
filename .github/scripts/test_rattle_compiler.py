@@ -8,6 +8,7 @@ import json
 import re
 import tempfile
 import unittest
+import unittest.mock
 import zipfile
 from pathlib import Path
 
@@ -30,7 +31,7 @@ def packed(data=b"compiler"):
 def a_file(zipped=None):
     zipped = packed() if zipped is None else zipped
     return {
-        "repository": "o/r", "workflow": ".github/workflows/bootstrap.yml",
+        "repository": "o/r", "workflow": ".github/workflows/bootstrap.yml", "built_twice": "the same bytes",
         "pin": {"commit": COMMIT, "expires": "2027-03-01"},
         "compilers": [{"name": "linux", "system": "Linux", "machine": "x86_64", "artifact": "rattle-{commit}", "sha256": SUM(zipped).hexdigest()}],
         "merges_wait_for": ["ubuntu-latest"],
@@ -161,6 +162,119 @@ class File(unittest.TestCase):
             self.assertEqual(R.main(["matrix"]), 0)
         name, rows = said.getvalue().strip().split("=", 1)
         self.assertEqual((name, json.loads(rows)), ("stack_rattle", R.required(R.load())))
+
+
+NEWER = "d" * 40
+SAME = {"name": "the same bytes", "conclusion": "success"}
+
+
+def a_run(**change):
+    return {"path": ".github/workflows/bootstrap.yml", "head_branch": "main", "head_sha": NEWER,
+            "repository": {"id": 1}, "head_repository": {"id": 1}, **change}
+
+
+def its_artifact(**change):
+    return {"name": f"rattle-{NEWER}", "expired": False, "digest": "sha256:" + "5" * 64, "expires_at": "2027-03-28T01:02:03Z", **change}
+
+
+class Pin(unittest.TestCase):
+    def test_the_pin_moves_to_the_compilers_of_the_run(self):
+        new = R.pinned(a_file(), a_run(), [SAME, {"name": "other", "conclusion": "failure"}],
+                       [its_artifact(name=f"rattle-{NEWER}-again", digest="sha256:" + "6" * 64), its_artifact()])
+        self.assertEqual(new["pin"], {"commit": NEWER, "expires": "2027-03-28"})
+        self.assertEqual(new["compilers"][0]["sha256"], "5" * 64)
+        self.assertEqual(R.problems(new, {}), [])
+        self.assertEqual({**new, "pin": 0, "compilers": 0}, {**a_file(), "pin": 0, "compilers": 0})
+
+    def test_only_a_run_on_main_of_the_workflow_that_builds_from_source_counts(self):
+        for other in (a_run(head_branch="a-branch"), a_run(path=".github/workflows/antt.yml"), a_run(head_repository={"id": 2}),
+                      a_run(head_repository=None, repository=None)):
+            with self.assertRaisesRegex(R.Refused, "only a run of .github/workflows/bootstrap.yml on main of this repository"):
+                R.pinned(a_file(), other, [SAME], [its_artifact()])
+
+    def test_a_run_that_did_not_compare_its_two_builds_gives_nothing(self):
+        for jobs in ([], [{**SAME, "conclusion": "failure"}], [{**SAME, "conclusion": "skipped"}], [{**SAME, "conclusion": None}],
+                     [{"name": "another", "conclusion": "success"}]):
+            with self.assertRaisesRegex(R.Refused, "two builds from source gave the same bytes"):
+                R.pinned(a_file(), a_run(), jobs, [its_artifact()])
+
+    def test_a_run_that_lacks_a_compiler_moves_nothing(self):
+        for artifacts in ([], [its_artifact(expired=True)], [its_artifact(digest=None)], [its_artifact(name=f"rattle-{COMMIT}")],
+                          [its_artifact(), its_artifact()]):
+            with self.assertRaisesRegex(R.Refused, "a new pin never drops a system"):
+                R.pinned(a_file(), a_run(), [SAME], artifacts)
+
+    def answers(self, pulls="[]"):
+        self.asked = []
+
+        def ask(*args, out=None):
+            self.asked.append(args)
+            if args[0] == "api":
+                kind = args[1].rsplit("/", 1)[1].split("?")[0]
+                return json.dumps({"jobs": {"jobs": [SAME]}, "artifacts": {"artifacts": [its_artifact()]}}.get(kind, a_run()))
+            return {("pr", "list"): pulls, ("pr", "view"): '{"number": 12}'}.get(args[:2], "")
+        return ask
+
+    def test_the_pin_never_moves_back(self):
+        ran = []
+
+        def run(command, check=False):
+            ran.append(command)
+            return unittest.mock.Mock(returncode=1)
+        with self.assertRaisesRegex(R.Refused, f"{NEWER} does not come after the pinned {COMMIT}"):
+            R.of_run(a_file(), "41", self.answers(), run)
+        self.assertEqual(ran, [["git", "merge-base", "--is-ancestor", COMMIT, NEWER]])
+        self.assertEqual(self.asked[0], ("api", "repos/o/r/actions/runs/41"))
+
+    def offer(self, data, pulls="[]"):
+        self.ran = []
+
+        def run(command, check=False):
+            self.ran.append(command)
+            return unittest.mock.Mock(returncode=0)
+        with tempfile.TemporaryDirectory() as folder:
+            said = R.offer(data, "41", path=Path(folder) / "file.json", ask=self.answers(pulls), run=run)
+            written = Path(folder) / "file.json"
+            return said, json.loads(written.read_text()) if written.exists() else None
+
+    def test_a_new_compiler_comes_as_a_pull_request_whose_tests_are_started(self):
+        said, written = self.offer(a_file())
+        self.assertEqual(said, f"pull request 12 moves the pin to {NEWER}")
+        self.assertEqual(written["pin"]["commit"], NEWER)
+        self.assertEqual(self.ran[0], ["git", "merge-base", "--is-ancestor", COMMIT, NEWER])
+        self.assertEqual(self.ran[1], ["git", "checkout", "-q", "-B", "compiler-pin"])
+        self.assertEqual(self.ran[2][5:8], ["commit", "-q", "-m"])
+        self.assertEqual(self.ran[3], ["git", "push", "-q", "--force", "origin", "compiler-pin"])
+        self.assertEqual(len(self.ran), 4)
+        self.assertEqual(self.asked[3][-1], "compiler-pin")
+        self.assertEqual([" ".join(args[:4]) for args in self.asked[3:]], [
+            "workflow run antt.yml --ref", "pr list --head compiler-pin", "pr create --base main",
+            "pr view compiler-pin --json", "workflow run trusted-base.yml --ref"])
+        self.assertEqual(self.asked[-1][-1], "pr=12")
+        text = self.asked[5][-1]
+        self.assertIn("\n## Soundness\n", text)
+        self.assertIn(NEWER, text)
+
+    def test_an_open_pull_request_is_brought_up_to_date_and_no_second_one_opened(self):
+        self.offer(a_file(), pulls='[{"number": 12}]')
+        self.assertEqual([args[:2] for args in self.asked[4:7]], [("pr", "list"), ("pr", "edit"), ("pr", "view")])
+
+    def test_the_compiler_that_is_pinned_already_is_not_offered_again(self):
+        data = R.pinned(a_file(), a_run(), [SAME], [its_artifact()])
+        said, written = self.offer(data)
+        self.assertEqual((said, written, self.ran), (f"{NEWER} is the pin already", None, []))
+
+    def test_bootstrap_offers_what_it_built_on_main_and_compared(self):
+        text = (ROOT / R.load()["workflow"]).read_text(encoding="utf-8")
+        self.assertEqual(text.count(f"    name: {R.load()['built_twice']}\n"), 1)
+        job = text.split("\n  pin:\n")[1]
+        self.assertIn("    needs: [same, programs]\n", job)
+        self.assertIn("    if: github.ref == 'refs/heads/main' && github.repository == 'openrattleorg/rattle'\n", job)
+        self.assertIn('        run: python3 -B .github/scripts/rattle_compiler.py offer "$RUN"\n', job)
+        # Only this job may write, and what it writes is one branch and its pull request.
+        self.assertEqual(re.findall(r"^ +(\w[\w-]*): write", text, re.M), ["contents", "pull-requests", "actions"])
+        self.assertEqual(re.findall(r"^ +(\w[\w-]*): write", job, re.M), ["contents", "pull-requests", "actions"])
+        self.assertNotIn("secrets.", job)
 
 
 RESTORE = "      - uses: actions/cache/restore@abc # v6\n        with:\n          path: rattle/build/rattle\n          key: k\n"

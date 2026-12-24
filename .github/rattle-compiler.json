@@ -2,6 +2,7 @@
   "note": "The Rattle compiler that the runners build and test with. One script reads this file: .github/scripts/rattle_compiler.py, which also says what each field means.",
   "repository": "openrattleorg/rattle",
   "workflow": ".github/workflows/bootstrap.yml",
+  "built_twice": "both compilers are the same bytes",
   "pin": {
     "commit": "a43b4aa87c1c0a1c4d4ce4b2f973978d974b2659",
     "expires": "2027-01-22"

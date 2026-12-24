@@ -59,6 +59,11 @@ enforcement:
   - test:.github/scripts/test_rattle_compiler.py::test_the_job_has_one_part_for_each_required_row
   - test:.github/scripts/test_rattle_compiler.py::test_a_required_row_has_a_compiler_and_a_runner_that_merges_wait_for
   - test:.github/scripts/test_rattle_compiler.py::test_a_waiting_row_says_what_it_waits_for
+  the-pinned-compiler-moves-by-its-own-pull-request:
+  - test:.github/scripts/test_rattle_compiler.py::test_a_new_compiler_comes_as_a_pull_request_whose_tests_are_started
+  - test:.github/scripts/test_rattle_compiler.py::test_a_run_that_did_not_compare_its_two_builds_gives_nothing
+  - test:.github/scripts/test_rattle_compiler.py::test_the_pin_never_moves_back
+  - workflow:.github/workflows/bootstrap.yml::Open the pull request that moves the pin (.github/rattle-compiler.json)
 body:
   every-job-has-a-time-limit: Every job sets timeout-minutes, so a hung run never holds a free runner for six hours.
   every-workflow-has-a-concurrency-group: Every workflow has a concurrency group, so a new push replaces the run it makes stale.
@@ -74,3 +79,4 @@ body:
   stalled-merging-raises-an-alarm: Green pull requests waiting stall_hours with no merge open one issue, which closes at the next merge.
   one-script-gets-the-rattle-compiler: A job that needs a Rattle compiler it did not build gets it from rattle_compiler.py, which takes only the pinned bytes that main built for that system; with none it fails, and rustc never stands in.
   a-system-is-a-row-not-a-copied-job: A system that the stack is built for with Rattle is a row of .github/rattle-compiler.json; a waiting row says what it waits for, and a required one has a compiler and a runner that merges wait for.
+  the-pinned-compiler-moves-by-its-own-pull-request: After each build from source on main whose two compilers are the same bytes, bootstrap.yml opens the pull request that moves the pin and starts its tests, so a new compiler can break only that pull request and no pin outlives its artifact.
