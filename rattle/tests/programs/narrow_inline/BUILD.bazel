@@ -3,13 +3,12 @@
 
 load("//tests:defs.bzl", "program_test")
 
-# Regression reproducer for https://github.com/anthropics/rattle/issues/281.
-# Expected to FAIL with the current quick-specializer until the compiler is fixed.
+# For https://github.com/anthropics/rattle/issues/281. It isn't proved, since its casts drop bits on purpose.
 program_test(
     name = "narrow_inline",
-    deps = ["//library/std"],
-    proved = False,
     const_eval = True,
-    interpret = False,
+    optimize_too = True,
     output = "expected.out",
+    proved = False,
+    deps = ["//library/std"],
 )

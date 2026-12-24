@@ -1,8 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 
-// Regression reproducer for issue #281: inlined u16 operations must narrow
-// their operands. Atomic loads keep the test from being constant-folded.
+// A `u16` operation that is inlined must drop the high bits of its operands first. The operands come from
+// an atomic, so that the compiler can't work out the results itself.
 
 #![allow(unused_parens)]
 use std::sync::atomic::{AtomicU32, Ordering};
