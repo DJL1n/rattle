@@ -171,7 +171,7 @@ impl Module {
 impl Contents {
     fn parse(source: SourceFile, extension: Extension, configuration: &Configuration) -> Self {
         if extension == Extension::Rs
-            && let Some(code) = rs_files::without_preamble(source.as_str())
+            && let Some(code) = rs_files::without_shebang(source.as_str())
         {
             let mut contents = Contents::parse_code(code, extension, configuration);
             contents.original = Some(Arc::new(source));

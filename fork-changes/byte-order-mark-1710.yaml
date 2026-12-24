@@ -1,0 +1,3 @@
+files:
+  - {"path": "rattle/compiler/driver/src/modules/rs_files.rt", "change": "edited", "why": "A `.rs` file loses one U+FEFF at its start and no second one, as in rustc (#1710)"}
+  - {"path": "rattle/compiler/driver/tests/src/edits.rt", "change": "edited", "why": "`build_from` takes the path of the root, for the tests of a `.rs` root (#1710)"}
