@@ -788,7 +788,8 @@ def _entry_problem(name, version):
 
 
 def _load_dependency(name, entry, base, archives, problems):
-    """One entry of the program's `packages`, with its own manifest if it is here."""
+    """One entry of the program's `packages`, with its own manifest if it is here. `archives`:
+    folders that may hold NAME-VERSION.zip, the first one that does counts."""
     if type(entry) is not dict or type(entry.get("version")) is not str:
         die("the entry for %r in `packages` needs a `version` text" % name)
     info = {"name": name, "version": entry["version"], "source": None,
@@ -815,10 +816,9 @@ def _load_dependency(name, entry, base, archives, problems):
             candidate = None
         elif url.startswith("file:///"):
             candidate = Path(urllib.request.url2pathname(urllib.parse.urlparse(url).path))
-        elif archives is not None:
-            candidate = archives / ("%s-%s.zip" % (name, entry["version"]))
         else:
-            candidate = None
+            file = "%s-%s.zip" % (name, entry["version"])
+            candidate = next((a / file for a in archives if (a / file).is_file()), None)
         if candidate is not None and candidate.is_file():
             manifest, status, note = _archive_manifest(candidate, entry["sha256"])
             info.update(status=status, local_path=candidate.resolve().as_posix()
@@ -1219,10 +1219,12 @@ def _direct_edges(data, package, names, loaded, where):
     die("`requires` of %s has to be an object of version texts" % where)
 
 
-def read_graph(folder, archives=None):
+def read_graph(folder, *archives):
     """The package in FOLDER, and every package of its `packages`, as a dictionary
-    that `metadata` prints. Reads only local files. In a workspace, the graph of all of
-    its members (see `_workspace_graph`)."""
+    that `metadata` prints. Reads only local files, archives also from the folders
+    `archives` (None is none). In a workspace, the graph of all of its members (see
+    `_workspace_graph`)."""
+    archives = [a for a in archives if a is not None]
     found = locate(folder or ".")
     if found is not None:
         return _workspace_graph(found[0], found[1], archives)
@@ -1500,7 +1502,7 @@ def _fresh_lock(folder, archives, offline, fetch, known, comparing=False):
                  ).write_bytes(body)
                 staged = True
             if staged:
-                graph = read_graph(folder, Path(tmp))
+                graph = read_graph(folder, archives, Path(tmp))
     problems += ["%s: %s" % (p["package"], p["message"]) for p in graph["problems"]]
     lock, unknown = _lock_from_graph(graph, known, comparing)
     for name in unknown:
