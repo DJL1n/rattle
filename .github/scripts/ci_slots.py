@@ -664,6 +664,22 @@ def always_failing(repo: str, since: str, limits: dict, api) -> list[tuple[str, 
     return broken(failed + passed, limits)
 
 
+def job_limits(text: str) -> list[tuple[str, str, int]]:
+    """(the name as written, a pattern for the names GitHub shows, the time limit) of each job that has one."""
+    out = []
+    for job, block in job_blocks(text).items():
+        shown, limit = job_key(block, "name") or job, job_minutes(block)
+        if limit is not None:
+            out.append((shown, ".*".join(map(re.escape, re.split(r"\$\{\{.*?\}\}", shown))), limit))
+    return out
+
+
+def ended_by_limit(text: str, jobs: list[dict]) -> bool:
+    """Whether one of a run's jobs used all of its time limit. text: the run's workflow file."""
+    return any(re.fullmatch(pattern, job.get("name") or "") and minutes(job)[0] >= limit
+               for _, pattern, limit in job_limits(text) for job in jobs)
+
+
 def near_limit(rows: list[tuple[dict, list[dict]]], texts: dict[str, str], limits: dict) -> list[tuple[str, str, float, int]]:
     """Required jobs whose slowest run used too much of their time limit.
 
@@ -671,14 +687,12 @@ def near_limit(rows: list[tuple[dict, list[dict]]], texts: dict[str, str], limit
     a required check goes red with nothing wrong. rows: (run, its jobs);
     texts: workflow file -> its text. A failed run may have stopped early, so
     only runs that passed count, and those the limit itself ended."""
-    rules = [(name, job_key(block, "name") or job, job_minutes(block))
-             for name, text in texts.items() for job, block in job_blocks(text).items()]
+    rules = [(name, *rule) for name, text in texts.items() for rule in job_limits(text)]
     slowest: dict[tuple[str, str, int], float] = {}
     for run, jobs in rows:
-        for name, shown, limit in rules:
-            if limit is None or str(run.get("path", "")).rsplit("/", 1)[-1] != name:
+        for name, shown, pattern, limit in rules:
+            if str(run.get("path", "")).rsplit("/", 1)[-1] != name:
                 continue
-            pattern = ".*".join(map(re.escape, re.split(r"\$\{\{.*?\}\}", shown)))
             took = [minutes(j)[0] for j in jobs if re.fullmatch(pattern, j.get("name") or "")
                     and (j.get("conclusion") == "success" or minutes(j)[0] >= limit)]
             slowest[name, shown, limit] = max([slowest.get((name, shown, limit), 0.0), *took])

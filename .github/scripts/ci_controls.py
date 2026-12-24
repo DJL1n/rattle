@@ -33,6 +33,7 @@ ANTT = "workflows/antt.yml"
 CLOSED = "workflows/pr-closed.yml"
 SWEEP = "workflows/ci-sweep.yml"
 S = "scripts/ci_slots.py"
+N = "scripts/nightly.py"
 
 CHECKER = "../docs/templates/project-yaml/check_project_yaml.py"
 
@@ -46,6 +47,19 @@ CONTROLS = [
     # An old claim is released in the same hour as its reminder.
     ("scripts/stale_claims.py", " and now - notice >= NOTICE", "",
      "test_stale_claims", "test_an_old_claim_is_reminded_first_and_has_a_day_to_answer"),
+    # The first crate that fails ends the run, and nobody hears of the others.
+    ("../stack/test.sh", '  failures+=("$1")\n', "  exit 1\n",
+     "test_stack_driver", ("test_a_failing_crate_does_not_hide_the_next",
+                           "test_what_uses_a_library_that_does_not_build_is_not_built_and_says_why",
+                           "test_a_clean_build_that_fails_is_told_too")),
+    # What uses a library that is not there is tried, and fails with an error of its own.
+    ("../stack/test.sh", '      missing+="$name "\n      continue 2\n', "      continue 2\n",
+     "test_stack_driver", "test_what_uses_a_library_that_does_not_build_is_not_built_and_says_why"),
+    # The failures are listed, and the run is green all the same.
+    ("../stack/test.sh", "\"${failures[@]}\" >&2\n  exit 1\n", "\"${failures[@]}\" >&2\n",
+     "test_stack_driver", ("test_a_failing_crate_does_not_hide_the_next",
+                           "test_what_uses_a_library_that_does_not_build_is_not_built_and_says_why",
+                           "test_a_clean_build_that_fails_is_told_too")),
     # A test program that was killed looks like one whose bug broke the module. (The text is in two parts,
     # because it stands in this file.)
     ("scripts/ci_controls.py", "out.returncode" " < 0", "out.returncode > 128",
@@ -551,6 +565,29 @@ CONTROLS = [
     ("scripts/fork_changes.py", "for name, part in found[1:] for m in part_problems(name, part)]",
         "for name, part in found[:0] for m in part_problems(name, part)]",
      "test_fork_changes_parts", "test_a_line_the_reader_would_skip_is_refused"),
+    # A scheduled run that a person stopped is taken for a red one, so an issue opens for nothing.
+    (N, 'if said == "cancelled" and S.ended_by_limit(text, jobs_of(run["id"])):', 'if said == "cancelled":',
+     "test_nightly", "test_a_cancelled_run_opens_nothing_and_closes_nothing"),
+    # A job that its time limit ended is taken for one that a person stopped, so nobody hears of it.
+    (S, "and minutes(job)[0] >= limit\n", "and minutes(job)[0] > limit\n",
+     "test_nightly", "test_a_run_its_time_limit_ended_is_red"),
+    # Runs without an answer count as green, so a stopped run closes the issue.
+    (N, "return bool(red), red", "return True, red",
+     "test_nightly", "test_a_cancelled_run_opens_nothing_and_closes_nothing"),
+    # A red commit is not tried again, and its skipped run closes the issue as if it were green.
+    (N, '"status=success&per_page=1"', '"status=completed&per_page=1"',
+     "test_nightly", "test_a_new_commit_a_red_one_and_an_unknown_one_run"),
+    # A workflow that the clock starts is on nobody's list.
+    ("workflows/nightly.yml", "slow-kernel, ", "", "test_nightly", "test_every_workflow_that_runs_by_the_clock_is_watched"),
+    # The long daily job runs whatever the question's answer is.
+    ("workflows/windows-tests.yml", " && needs.ready.outputs.go != 'false')", ")",
+     "test_nightly", "test_a_long_daily_job_asks_whether_it_is_needed"),
+    # No answer skips the long job, and the scheduled run is green.
+    ("workflows/windows-tests.yml", "needs.ready.outputs.go != 'false'", "needs.ready.outputs.go == 'true'",
+     "test_nightly", "test_a_question_that_crashes_is_red_and_only_a_no_skips_the_job"),
+    # A crash of the question is hidden by the program that prints its answer.
+    ("workflows/crypto-proofs.yml", "        shell: bash   # with pipefail, so a crash of the question is red\n", "",
+     "test_nightly", "test_a_question_that_crashes_is_red_and_only_a_no_skips_the_job"),
     # A compiler is found under sources that it was not built from.
     ("scripts/compiler_key.py", 'FOLDERS = ("antt", "rattle", "x86-model")', 'FOLDERS = ("antt", "rattle")',
      "test_compiler_key.Key", "test_the_key_changes_with_a_source_and_not_with_a_page"),

@@ -81,8 +81,10 @@ workflows:
   slow-kernel.yml: paths
   codegen-bench.yml: paths
   models.yml: paths
+  model-hardware.yml: paths
   crypto-proofs.yml: paths
   rattle-programs.yml: paths
+  install.yml: paths
   platforms.yml: gated
   windows-tests.yml: own-file
   windows-packages.yml: paths
@@ -99,10 +101,13 @@ workflows:
   codeql.yml: no-pr
   last-compiler.yml: no-pr
   macos-build.yml: no-pr
+  nightly.yml: no-pr
   outside-projects.yml: no-pr
   pages.yml: no-pr
   plan-drift.yml: no-pr
   prove-crates.yml: no-pr
+  release.yml: no-pr
   release-stale-claims.yml: no-pr
   upstream-sync.yml: no-pr
   welcome.yml: no-pr
+  windows-compiler.yml: no-pr
