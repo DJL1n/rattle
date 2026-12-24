@@ -95,7 +95,7 @@ fn is_named(
         if id != page.module.id()
             && items.is_within(id, entry.module)
             && it.count(name) > 0
-            && it.count("super") + it.count("crate") > 0
+            && (it.count("super") > 0 || it.count("crate") > 0)
         {
             return true;
         }
