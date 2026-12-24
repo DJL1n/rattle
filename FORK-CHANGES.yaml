@@ -996,6 +996,7 @@ files:
   - {"path": "rattle/tests/defs.bzl", "change": "edited", "why": "`interpreter_test` expects `rattle interpret` to fail for a program that panics, and only then"}
   - {"path": "rattle/compiler/syntax/expand/tests/src/lib.rt", "change": "edited", "why": "The tests of a derived impl's header, `derived_headers` (#113)"}
   - {"path": "rattle/compiler/syntax/expand/tests/src/nesting.rt", "change": "edited", "why": "`expand` is shared with the tests of a derived impl's header (#113)"}
+  - {"path": "antt/crates/antt-native/tests/nat_fits_the_stack_margin.rs", "change": "edited", "why": "Count the stack from the measuring function's own frame, so that the test's own calibration holds on ARM64 Linux too (#21)"}
   - {"path": "rattle/library/core/proofs/Lib.antt", "change": "edited", "why": "Export the proofs of `as_ref_unchecked` and `as_mut_unchecked` (#881)"}
   - {"path": "rattle/library/core/proofs/Unsafe/Memory/References.antt", "change": "edited", "why": "The proofs of `as_ref_unchecked` and `as_mut_unchecked` (#881)"}
   - {"path": "rattle/library/core/specs/Unsafe/Layout.antt", "change": "edited", "why": "`repeated`: how many bytes `Layout::repeat` takes (#881)"}
