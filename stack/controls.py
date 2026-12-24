@@ -10466,6 +10466,7 @@ CONTROLS = [
      "let limited = if matches!(name, GeneralName::DnsName(_)) { permits_dns } else { permits_ip };",
      "let limited = if matches!(name, GeneralName::DnsName(_)) { permits_ip } else { permits_dns };",
      (
+     "constraints::a_name_and_a_subtree_of_two_kinds_are_a_comparison",
      "constraints::a_kind_with_no_subtree_limits_nothing",
      "constraints::a_host_name_constraint_holds_for_the_name_and_those_below_it",
      "constraints::a_critical_constraint_of_another_kind_is_not_trusted",
@@ -10482,7 +10483,8 @@ CONTROLS = [
     ("x509", "x509/src/constraints.rs",
      "if !limited {\n            continue;",
      "if false && !limited {\n            continue;",
-     ("constraints::a_host_name_constraint_holds_for_the_name_and_those_below_it",
+     ("constraints::a_name_and_a_subtree_of_two_kinds_are_a_comparison",
+      "constraints::a_host_name_constraint_holds_for_the_name_and_those_below_it",
       "constraints::a_kind_with_no_subtree_limits_nothing",
       "constraints::a_name_has_to_be_in_a_permitted_subtree_and_not_in_an_excluded_one",
       "constraints::an_address_is_in_a_subtree_if_the_masked_bytes_are_equal",
@@ -10574,6 +10576,7 @@ CONTROLS = [
      "    *used += 1;\n    if *used > MAX_NAME_COMPARISONS {",
      "    *used += 1;\n    if *used > MAX_NAME_COMPARISONS * 2 {",
      (
+     "constraints::a_name_and_a_subtree_of_two_kinds_are_a_comparison",
      "constraints::the_comparisons_have_a_budget",
      "verify_paths::the_name_comparisons_of_a_chain_have_a_budget",
     )),
