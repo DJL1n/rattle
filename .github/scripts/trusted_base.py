@@ -24,7 +24,9 @@ owner's landing as for any other, and no merge needs to pass over a required
 check (MISTAKES: admin-merge-skips-every-check).
 
 Whatever the paths, a request for changes that still stands fails the PR too
-(review_hold.py): this is the one required check that no account may pass over.
+(review_hold.py), and so does a change to proved code whose proof run has not
+passed (landing_proofs.py): this is the one required check that no account may
+pass over.
 
 Usage: trusted_base.py BASE_REV HEAD_REV   (PR body in $PR_BODY, its number in $PR)
        trusted_base.py --paths FILE...     (print the trusted ones; for tests)
@@ -36,6 +38,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import landing_proofs
 import review_hold
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -201,12 +204,24 @@ def review_holds(head):
     return 1 if code else 0
 
 
-def main(argv, statuses=statuses_of, holds=review_holds):
-    """What the changed paths ask for, and then what the reviews say, whichever paths those are."""
+def unproved(base, head):
+    """1 when the PR that $PR names changes proved code and its proof run has not passed, else 0."""
+    files = changed_files(base, head)
+    if files is None:
+        return 0  # judge() has refused it: it does not merge
+    if not os.environ.get("PR"):
+        print("trusted-base: no pull request is named in $PR, so its proof runs were not read")
+        return 0
+    return 1 if landing_proofs.main(os.environ.get("GH_REPO", ""), "main", base, head, files) else 0
+
+
+def main(argv, statuses=statuses_of, holds=review_holds, proofs=unproved):
+    """What the changed paths ask for, and what the reviews and the proof runs say, whichever paths those are."""
     code = judge(argv, statuses)
     if argv[:1] == ["--paths"] or len(argv) != 2:
         return code
-    return holds(commit(argv[1])) or code
+    head = commit(argv[1])
+    return max(code, holds(head), proofs(argv[0], head))
 
 
 def judge(argv, statuses):

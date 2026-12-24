@@ -531,7 +531,8 @@ CONTROLS = [
     # A merge of main with something added by hand keeps the substitute's approval.
     ("scripts/review_hold.py", "if now != (their if our in (was, their) else our):", "if False:",
      "test_review_hold", ("test_a_merge_with_a_hand_in_it_is_not_clean", "test_the_head_before_a_clean_merge_of_the_base_counts_too",
-                          "test_a_substitutes_approval_outlives_a_clean_merge_of_the_base")),
+                          "test_a_substitutes_approval_outlives_a_clean_merge_of_the_base",
+                          "test_a_hand_in_a_folder_that_the_caller_leaves_out_does_not_count")),
     # Another reviewer may stand in at once.
     ("scripts/review_hold.py", "WAIT_DAYS = 7 ", "WAIT_DAYS = 0 ",
      "test_review_hold", "test_substitute_before_seven_days_does_not_count"),
@@ -544,8 +545,29 @@ CONTROLS = [
      "test_land_pr.Landing.test_roles_are_read_from_main_and_not_from_the_pull_request",
      "test_roles_are_read_from_main_and_not_from_the_pull_request"),
     # The required check leaves the reviews out.
-    ("scripts/trusted_base.py", "return holds(commit(argv[1])) or code", "return code",
+    ("scripts/trusted_base.py", "max(code, holds(head), proofs(argv[0], head))", "max(code, proofs(argv[0], head))",
      "test_trusted_base", "test_standing_request_fails_the_required_check"),
+    # The required check leaves the proof runs out.
+    ("scripts/trusted_base.py", "max(code, holds(head), proofs(argv[0], head))", "max(code, holds(head))",
+     "test_trusted_base", "test_a_missing_proof_run_fails_the_required_check"),
+    # A change to antt asks for no proof.
+    ("scripts/landing_proofs.py", "    if ANTT.match(path):\n        return STD\n", "",
+     "test_landing_proofs.Needed", "test_antt_needs_the_proof_of_the_standard_library"),
+    # A run that proved another commit counts.
+    ("scripts/landing_proofs.py", "title[2] in heads and ", "",
+     "test_landing_proofs.Runs", "test_a_run_of_another_commit_does_not_count"),
+    # A run that failed counts.
+    ("scripts/landing_proofs.py", ' and run["conclusion"] == "success"', "",
+     "test_landing_proofs.Runs", "test_a_run_that_did_not_pass_does_not_count"),
+    # A run whose scripts the pull request changed counts.
+    ("scripts/landing_proofs.py", ' and ours(run["head_sha"])', "",
+     "test_landing_proofs.Runs", "test_a_run_with_scripts_that_are_not_mains_does_not_count"),
+    # GitHub does not answer, and the change lands.
+    ("scripts/landing_proofs.py", "so it is not free to land: {error!r}\")\n        return 2", "so it is not free to land: {error!r}\")\n        return 0",
+     "test_landing_proofs.Verdict", "test_runs_that_cannot_be_read_hold_the_landing"),
+    # A hand in proved code during a merge keeps the proof run of before it.
+    ("scripts/review_hold.py", "if not all(only_merged(*side, read, merge) for side in sides):", "if not folders and not all(only_merged(*side, read, merge) for side in sides):",
+     "test_review_hold.Merged", "test_a_hand_in_a_folder_that_the_caller_leaves_out_does_not_count"),
     # Pushes to main cancel the run in progress.
     (ANTT, "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n",
         "  cancel-in-progress: true\n",

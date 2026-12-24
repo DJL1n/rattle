@@ -224,6 +224,13 @@ class Merged(unittest.TestCase):
         self.assertEqual(H.same_change("o/r", HEAD, "main", self.answers({**self.BOTH, "a": "4"})), [HEAD])
         self.assertEqual(H.same_change("o/r", HEAD, "main", self.answers(self.BOTH, parents=1)), [HEAD])
 
+    def test_a_hand_in_a_folder_that_the_caller_leaves_out_does_not_count(self):
+        by_hand = self.answers({**self.BOTH, "a": "4"})
+        self.assertEqual(H.same_change("o/r", HEAD, "main", by_hand, ("d",)), [HEAD, OLD])
+        in_d = self.answers({**self.BOTH, "d": {**self.BOTH["d"], "y": "1"}})
+        self.assertEqual(H.same_change("o/r", HEAD, "main", in_d, ("d",)), [HEAD])
+        self.assertEqual(H.same_change("o/r", HEAD, "main", by_hand, ("d", "not-there")), [HEAD, OLD])
+
     def test_a_merge_of_another_branch_does_not_count(self):
         for status in ("diverged", "behind"):
             self.assertEqual(H.same_change("o/r", HEAD, "main", self.answers(self.BOTH, status)), [HEAD])

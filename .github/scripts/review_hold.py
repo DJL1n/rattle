@@ -161,8 +161,11 @@ def only_merged(base, ours, theirs, result, read, merge):
     return False
 
 
-def same_change(repo, head, branch, ask):
-    """This head, and each earlier one of the pull request that since then only had the base branch merged in."""
+def same_change(repo, head, branch, ask, folders=None):
+    """This head, and each earlier one of the pull request that since then only had the base branch merged in.
+
+    folders: names in the root folder, when what a merge did to the others does not matter to the caller.
+    """
     def read(tree):
         found = ask(f"repos/{repo}/git/trees/{tree}")[0]
         if found["truncated"]:
@@ -185,7 +188,12 @@ def same_change(repo, head, branch, ask):
         if ask(f"repos/{repo}/compare/{merged}...{branch}?per_page=1")[0]["status"] not in ("ahead", "identical"):
             break  # it isn't of the base branch
         base = ask(f"repos/{repo}/compare/{ours}...{merged}?per_page=1")[0]["merge_base_commit"]["sha"]
-        if not only_merged(*(commit(it)[0] for it in (base, ours, merged)), result, read, merge):
+        roots = [*(commit(it)[0] for it in (base, ours, merged)), result]
+        if folders:
+            sides = [[(read(root).get(folder) or (None,) * 3)[2] for root in roots] for folder in folders]
+        else:
+            sides = [roots]
+        if not all(only_merged(*side, read, merge) for side in sides):
             break
         heads.append(ours)
     return heads
