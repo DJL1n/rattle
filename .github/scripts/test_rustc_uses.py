@@ -151,7 +151,7 @@ class Places(unittest.TestCase):
             self.assertGreater(U.known((ROOT / rule["lists"]).read_text(encoding="utf-8")), 0)
 
     def test_one_git_reads_every_file_of_a_commit(self):
-        files = {"made-up/a.sh": "cargo build  # \u00fcber\n", "made-up/empty.sh": "", "made-up/b.sh": "two\nlines"}
+        files = {"made-up/a.sh": "two words  # \u00fcber\n", "made-up/empty.sh": "", "made-up/b.sh": "two\nlines"}
         said = b"".join(b"%040d blob %d\n%s\n" % (n, len(t.encode()), t.encode()) for n, t in enumerate(files.values()))
         with unittest.mock.patch.object(U, "git_bytes", return_value=said) as git:
             self.assertEqual(dict(U.texts("HEAD", list(files))), files)
