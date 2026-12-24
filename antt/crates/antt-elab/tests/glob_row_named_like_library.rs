@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Tests for R111: a glob's row spelled like a library must not cover the first name of an
-//! unrooted `use` line below the header (or of an empty group `use L.Real.{}`).
+//! unrooted `use` line below the header. (The path before an empty list goes by the glob's name.)
 
 use antt_elab::elab::error::ElabError;
 use antt_elab::hash::Map;
@@ -231,34 +231,16 @@ mod Q where
     assert_glob_covers_library(&report, src, "use L.Real", "L", "Q3");
 }
 
+/// The glob's `L` has `Real` and no `Types`; the library `L` has both.
 #[test]
-fn q4_empty_group_in_block_and_header_is_refused() {
-    let in_block = "\
-pub mod Sub
-from Sub use *
-mod Q where
-  use L.Real.{}
-";
-    assert_glob_covers_library(
-        &check_main(&[], in_block),
-        in_block,
-        "use L.Real.{}",
-        "L",
-        "Q4 in block",
-    );
-
-    let in_header = "\
-pub mod Sub
-from Sub use *
-use L.Real.{}
-";
-    assert_glob_covers_library(
-        &check_main(&[], in_header),
-        in_header,
-        "use L.Real.{}",
-        "L",
-        "Q4 in header",
-    );
+fn q4_the_path_before_an_empty_list_goes_by_the_globs_name() {
+    for (label, before) in [("header", ""), ("block", "mod Q where\n  ")] {
+        let text = |path: &str| format!("pub mod Sub\nfrom Sub use *\n{before}use {path}.{{}}\n");
+        assert_admitted(&check_main(&[], &text("L.Real")), label);
+        assert_admitted(&check_main(&[], &text("package.L.Types")), label);
+        let refused = check_main(&[], &text("L.Types"));
+        assert!(!all_errors(&refused).is_empty(), "{label}: `L.Types`");
+    }
 }
 
 #[test]

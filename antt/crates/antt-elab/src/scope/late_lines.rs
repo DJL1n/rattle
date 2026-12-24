@@ -227,7 +227,6 @@ impl<'a, 't> Scoper<'a, 't> {
         rooted: bool,
         at: Span,
     ) -> SResult<Arc<ModuleExports>> {
-        self.glob_covers_library(path, rooted, at)?;
         // (`_` is no item's name, so the walk ends at the module)
         let names = &format!("{path}._");
         if let Some((table, "_")) = self.module_path_read(Dotted { rooted, names }, at)
@@ -524,7 +523,13 @@ impl<'a, 't> Scoper<'a, 't> {
                 true => {
                     Vec::from_iter(leaves.iter().map(|it| self.path_of_a_late_leaf(it, rooted)))
                 }
-                false => vec![Ok((self.module_at_the_end_of(path, rooted, at)?, None, at))],
+                false => {
+                    // (the path before an empty list goes by the glob's name)
+                    if !leaves.is_empty() {
+                        self.glob_covers_library(path, rooted, at)?;
+                    }
+                    vec![Ok((self.module_at_the_end_of(path, rooted, at)?, None, at))]
+                }
             })
         })();
         (below.into_iter()).for_each(|(at, it)| self.frames.cover(at, it));
