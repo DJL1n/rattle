@@ -102,7 +102,7 @@ case "$*" in
   *compare/*) echo '[{"total_commits": 0, "commits": []}]' ;;
   *--slurp*pulls/7) echo '[{"user": {"login": "author"}, "base": {"sha": "0"}}]' ;;
   *actions/jobs/*/rerun*) : > "$GH_LOG.again" ;;
-  *actions/runs[?]head_sha*) echo "[{\"workflow_runs\": ${RUNS:-[]}}]" ;;
+  *actions/runs[?]head_sha*) echo '[{"workflow_runs": '"${RUNS:-[]}"'}]' ;;
   *actions/runs/5/jobs*) echo '[{"jobs": [{"name": "programs", "status": "completed", "conclusion": "failure", "steps": [1], "html_url": "u"}]}]' ;;
   *check-runs*) sha=${2#*commits/}; sha=${sha%%/*}; name=${2#*check_name=}; name=${name%%&*}
     case "$GREEN" in *"$sha"*|all) end=success ;; *) end=failure ;; esac
