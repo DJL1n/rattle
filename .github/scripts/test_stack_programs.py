@@ -254,7 +254,7 @@ class WhatProgramsPyAsksFor(unittest.TestCase):
 
     def test_windows_is_refused_until_its_script_builds_them(self):
         with mock.patch.object(self.programs.sys, "platform", "win32"), self.assertRaises(SystemExit) as refused:
-            self.programs.command("rustc", ["image"])
+            self.programs.command(compiler="rustc", crates=["image"])
         self.assertIn("test.ps1 does not build STACK_PROGRAMS yet", str(refused.exception))
 
 
