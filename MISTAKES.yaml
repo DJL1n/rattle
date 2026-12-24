@@ -695,7 +695,7 @@ lessons:
     guards: [stack/postgres/src/tests.rs a_server_that_reads_slowly_cannot_hold_a_write_past_the_deadline on macOS]
   stack-controls-run-whole-on-every-pr:
     cause: every pull request touching stack/ ran all 1484 negative controls on five runners, each also rebuilding and testing every crate (about an hour of runners), whatever one crate it changed; with only so many runners at once core could not merge (22 Dec 2026)
-    prevention: stack_scope.py gives a pull request the controls of the crates it changes and every crate built on them, on one part for every 300 of them, and of the crates whose rows it changes in controls.py or test.sh; any other change to a shared stack file, the workflow or the scope script runs everything, and so does every run on main; the crate tests run once, on the first part
+    prevention: stack_scope.py gives a pull request the controls of the crates it changes and every crate built on them, on one part for every 300 of them, and of the crates whose rows it changes in controls.py or test.sh; any other change to a shared stack file, the workflow or the scope script runs everything; a push to main is judged the same way by what main changed since its last green run, and every control runs after a red run and in the whole run that main-whole.yml asks of main once a day; the crate tests run once, on the first part
     guards: [.github/scripts/test_stack_scope.py in the repo checks job, test_ci_queue.py WhatAPushToMainStarts, ci_controls.py control on stack_scope.py]
   stale-tree-commit-drops-files:
     cause: A commit built from an old tree silently dropped the site platform table and README grid that later PRs had added, restored in PR 152
