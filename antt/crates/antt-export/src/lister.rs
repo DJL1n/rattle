@@ -80,22 +80,20 @@ pub fn list(g: &Globals) -> Vec<Listed> {
     }
     use antt_text::digest::Hashed as _;
     let hashed = "there is a hash of every item that the kernel holds";
-    let defs = (g.defs().iter().zip(0..))
-        .filter_map(held)
-        .map(|(d, i)| {
-            let iface = g.iface_hash(DefId(i)).expect(hashed);
-            let digests = match d.body {
-                DefBody::Withheld => vec![iface],
-                _ => vec![iface, g.body_hash(DefId(i)).expect(hashed)],
-            };
-            Listed {
-                item: ItemRef::Def(DefId(i)),
-                name: Arc::clone(&d.name),
-                admission: d.admission,
-                digests,
-                block: (d.block.start, d.block.end),
-            }
-        });
+    let defs = (g.defs().iter().zip(0..)).filter_map(held).map(|(d, i)| {
+        let iface = g.iface_hash(DefId(i)).expect(hashed);
+        let digests = match d.body {
+            DefBody::Withheld => vec![iface],
+            _ => vec![iface, g.body_hash(DefId(i)).expect(hashed)],
+        };
+        Listed {
+            item: ItemRef::Def(DefId(i)),
+            name: Arc::clone(&d.name),
+            admission: d.admission,
+            digests,
+            block: (d.block.start, d.block.end),
+        }
+    });
     let datas = (g.datas().iter().zip(0..))
         .filter_map(held)
         .map(|(d, i)| Listed {
