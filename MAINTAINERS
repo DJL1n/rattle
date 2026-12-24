@@ -100,7 +100,6 @@ F:	/stack/ui-web/src/
 F:	/stack/controls.py
 F:	/stack/rattle.sh
 F:	/stack/rattle-std.sh
-F:	/stack/rattle-compiler.sh
 
 CI AND GITHUB ACTIONS
 M:	@noler-projects
