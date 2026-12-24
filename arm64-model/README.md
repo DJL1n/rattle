@@ -76,5 +76,19 @@ when `A64Test` builds, in the style of x86-model's example library.
 ## Co-simulation
 
 `test/hardware/` replays 40 single instructions recorded on one ARM64
-processor under Linux. A comparison with Sail-arm and a larger hardware run
-are not done yet. Tracked in #7.
+processor under Linux, whenever `A64Test` builds.
+
+A larger run takes 2000 cases of each of the model's instructions, with
+operands and states from a fixed seed (`test/hardware/inputs.py`), records
+them on the ARM64 Linux machine it is on and compares every state after them:
+
+    python3 -B .github/scripts/model_hardware.py arm64
+
+It fails if an instruction of the model has no case, and it plants a wrong
+rule in the model, which the comparison has to find. CI runs it on a hosted
+ARM64 runner when the model changes (`.github/workflows/model-hardware.yml`).
+The cases stay inside the model's scope: no faults, except the one of a branch
+to where nothing is mapped, and no unaligned addresses. An instruction that this
+model does not have is not compared.
+
+A comparison with Sail-arm is not done yet. Tracked in #7.
