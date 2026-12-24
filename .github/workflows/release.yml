@@ -150,7 +150,7 @@ jobs:
         run: |
           set -o pipefail
           fail() { echo "::error::$*"; exit 1; }
-          again="Run gh workflow run bootstrap.yml --ref $TAG -f from=source, wait for it to pass, then run this workflow again."
+          again="Start bootstrap.yml on $TAG with from=source (tools/install/README.md, Making a release), wait for it to pass, then run this workflow again."
           api=repos/$GH_REPO/actions
           # Filter on the server before paging. A re-run can reuse artifacts
           # from an earlier attempt, including the input to stage 2.
