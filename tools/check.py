@@ -34,6 +34,8 @@ SCRIPTS = ".github/scripts"
 OURS = "https://github.com/openrattleorg/rattle.git"
 UPSTREAM = "https://github.com/anthropics/rattle.git"
 PY = [sys.executable, "-B"]
+sys.path.insert(0, str(ROOT / SCRIPTS))
+import tree_checks  # noqa: E402  (the list of the quick checks)
 # Their tests need more memory or time than a check before each push should
 # take, and no required job runs them.
 LONG_TESTS = {"antt", "antt-elab"}
@@ -53,43 +55,13 @@ def script(name, *args):
     return PY + [f"{SCRIPTS}/{name}", *args]
 
 
-def new_enough_bash():
-    if not shutil.which("bash"):
-        return False
-    said = subprocess.run(["bash", "--version"], capture_output=True, text=True).stdout
-    version = re.search(r"version (\d+)\.(\d+)", said)
-    return bool(version) and (int(version[1]), int(version[2])) >= (4, 4)
-
-
 def repo_steps(base, upstream):
     """The `repo` job of antt.yml; test_check.py fails when the two differ."""
-    lint = None if shutil.which("actionlint") else "actionlint is not installed (github.com/rhysd/actionlint)"
-    return [
-        Step("workflow files (actionlint)", ["actionlint"], missing=lint),
-        Step("paths Windows can check out", script("windows_paths.py")),
-        Step("test ports", script("free_ports.py")),
-        Step("reference copy of the compiler's types", ["bash", "rattle/reference/mounts/generate.sh", "--check"],
-             missing=None if new_enough_bash() else "generate.sh needs bash 4.4 (on macOS: brew install bash)"),
-        Step("names in Rattle's build files", script("rattle_refs.py")),
-        Step("the Windows model's functions", PY + ["win-model/win-user/docs/check_lists.py"]),
-        Step("CODEOWNERS matches MAINTAINERS", script("codeowners.py", "--check")),
-        Step("names follow Rust", script("naming.py", "--check")),
-        Step("workflow time limits", script("workflow_limits.py", "--check")),
-        Step("CI budget", script("ci_slots.py", "check")),
-        Step("project YAML templates", script("project_yaml.py", "--check")),
-        Step("root YAML documents", script("root_yaml.py")),
-        Step("page assets", script("site_assets.py", "--check")),
-        Step("page FAQ", script("site_faq.py")),
-        Step("support grid", script("support_matrix.py", "--check")),
-        Step("shipped skills", script("skill_models.py")),
-        Step("functionality checklist", script("functionality_checklist.py", "--check", "--base", base)),
-        Step("one plan", script("plan.py", "--check")),
-        Step("Markdown links", script("md_links.py")),
+    # A stale generated file only warns there, and says nothing about a change.
+    tree = [Step(c.name, tree_checks.command(c, base, upstream), missing=tree_checks.missing(c, upstream))
+            for c in tree_checks.CHECKS if not c.warns]
+    return tree + [
         Step("unit tests of the repo checks", PY + ["-m", "unittest", "discover", "-s", SCRIPTS, "-p", "test_*.py"]),
-        Step("FORK-CHANGES.yaml", script("fork_changes.py", upstream or "-"),
-             missing=None if upstream else f"{UPSTREAM} could not be fetched"),
-        Step("floor documents", script("floor_docs.py")),
-        Step("MISTAKES.yaml", script("mistakes.py", "--commits", f"{base}..HEAD")),
         Step("no key or token in a commit", script("no_secrets.py", base, "HEAD")),
     ]
 

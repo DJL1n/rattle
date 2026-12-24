@@ -226,8 +226,23 @@ CONTROLS = [
     ("scripts/mistakes.py", "return None if name in named else", "return None if named else",
      "test_mistakes", "test_a_workflow_ref_names_a_step_or_a_job_that_is_there"),
     # The merge bot looks at a pull request's own tree, not at what the merge would make.
-    ("scripts/automerge_bot.py", 'tree = G.merge_result("origin/main", head, ROOT)', 'tree = head',
+    ("scripts/automerge_bot.py", '    return not passed\n', '    return False\n',
      "test_automerge_bot", "test_two_changes_that_only_break_together_are_held"),
+    # The quick checks run on the pull request alone and not on what the merge makes (MISTAKES.yaml green-apart-red-together).
+    ("scripts/tree_checks.py", 'tree = git("merge-tree", "--write-tree", "--name-only", "--no-messages", base, head, cwd=root).split()[0]',
+     'tree = git("rev-parse", head + "^{tree}", cwd=root)', "test_tree_checks.Merged",
+     ("test_two_changes_that_are_green_apart_fail_together", "test_a_conflict_is_no_pass")),
+    # A head that nobody reviewed runs its own scripts in the merge bot.
+    ("scripts/tree_checks.py", '        if reviewed:\n', '        if True:\n',
+     "test_tree_checks.Merged", "test_only_a_reviewed_head_runs_its_own_scripts"),
+    # A check leaves the list, and its step in the workflow is still there.
+    ("scripts/tree_checks.py", '    Check("names follow Rust", script("naming.py", "--check")),\n', "",
+     "test_tree_checks.OneList.test_a_lesson_that_names_the_step_has_its_program_in_the_list",
+     "test_a_lesson_that_names_the_step_has_its_program_in_the_list"),
+    # The landing asks nothing when main moved while it waited for the checks.
+    ("../tools/maintainer/land-pr.sh", 'if [ "$(git rev-parse origin/main)" != "$main_before" ] &&', "if false &&",
+     "test_land_pr.Landing.test_main_that_moved_while_the_checks_ran_is_checked_with_the_pull_request",
+     "test_main_that_moved_while_the_checks_ran_is_checked_with_the_pull_request"),
     # A refused checklist pull request leaves the bot's run green, so nobody hears of it.
     ("scripts/automerge_bot.py", "    return 1 if refused else 0\n", "    return 0\n",
      "test_automerge_bot", "test_a_refused_checklist_fails_the_run_after_the_merging"),
