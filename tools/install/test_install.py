@@ -337,6 +337,31 @@ class InstallTest(unittest.TestCase):
         self.assert_installed(self.run_script())
         self.assertEqual(sorted(p.name for p in self.home.iterdir()), [PACKAGE])
 
+    def test_what_a_stopped_run_left_behind_is_removed_before_the_next_copy(self):
+        # The copy may need the space. The stand-in for cp writes down what is there when it starts.
+        self.assert_installed(self.run_script())
+        for kind in ("new", "old"):
+            shutil.copytree(self.home / PACKAGE, self.home / (".%s.%s.4194998" % (PACKAGE, kind)))
+        seen = self.tmp / "seen"
+        fake_cp = self.fake_bin / "cp"
+        fake_cp.write_text('#!/bin/sh\nls -A "%s" >> "%s"\nexec "%s" "$@"\n' % (self.home, seen, shutil.which("cp")))
+        fake_cp.chmod(0o755)
+        self.assert_installed(self.run_script())
+        self.assertIn(PACKAGE, seen.read_text().splitlines())
+        self.assertNotIn("4194998", seen.read_text())
+
+    def test_what_a_stopped_run_with_the_same_number_left_behind_is_removed(self):
+        # In a container the script can have the same process number each time.
+        self.assert_installed(self.run_script())
+        for kind in ("new", "old"):
+            with self.subTest(kind=kind):
+                prefix = self.home / (".%s.%s." % (PACKAGE, kind))
+                done = subprocess.run(["sh", "-c", 'cp -R "$1" "$2$$" || exit 1; shift 2; exec sh "$@"', "prepare",
+                                       str(self.home / PACKAGE), str(prefix), str(self.script), "--base-url", self.release.as_uri()],
+                                      env=self.environment(), capture_output=True, text=True)
+                self.assert_installed(done)
+                self.assertEqual(sorted(p.name for p in self.home.iterdir()), [PACKAGE])
+
     def test_what_a_run_that_is_still_going_holds_is_left_alone(self):
         # This test's own process stands for the other run: it is alive for as long as the script runs.
         self.assert_installed(self.run_script())

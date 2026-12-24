@@ -131,6 +131,21 @@ check_destination() {
   fi
 }
 
+# Remove what an earlier run left when it was stopped too hard to clean up.
+# Each name ends in the number of the process that made it. Leave its files
+# alone while that process is visible. This cannot see other hosts. A folder
+# with this run's number is from an earlier run too: numbers are reused, and
+# in a container the script can have the same one each time.
+sweep() {
+  for left in "$home/.$package.$1."*; do
+    pid=${left#"$home/.$package.$1."}
+    case $pid in ''|0*|*[!0-9]*) continue ;; esac
+    managed "$left" || continue
+    if [ "$pid" != "$$" ] && { kill -0 "$pid" 2>/dev/null || [ -e "/proc/$pid" ]; }; then continue; fi
+    rm -rf "$left" || say "warning: could not remove $left, which an earlier run left behind (rm's own words are above)"
+  done
+}
+
 points_to_package() {
   # In a signal trap, dash 0.5.10.2 can report the interrupted command's
   # failure for a successful assignment. Check the sentinel instead.
@@ -373,6 +388,10 @@ main() {
     fi
   done
   mkdir -p "$home" "$bin_dir"
+  # Before the copy, which may need the space. After a failed restore, an old
+  # folder may be the only copy left: keep it until a package is in place.
+  sweep new
+  if managed "$home/$package"; then sweep old; keep=''; else keep=yes; fi
   # Moved within $home, so each step is a rename: a broken download never
   # leaves half a package where the old one was. Between the two renames no
   # package is there, so `cleanup` puts the old one back if the script stops
@@ -418,19 +437,7 @@ main() {
   [ -z "$old" ] || rm -rf "$old" || say "warning: the new package is in place, but the old one could not be removed from $old (rm's own words are above)"
   old=''
 
-  # What an earlier run left when it was stopped too hard to clean up. Each
-  # name ends in the number of the process that made it. Leave its files
-  # alone while that process is visible. This cannot see other hosts.
-  # Wait for a successful swap. After a failed restore, an old folder
-  # may be the only copy left.
-  for left in "$home/.$package.new."* "$home/.$package.old."*; do
-    suffix=${left#"$home/.$package."}
-    pid=${suffix#*.}
-    case $pid in ''|0*|*[!0-9]*) continue ;; esac
-    managed "$left" || continue
-    if [ "$pid" = "$$" ] || kill -0 "$pid" 2>/dev/null || [ -e "/proc/$pid" ]; then continue; fi
-    rm -rf "$left" || say "warning: could not remove $left, which an earlier run left behind (rm's own words are above)"
-  done
+  [ -z "$keep" ] || sweep old
 
   if [ -f "$home/$package/VERSION" ]; then
     say "installed $(head -n 1 "$home/$package/VERSION") in $home/$package"
