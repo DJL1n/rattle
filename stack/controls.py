@@ -11927,6 +11927,17 @@ CONTROLS = [
     ("tls", "tls/src/quic.rs",
      "            Machine::Server(machine) => machine.client_certificate(),", "            Machine::Server(_) => None,",
      "a_server_that_asks_for_a_certificate_knows_the_client_when_the_handshake_is_complete"),
+    # A server that did not ask, one whose verifier can check nothing, and a chain that is too long.
+    ("tls", "tls/src/connection.rs",
+     "            State::WaitCertificate(pending) if message.msg_type()", "            State::WaitCertificate(pending) | State::WaitFinished(pending) if message.msg_type()",
+     ("a_server_that_was_not_told_to_ask_does_not_and_takes_no_certificate",
+      "a_message_that_is_skipped_doubled_or_out_of_place_is_unexpected_message")),
+    ("tls", "tls/src/connection.rs",
+     "        if let Some(verifier) = config.client_auth.verifier() {", "        if let Some(verifier) = config.client_auth.verifier().filter(|v| !v.schemes().is_empty()) {",
+     "a_verifier_without_a_scheme_fails_the_handshake_before_the_flight"),
+    ("tls", "tls/src/connection.rs",
+     "RecordLayer::new(config.limits.max_message)", "RecordLayer::new(config.limits.max_message.max(1 << 16))",
+     "a_chain_longer_than_the_limit_is_refused_at_its_header"),
     # The same for x509: Verifier::verify_client and ClientRootVerifier.
     ("x509", "x509/src/verify.rs",
      "            Purpose::Client => eku.allows_client_auth(),", "            Purpose::Client => eku.allows_client_auth() || eku.allows_server_auth(),",
