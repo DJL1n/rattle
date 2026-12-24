@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "rattle/tests/checks"))
@@ -22,10 +23,18 @@ at = words.index("--output")
 output = Path(words[at + 1])
 del words[at:at + 2]
 source = Path(words[-1])
-if words[0] == "object":
+if words[0] == "object" and output != Path("/dev/null"):
+    output.write_text("")
+elif words[0] == "object":
     sys.stderr.write(source.read_text())
     sys.exit(1 if "error" in source.read_text() else 0)
-if words[0] == "build":
+elif words[0] == "build":
+    # For x86-64 it links the code that lies beside each interface, and makes none.
+    extension = ".rto" if "--baseline" in words else ".rts"
+    given = [Path(it.partition("=")[2].partition(",")[0]) for it in words if ".rti" in it]
+    missing = [it.stem for it in given if "--target" not in words and "-O3" not in words and not it.with_suffix(extension).exists()]
+    if missing:
+        sys.exit(f"no {extension} of {missing}")
     output.write_text("")
 else:
     output.write_text(source.read_text())
@@ -67,6 +76,14 @@ class Checks(unittest.TestCase):
             "b/BUILD.bazel": ERRORS, "b/first.rt": "error 1", "b/first.stderr": "error 1", "b/second.rt": "error 2", "b/second.stderr": "error 2"})
         self.assertEqual(status, 0, summary)
         self.assertIn("errors_test: 2 of 2 passed (2 tests in them), rattle_test: 1 of 1 passed (2 tests in them)", summary)
+
+    def test_each_crate_has_the_code_that_a_build_links(self):
+        for level in ("", ", baseline = True", ", o3 = True"):
+            for target in ([], ["--target", "arm64-macos"]):
+                with self.subTest(level=level, target=target), mock.patch("builder.TARGET", target):
+                    status, _, summary = self.run_checks({
+                        "a/BUILD.bazel": UNIT.replace('":one"', '":one"' + level), "a/src/lib.rt": "ok      adds\n"})
+                    self.assertEqual(status, 0, summary)
 
     def test_a_failed_function_is_named_and_fails_the_run(self):
         status, said, summary = self.run_checks({"a/BUILD.bazel": UNIT, "a/src/lib.rt": "ok      adds\nFAILED  subtracts: panicked\n"})

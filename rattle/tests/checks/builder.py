@@ -139,17 +139,39 @@ class Builder:
             words = [step, "--crate-name", built.crate.name, "--threads", self.threads, *crate_words(built.crate, library, built.is_tested), *options]
             for dep in built.direct:
                 words += ["--interface", f"{dep.stem}.rti"]
-                if step in ("interface", "bodies", "test-list") or built.crate.attributes.get("const_eval"):
+                if step in ("interface", "bodies", "object", "test-list") or built.crate.attributes.get("const_eval"):
                     words += ["--codegen-interface", f"{dep.stem}.rtc"]
             if step == "interface":
                 words += ["--codegen-output", f"{built.stem}.rtc"]
+            if step == "bodies":
+                words += ["--export-output", f"{built.stem}.rtg"]
             self.step([*words, built.root], output)
 
         self.once((str(built.stem), step), make)
         return output
 
+    def object_step(self, built, level):
+        """Writes the code of a crate that `build` links for x86-64, and looks for beside the .rti, as in bazel/rules.bzl."""
+        if "--baseline" in level:
+            self.source_step(built, "object", ".rto", ["--baseline"])
+            return
+        output = Path(f"{built.stem}.rts")
+
+        def make():
+            if output.exists():
+                return
+            library = [built.crate.name] if is_library(built.crate) else []
+            words = ["object", "--crate-name", built.crate.name, "--threads", self.threads, *crate_words(built.crate, library, built.is_tested)]
+            self.step([*words, *fuel_words(built.crate.attributes), f"{built.stem}.rtb", *(f"{it.stem}.rtg" for it in built.below)], output)
+
+        self.once((str(built.stem), "dev object"), make)
+
     def program(self, built, level):
         """An executable for this system. The crates below are already built, and each has its files beside its .rti."""
+        # A harness is named by its .rti too. For ARM64, and at O3, `build` makes the code of every crate from the .rtb.
+        if not TARGET and "-O3" not in level:
+            for it in built.all if built.lists_tests else built.below:
+                self.object_step(it, level)
         name = "-".join(it.strip("-") for it in level) or "dev"
         output = Path(f"{built.stem}.{name}")
 
@@ -183,4 +205,8 @@ def level_words(given):
     if given.get("o3"):
         return ["-O3", *(["--whole-program"] if given.get("whole_program") else []),
                 *([] if given.get("fallback", False) else ["--no-fallback"])]
+    return fuel_words(given)
+
+
+def fuel_words(given):
     return ["--fuel", str(given["fuel"])] if given.get("fuel", -1) != -1 else []
