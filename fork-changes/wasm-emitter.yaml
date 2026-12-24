@@ -11,3 +11,5 @@ files:
   - {"path": "rattle/compiler/backend/codegen/src/copies.rt", "change": "edited", "why": "`last_name` is public, for the copies that a WebAssembly module has (#20)"}
   - {"path": "rattle/compiler/backend/codegen/src/lib.rt", "change": "edited", "why": "It gives out `last_name` (#20)"}
   - {"path": "rattle/compiler/backend/runtime/src/lib.rt", "change": "edited", "why": "It gives out `CALLS`, so that a refusal can name a system call (#20)"}
+  - {"path": "rattle/compiler/backend/README.md", "change": "edited", "why": "What the WebAssembly backend writes, and what it refuses (#20)"}
+  - {"path": "rattle/docs/THREAT_MODEL.md", "change": "edited", "why": "No theorem covers a WebAssembly module (#20)"}
