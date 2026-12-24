@@ -432,6 +432,12 @@ CONTROLS = [
     # A pull request's red runs count as a broken workflow.
     (S, 'if run.get("event") in ("pull_request", "pull_request_target", "dynamic"):', 'if run.get("event") in ("dynamic",):',
      "test_ci_slots", "test_a_workflow_that_failed_every_time_is_named"),
+    # A trial that fails on its branch counts as a broken workflow, so the alarm cries wolf.
+    (S, 'if run.get("head_branch") != "main":', 'if run.get("head_branch") is None:',
+     "test_ci_slots", "test_a_trial_on_a_branch_says_nothing_about_the_workflow"),
+    # The first pages of failed runs fill up with the trials of branches.
+    (S, "runs?status=failure&branch=main&created=", "runs?status=failure&created=",
+     "test_ci_slots", "test_the_report_opens_and_closes_the_issue"),
     # All new issues share one line again, so the second cancels the first one's greeting.
     ("workflows/welcome.yml", "  group: welcome-${{ github.event_name }}-${{ github.event.issue.number }}\n",
      "  group: welcome-${{ github.event_name }}\n",
