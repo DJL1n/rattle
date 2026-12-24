@@ -9,3 +9,5 @@ files:
   - {"path": "antt/crates/antt-elab/src/scope/late_lines.rs", "change": "edited", "why": "R111: refuse unrooted body and block `use` paths whose first name was brought by a header glob and also names a library or mount at the roots"}
   - {"path": "antt/crates/antt-elab/src/scope/means.rs", "change": "edited", "why": "R111: make `Scoper::is_a_library` `pub(super)` for `late_lines`"}
   - {"path": "antt/docs/elaborator/codes/Scope-d-l.md", "change": "edited", "why": "R111: regenerate elaborator codes documentation for `Finding::GlobCoversALibrary`"}
+  - {"path": "antt/docs/packaging.md", "change": "edited", "why": "R111: a glob's name covers no library in a `use` line below the header either, nor in the path before an empty list"}
+  - {"path": "antt/docs/primer-language.md", "change": "edited", "why": "R111: say that such a `use` line below the header is refused"}

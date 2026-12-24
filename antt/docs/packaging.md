@@ -100,7 +100,7 @@ What each part means:
     The order of the lines decides nothing.
     A glob's name in turn covers what lies further out, the prelude's names and the libraries': so a child's new `pub` name can change, in silence, what the text of the file that globs it means.
     So can a module that the child comes to pass on: beside a definition `X` that a leaf names, `X.v` is then the module's `v`, and the field is written `(X).v`.
-  - *In a `use` line a glob's name covers no library in silence:* a row that is spelled like the first name of a `use` line of the file, where that name means a library, is refused, as a declaration so spelled is. That line is written behind `package.`. (The path before an empty list goes by the glob's name.) This holds for lines of the header alone: below it the glob's name wins (a known fault).
+  - *In a `use` line a glob's name covers no library in silence:* a row that is spelled like the first name of a `use` line of the file, where that name means a library, is refused, as a declaration so spelled is. That line is written behind `package.`. So is the path before an empty list. Below the header it is the `use` line that is refused, unless something nearer hides the glob's name there.
   - *Two globs that bring two different things under one spelling are refused* at the second; a leaf that names one of them settles it.
     One thing by two globs is one row.
   - *`unfoldable from a.b use *`* passes the right to unfold on where a row has it, and refuses nothing.
