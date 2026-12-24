@@ -1,0 +1,86 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! A small allocator. Each thread keeps the blocks that it frees, and hands them out again.
+//!
+//! The room of a block is a power of two, and each thread has a list of free blocks for each. If that is empty, the
+//! block comes from `bump`. No block is split, joined with another, or given back to the host.
+
+#![total]
+
+use bump::PerThread;
+use core::alloc::{AllocError, Allocator};
+use core::cell::UnsafeCell;
+use core::operations::{addr, load, store};
+
+/// Any thread may use it, and free any block. The block then stays with the thread that freed it.
+#[derive(Clone, Copy)]
+pub struct FreeLists;
+
+unsafe impl Allocator for FreeLists {
+    ghost heap = { λ _. specs.the_heap };
+    ghost Extra = { specs.Extra };
+
+    fn allocate(&self, size: usize, align: usize) -> Result<*mut u8, AllocError> {
+        let kind = Kind::of(size, align);
+        if kind.exponent >= EXPONENTS {
+            return Err(AllocError);
+        }
+        let list = kind.list();
+        unsafe {
+            let block = load(list);
+            if addr(block) != 0 {
+                store(list, load(block as *const *mut u8));
+                return Ok(block);
+            }
+        }
+        let room = 1 << kind.exponent;
+        PerThread.allocate(room, if kind.is_aligned { room } else { LEAST })
+    }
+
+    unsafe fn deallocate(&self, block: *mut u8, size: usize, align: usize) {
+        let list = Kind::of(size, align).list();
+        unsafe {
+            store(block as *mut *mut u8, load(list));
+            store(list, block);
+        }
+    }
+}
+
+/// The least room of a block. The link to the next free one fits, and an alignment up to this needs no care.
+const LEAST: usize = 16;
+
+/// A block has less than 2 to this many bytes.
+const EXPONENTS: usize = 63;
+
+/// The blocks of a kind can stand in for each other.
+#[derive(Clone, Copy)]
+struct Kind {
+    /// A block has room for 2 to this many bytes.
+    exponent: usize,
+
+    /// Whether it starts at a multiple of its room. If not, that is a multiple of `LEAST`.
+    is_aligned: bool,
+}
+
+impl Kind {
+    fn of(size: usize, align: usize) -> Kind {
+        let least = size.max(align).max(LEAST);
+        Kind {
+            exponent: 64 - (least - 1).leading_zeros() as usize,
+            is_aligned: align > LEAST,
+        }
+    }
+
+    /// This thread's first free block of the kind, or null. A free block starts with the pointer to the next.
+    fn list(self) -> *mut *mut u8 {
+        let first = if self.is_aligned { EXPONENTS } else { 0 };
+        unsafe { (&raw const FREE.0 as *mut *mut u8).add(first + self.exponent) }
+    }
+}
+
+#[derive(Drop)]
+struct Free(UnsafeCell<[*mut u8; 2 * EXPONENTS]>);
+
+#[thread_local]
+static FREE: Free;

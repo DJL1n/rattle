@@ -1,0 +1,16 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! A page's module has one thread, and every byte of it is loaded. So it gets the smaller allocator, which has no
+//! caches for other threads and keeps nothing that it could give back.
+
+pub use free_lists::FreeLists as Heap;
+
+/// Whether a freed block of this size is known to be there. The lists don't say.
+pub(crate) fn has_kept(_size: usize) -> bool {
+    false
+}
+
+pub(crate) fn release_kept() {}
+
+pub(crate) fn trim() {}
