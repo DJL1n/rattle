@@ -4,7 +4,7 @@
 //! The part that touches the disk and the socket: each command, done.
 //!
 //! Every decision comes from the pure modules (`args`, `template`, `page`,
-//! `package`, `deb`, `rpm`, `watch`, `doctor`); what stays here is making
+//! `package`, `deb`, `rpm`, `msi`, `watch`, `doctor`); what stays here is making
 //! folders, reading and writing files, listening, running macOS's own signing
 //! and disk image tools, and starting the programs `doctor` asks about.
 
@@ -23,6 +23,7 @@ use server::{Call, Handler};
 
 use crate::deb;
 use crate::doctor;
+use crate::msi;
 use crate::package;
 use crate::page;
 use crate::rpm;
@@ -360,17 +361,22 @@ pub fn package(ask: &Package) -> Result<Packaged, String> {
 /// Makes the `.deb` of `program` in `out`, on any system, and gives its place.
 /// It is written beside its place first, so a failure leaves an earlier one whole.
 pub fn deb(program: &Path, config: &Path, out: &Path) -> Result<PathBuf, String> {
-    linux(program, config, out, |settings, name, bytes, icon, resources| deb::build(settings, name, bytes, icon, resources).map(|made| (made.name, made.bytes)))
+    installer(program, config, out, |settings, name, bytes, icon, resources| deb::build(settings, name, bytes, icon, resources).map(|made| (made.name, made.bytes)))
 }
 
 /// Makes the `.rpm` of `program`, as `deb` does the `.deb`.
 pub fn rpm(program: &Path, config: &Path, out: &Path) -> Result<PathBuf, String> {
-    linux(program, config, out, |settings, name, bytes, icon, resources| rpm::build(settings, name, bytes, icon, resources).map(|made| (made.name, made.bytes)))
+    installer(program, config, out, |settings, name, bytes, icon, resources| rpm::build(settings, name, bytes, icon, resources).map(|made| (made.name, made.bytes)))
 }
 
-/// Reads what a Linux package is made from, has `build` make its name and its
-/// bytes, and writes them.
-fn linux(
+/// Makes the `.msi` of `program`, as `deb` does the `.deb`.
+pub fn msi(program: &Path, config: &Path, out: &Path) -> Result<PathBuf, String> {
+    installer(program, config, out, |settings, name, bytes, icon, resources| msi::build(settings, name, bytes, icon, resources).map(|made| (made.name, made.bytes)))
+}
+
+/// Reads what a Linux or Windows package is made from, has `build` make its
+/// name and its bytes, and writes them.
+fn installer(
     program: &Path,
     config: &Path,
     out: &Path,
@@ -473,7 +479,7 @@ fn copy_folder(from: &Path, to: &Path) -> Result<(), String> {
 /// an app before it will notarise it: the hardened runtime and a timestamp.
 /// `entitlements` is the property list of what the app may ask for.
 fn sign(path: &Path, identity: Option<&str>, entitlements: Option<&Path>) -> Result<(), String> {
-    let mut args: Vec<&OsStr> = vec!["--force".as_ref(), "--sign".as_ref(), identity.unwrap_or("-").as_ref()];
+    let mut args: Vec<&OsStr> = ["--force", "--sign", identity.unwrap_or("-")].map(OsStr::new).into();
     if identity.is_some() {
         args.extend(["--options", "runtime", "--timestamp"].map(OsStr::new));
     }
@@ -529,8 +535,11 @@ pub fn doctor() -> Result<Vec<doctor::Finding>, String> {
     } else {
         doctor::System::Other
     };
-    // A folder of its own: `create_dir` fails if someone else made it first.
-    let scratch = std::env::temp_dir().join(format!("app-doctor-{}", std::process::id()));
+    // A folder of its own, also for each of two calls at once: `create_dir` fails if someone else made it first.
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static CALLS: AtomicU64 = AtomicU64::new(0);
+    let call = CALLS.fetch_add(1, Ordering::Relaxed);
+    let scratch = std::env::temp_dir().join(format!("app-doctor-{}-{call}", std::process::id()));
     fs::create_dir(&scratch).map_err(|e| format!("{}: {e}", scratch.display()))?;
     let chrome = std::env::var("CHROME").ok();
     let findings = doctor::examine(system, chrome.as_deref(), &mut |ask| start(ask, &scratch));

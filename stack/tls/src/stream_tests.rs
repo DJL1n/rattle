@@ -6,7 +6,8 @@
 mod tests {
     use std::io::{self, Read, Write};
     use std::net::{SocketAddr, TcpListener, TcpStream};
-    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{mpsc, Arc};
     use std::thread::{self, JoinHandle};
     use std::time::{Duration, Instant};
 
@@ -15,7 +16,7 @@ mod tests {
     use crate::connection::harness::{self as server_harness, Scripted};
     use crate::connection::{EcdsaP256, Failed, Limits, ServerConfig, ServerConnection, Status as ServerStatus};
     use crate::error::AlertDescription;
-    use crate::stream::{ConnectError, Error, TlsStream};
+    use crate::stream::{ConnectError, Error, TlsStream, Timeouts};
 
     fn pinned() -> Box<dyn CertVerifier> {
         Box::new(Pinned { leaf: server_harness::chain()[0].clone(), key: server_harness::key().verifying_key() })
@@ -177,20 +178,22 @@ mod tests {
 
     #[test]
     fn a_close_notify_ends_the_data_although_the_socket_stays_open() {
-        let (address, server) = serve(|mut peer| {
+        let (done, wait) = mpsc::channel::<()>();
+        let (address, server) = serve(move |mut peer| {
             peer.handshake();
             peer.write(&[3u8; 1000]);
             peer.conn.close();
             peer.send().unwrap();
-            // The socket stays open: a client that waits for its end is stuck here for three seconds.
-            thread::sleep(Duration::from_secs(3));
+            // The socket stays open until the client has read: one that waits for its end is stuck for ten seconds.
+            let _ = wait.recv_timeout(Duration::from_secs(10));
         });
         let mut stream = connect(address).unwrap();
         let started = Instant::now();
         let mut got = Vec::new();
         stream.read_to_end(&mut got).unwrap();
         assert_eq!(got, vec![3u8; 1000]);
-        assert!(started.elapsed() < Duration::from_secs(2), "the read waited for the end of the socket: {:?}", started.elapsed());
+        assert!(started.elapsed() < Duration::from_secs(5), "the read waited for the end of the socket: {:?}", started.elapsed());
+        drop(done);
         assert_eq!(stream.error(), None);
         drop(stream);
         server.join().unwrap();
@@ -325,10 +328,11 @@ mod tests {
 
     #[test]
     fn a_write_that_timed_out_leaves_no_hole_and_no_double() {
-        let (address, server) = serve(|mut peer| {
+        let (gave_up, wait) = mpsc::channel::<()>();
+        let (address, server) = serve(move |mut peer| {
             peer.handshake();
-            // Not reading for a while: the client's writes fill the buffers and wait.
-            thread::sleep(Duration::from_millis(3000));
+            // Not reading until the client has given up: its writes fill the buffers and wait.
+            let _ = wait.recv_timeout(Duration::from_secs(10));
             peer.read_all_until_close()
         });
         let mut stream = connect(address).unwrap();
@@ -359,8 +363,9 @@ mod tests {
         }
         let stuck = stuck.expect("the writes never waited, so the test proved nothing");
         // The timeout reached the socket: the write that was stuck gave up at the deadline, not when the server
-        // started to read (after 3 s).
-        assert!(started.elapsed() < Duration::from_millis(2000), "{:?}", started.elapsed());
+        // started to read (after 10 s).
+        assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+        drop(gave_up);
         assert!(matches!(stuck.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock), "{stuck}");
         // The bytes accepted are all of them that the server may get: flush the rest, then close.
         stream.set_deadline(soon(60));
@@ -449,11 +454,18 @@ mod tests {
                 let mut stream = TlsStream::connect_with(tcp, client_config(), Box::new(Scripted::new(90)), deadline).unwrap();
                 handshake_done.recv_timeout(Duration::from_secs(10)).unwrap(); // the server reads nothing more
                 stream.get_mut().set_nonblocking(true).unwrap();
+                // Full means that not one byte is taken for a while: the system goes on moving bytes to the peer's
+                // buffer after the first refusal, and a big write is refused where a small one still fits.
                 let chunk = vec![7u8; 64 * 1024];
-                loop {
-                    match stream.get_mut().write(&chunk) {
-                        Ok(_) => {}
-                        Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+                let (mut size, mut refused) = (chunk.len(), 0);
+                while refused < 10 {
+                    match stream.get_mut().write(&chunk[..size]) {
+                        Ok(_) => refused = 0,
+                        Err(e) if e.kind() == io::ErrorKind::WouldBlock && size > 1 => size = 1,
+                        Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                            refused += 1;
+                            thread::sleep(Duration::from_millis(20));
+                        }
                         Err(e) => panic!("{e}"),
                     }
                 }
@@ -565,6 +577,75 @@ mod tests {
         }
         assert_eq!(got, (0..80_000u32).map(|i| (i % 253) as u8).collect::<Vec<u8>>());
         assert_eq!(server.join().unwrap(), 80_000);
+    }
+
+    /// A socket whose writes can be refused, so that ciphertext is left unsent, as a timeout leaves it.
+    struct RefusingWrites {
+        tcp: TcpStream,
+        refuse: Arc<AtomicBool>,
+    }
+
+    impl Read for RefusingWrites {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            self.tcp.read(buf)
+        }
+    }
+
+    impl Write for RefusingWrites {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            if self.refuse.load(Ordering::SeqCst) {
+                return Err(io::Error::new(io::ErrorKind::WouldBlock, "the socket does not take it"));
+            }
+            self.tcp.write(buf)
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            self.tcp.flush()
+        }
+    }
+
+    impl Timeouts for RefusingWrites {
+        fn set_read_timeout(&self, timeout: Option<Duration>) -> io::Result<()> {
+            self.tcp.set_read_timeout(timeout)
+        }
+        fn set_write_timeout(&self, timeout: Option<Duration>) -> io::Result<()> {
+            self.tcp.set_write_timeout(timeout)
+        }
+    }
+
+    #[test]
+    fn plaintext_drained_before_a_failed_flush_is_still_given_to_the_caller() {
+        let data: Vec<u8> = (0..100_000u32).map(|i| (i % 251) as u8).collect();
+        let whole = data.clone();
+        let (address, server) = serve(move |mut peer| {
+            peer.handshake();
+            peer.write(&data);
+            let _ = peer.read_all_until_close();
+        });
+        let tcp = TcpStream::connect(address).unwrap();
+        let refuse = Arc::new(AtomicBool::new(false));
+        let socket = RefusingWrites { tcp, refuse: refuse.clone() };
+        let mut stream = TlsStream::connect_with(socket, client_config(), Box::new(Scripted::new(90)), soon(20)).unwrap();
+        let mut buf = [0u8; 100];
+        let mut got = Vec::new();
+        let n = stream.read(&mut buf).unwrap();
+        got.extend_from_slice(&buf[..n]);
+        // A write that the socket does not take keeps its ciphertext for the next flush, as a timeout does,
+        // and is no error: the connection has taken the bytes.
+        refuse.store(true, Ordering::SeqCst);
+        assert_eq!(stream.write(b"x").unwrap(), 1);
+        // The connection has plaintext queued: the read drains it and then fails to flush. It has to give
+        // the plaintext anyway, or it is lost: the connection no longer has it.
+        let n = stream.read(&mut buf).unwrap();
+        got.extend_from_slice(&buf[..n]);
+        refuse.store(false, Ordering::SeqCst);
+        while got.len() < whole.len() {
+            let n = stream.read(&mut buf).unwrap();
+            assert!(n > 0, "the stream ended early at {} bytes", got.len());
+            got.extend_from_slice(&buf[..n]);
+        }
+        assert_eq!(got, whole);
+        stream.close().unwrap();
+        server.join().unwrap();
     }
 
     #[test]

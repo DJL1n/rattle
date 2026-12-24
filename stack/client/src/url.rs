@@ -5,13 +5,14 @@
 //! The properties it keeps, tested in `tests.rs`: only `http://` and `https://`
 //! are read, and `secure` says which (the port is 80 or 443 when absent);
 //! user info (`user@host`) is refused; a host is a name, an IPv4 address or
-//! an IPv6 address in brackets, and a number-like host that is not an IPv4
+//! an IPv6 address in brackets, and a host that ends in a number (its last
+//! label is decimal, or hex after `0x`) but is not a dotted-decimal IPv4
 //! address is refused; the port is 1 to 65535 (80 when absent); the
 //! fragment is dropped and an empty path becomes `/`; the target holds no
 //! byte that could end or split the request line (space, control, non-ASCII).
 
 use crate::Error;
-use std::net::{Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Url {
@@ -25,6 +26,12 @@ pub struct Url {
 }
 
 impl Url {
+    /// Whether nobody on the network can read what is sent there: it goes over TLS, or stays on this machine. Ask before
+    /// a password, a cookie or a token goes out. A name other than "localhost" is never looked up for this.
+    pub fn is_private(&self) -> bool {
+        self.secure || self.host.eq_ignore_ascii_case("localhost") || self.host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
+    }
+
     pub fn parse(url: &str) -> Result<Url, Error> {
         let bad = Error::BadUrl;
         let (rest, secure) = match url.split_at_checked(7) {
@@ -50,7 +57,7 @@ impl Url {
                 let (host, port) = authority.split_at(authority.rfind(':').unwrap_or(authority.len()));
                 let name = !host.is_empty()
                     && host.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._".contains(&b));
-                let number = host.bytes().all(|b| b.is_ascii_digit() || b == b'.');
+                let number = host.bytes().all(|b| b.is_ascii_digit() || b == b'.') || ends_in_a_number(host);
                 if !name || (number && host.parse::<Ipv4Addr>().is_err()) {
                     return Err(bad("not a host name or IPv4 address"));
                 }
@@ -76,5 +83,21 @@ impl Url {
     pub fn authority(&self) -> String {
         let host = if self.host.contains(':') { format!("[{}]", self.host) } else { self.host.clone() };
         if self.port == if self.secure { 443 } else { 80 } { host } else { format!("{host}:{}", self.port) }
+    }
+}
+
+/// Whether `host` ends in a number, as the WHATWG URL Standard reads a host:
+/// its last label (one trailing dot aside) is decimal digits, or `0x` or `0X`
+/// and hex digits. Such a host is an IPv4 address or nothing, never a name:
+/// the system resolver (`inet_aton`) reads `0x7f.1`, `0x7f000001` and `1.2.3`
+/// as 127.0.0.1, 127.0.0.1 and 1.2.0.3, so a caller that checks `Url::host`
+/// would see one host while another is dialled.
+fn ends_in_a_number(host: &str) -> bool {
+    let host = host.strip_suffix('.').unwrap_or(host);
+    let last = host.rsplit('.').next().unwrap_or("");
+    let hex = last.strip_prefix("0x").or_else(|| last.strip_prefix("0X"));
+    match hex {
+        Some(digits) => digits.bytes().all(|b| b.is_ascii_hexdigit()),
+        None => !last.is_empty() && last.bytes().all(|b| b.is_ascii_digit()),
     }
 }

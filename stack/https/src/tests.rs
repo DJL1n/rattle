@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 
+mod h3;
 mod wss;
 
 const LIMIT: Duration = Duration::from_secs(60);
@@ -177,7 +178,8 @@ fn s_client(pki: &Pki, port: u16, args: &[&str], input: &[u8]) -> (bool, String)
     (success, String::from_utf8_lossy(&out).into_owned())
 }
 
-/// `curl` with the CA of `pki`, `localhost` taken to be 127.0.0.1, HTTP/1.1 over TLS 1.3.
+/// `curl` with the CA of `pki`, `localhost` taken to be 127.0.0.1, HTTP/1.1 over TLS 1.3. (The server speaks no other
+/// version; the option `--tlsv1.3` is not given, since the curl of macOS speaks 1.3 and yet refuses that option.)
 fn curl(pki: &Pki, port: u16, args: &[&str]) -> (bool, Vec<u8>) {
     curl_as(pki, port, "--http1.1", args)
 }
@@ -185,7 +187,7 @@ fn curl(pki: &Pki, port: u16, args: &[&str]) -> (bool, Vec<u8>) {
 /// The same with the HTTP version that `version` (`--http1.1` or `--http2`) asks for.
 fn curl_as(pki: &Pki, port: u16, version: &str, args: &[&str]) -> (bool, Vec<u8>) {
     let child = Command::new("curl")
-        .args(["-sS", "--max-time", "60", version, "--tlsv1.3", "--cacert"])
+        .args(["-sS", "--max-time", "60", version, "--cacert"])
         .arg(&pki.ca)
         .arg("--resolve")
         .arg(format!("localhost:{port}:127.0.0.1"))
@@ -221,6 +223,18 @@ fn openssl_s_client_verifies_the_chain_gets_http_1_1_and_an_answer() {
     // the chain that it verified is the one in the file: leaf, then the CA
     assert!(out.contains("0 s:CN=localhost") && out.contains("1 s:CN=Test CA"), "{out}");
     assert_eq!(running.stop(), Report { cut_off: 0, woken: true });
+}
+
+#[test]
+fn a_client_that_has_only_aes_128_gcm_gets_an_answer() {
+    let Some(pki) = pki() else { return };
+    let running = up(&pki);
+    let request = b"GET /hi HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+    let only = ["-tls1_3", "-ciphersuites", "TLS_AES_128_GCM_SHA256"];
+    let (_, out) = s_client(&pki, running.address.port(), &only, request);
+    assert!(out.contains("TLSv1.3") && out.contains("TLS_AES_128_GCM_SHA256"), "{out}");
+    assert!(out.contains("HTTP/1.1 200 OK") && out.contains("\r\n\r\nhi"), "{out}");
+    running.stop();
 }
 
 #[test]
@@ -417,10 +431,11 @@ fn accept_gives_up_at_its_deadline_even_when_the_client_says_nothing() {
     let error = tls.accept(&socket, begun + Duration::from_millis(300)).err().expect("no handshake with a silent client");
     assert_eq!(error.kind(), ErrorKind::TimedOut);
     assert!(begun.elapsed() >= Duration::from_millis(250) && begun.elapsed() < Duration::from_secs(5), "{:?}", begun.elapsed());
-    // and a deadline that has passed is not waited for at all
+    // and a deadline that has passed is not waited for at all, whatever the socket's own timeout says
+    socket.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
     let begun = Instant::now();
     assert_eq!(tls.accept(&socket, begun).err().unwrap().kind(), ErrorKind::TimedOut);
-    assert!(begun.elapsed() < Duration::from_millis(50), "{:?}", begun.elapsed());
+    assert!(begun.elapsed() < Duration::from_secs(5), "{:?}", begun.elapsed());
     drop(silent);
     // a total, not a wait for each read: a client that sends a byte every 100 ms is not waited for past it
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -507,6 +522,9 @@ fn a_body_that_ends_with_the_connection_is_ended_by_a_close_notify_so_that_it_is
     let want: Vec<u8> = (0..3u8).flat_map(|i| vec![b'a' + i; 5000]).collect();
     assert!(ok, "curl: {}", String::from_utf8_lossy(&body));
     assert!(body == want, "{} bytes", body.len());
+    // (the curl of macOS does not say that the `close_notify` is missing; `s_client` does, by its exit status)
+    let (ok, out) = s_client(&pki, port, &[], b"GET /stream HTTP/1.0\r\nHost: localhost\r\n\r\n");
+    assert!(ok && out.contains(std::str::from_utf8(&want).unwrap()), "{out}");
     running.stop();
 }
 

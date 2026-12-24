@@ -123,21 +123,40 @@ fn a_listener_that_std_made_accepts_without_blocking() {
     let std_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = std_listener.local_addr().unwrap();
     let clone = std_listener.try_clone().unwrap();
+    // The client comes when it is told to, after the accept has timed out. An accept that held the thread would never
+    // get there: the client comes by itself in the end, and the accept that takes it fails the test.
+    let (timed_out, wait) = std::sync::mpsc::channel::<()>();
     let late = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(300));
+        let _ = wait.recv_timeout(Duration::from_secs(30));
         std::net::TcpStream::connect(address).unwrap()
     });
     block_on(async {
         let listener = TcpListener::from_std(clone).unwrap();
-        let started = std::time::Instant::now();
         let waiting = timeout(Duration::from_millis(50), listener.accept());
         let tick = spawn(async { crate::sleep(Duration::from_millis(10)).await });
-        assert!(waiting.await.is_err(), "nothing had come yet");
+        assert!(waiting.await.is_err(), "nothing had come yet: the thread was held by the accept");
         tick.await.unwrap();
-        assert!(started.elapsed() < Duration::from_millis(250), "the thread was held by the accept");
+        timed_out.send(()).unwrap();
         let (stream, _) = timeout(Duration::from_secs(5), listener.accept()).await.unwrap().unwrap();
         drop(stream);
     });
     late.join().unwrap();
     drop(std_listener);
+}
+
+/// Two threads that share a listener share its one handle. (What a second handle does is seen on Windows only, where
+/// an accept that comes too late can block for ever: `server`'s `many_rounds_of_one_connection_leave_no_loop_behind`.)
+#[test]
+fn a_clone_of_a_listener_is_the_same_handle() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let clone = listener.clone();
+    assert_eq!(clone.handle(), listener.handle(), "a clone made a second handle to the socket");
+    drop(listener);
+    // The socket is open as long as one of them is.
+    let address = clone.local_addr().unwrap();
+    let client = std::thread::spawn(move || std::net::TcpStream::connect(address).unwrap());
+    block_on(async {
+        timeout(Duration::from_secs(5), clone.accept()).await.expect("the clone takes no connection").unwrap();
+    });
+    client.join().unwrap();
 }

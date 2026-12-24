@@ -17,7 +17,7 @@
 //! (`GET http://a/b`) is refused as well, as is `*`: only a path is read, so
 //! no `Host` is ever overridden by a target.
 
-use crate::head;
+use crate::read_head;
 
 /// The longest head we read, blank line included.
 pub const MAX_HEAD: usize = 16 * 1024;
@@ -68,7 +68,7 @@ pub enum Parsed {
 
 /// Reads the head at the start of `input`.
 ///
-/// The head is read by `head::read`, which is proved against the grammar of `rattle/examples/http`: what it takes, the
+/// The head is read by `read_head::read`, which is proved against the grammar of `rattle/examples/http`: what it takes, the
 /// grammar reads the same way. `parse_by_lines` is the older reader of the same head, line by line. It tells why a head is
 /// refused (so every refusal is the one it always was) and is the oracle of the tests; it never makes a request.
 pub fn parse(input: &[u8]) -> Result<Parsed, Refused> {
@@ -81,7 +81,7 @@ pub fn parse(input: &[u8]) -> Result<Parsed, Refused> {
         return Err(Refused::TooLarge);
     }
     let head = std::str::from_utf8(&input[..end - 4]).map_err(|_| Refused::Malformed)?;
-    let Some(read) = head::read(&input[..end], MAX_HEADERS) else {
+    let Some(read) = read_head::read(&input[..end], MAX_HEADERS) else {
         return match parse_by_lines(input) {
             Err(refused) => Err(refused),
             Ok(_) => Err(Refused::Malformed),
@@ -103,7 +103,7 @@ pub fn parse(input: &[u8]) -> Result<Parsed, Refused> {
     Ok(Parsed::Done(request, read.used))
 }
 
-/// The head read line by line: what `parse` was before `head::read`. See `parse`.
+/// The head read line by line: what `parse` was before `read_head::read`. See `parse`.
 pub(crate) fn parse_by_lines(input: &[u8]) -> Result<Parsed, Refused> {
     let end = match find_blank_line(input) {
         Some(end) => end,
@@ -245,8 +245,8 @@ pub(crate) fn is_token(s: &str) -> bool {
         && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
 }
 
-/// `Host = uri-host [ ":" port ]`, as `check_host` reads it.
-fn is_host_value(value: &[u8]) -> bool {
+/// `Host = uri-host [ ":" port ]`, as `check_host` reads it. Public for `server`, which holds HTTP/2 to the same rule.
+pub fn is_host_value(value: &[u8]) -> bool {
     let is_name = |b: &u8| b.is_ascii_alphanumeric() || b"-._~".contains(b);
     let is_address = |b: &u8| b.is_ascii_hexdigit() || *b == b':' || *b == b'.';
     // `[:digits]` or nothing; the port may be empty (`port = *DIGIT`).

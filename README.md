@@ -10,6 +10,8 @@
 
 **Funding secured: Open Rattle is fully sustainable for the next two years.** Every pull request is checked and gets a decision within 24 hours.
 
+**Found a security hole, or a false proof that passes? [Report it privately here](https://github.com/openrattleorg/rattle/security/advisories/new).** Any GitHub account can send one, and you don't need to ask us first. Only the maintainers see it. Please don't open a public issue for it.
+
 Feel free to submit any issue or pull request. We never ban anyone for an honest mistake, only for code that is malicious on purpose. We merge most of what comes in and move fast, so contributions add up quickly here. The maintainers' own notes (`MISTAKES.yaml`, `TODO.yaml`, `OPTIMIZE.yaml` and `reviews/`) are public, so your AI can learn from them. Anthropic and OpenAI run programs that give open-source contributors free Claude and Codex plans: your work here can back your application.
 
 **Run the checks before you open a pull request:** commit, run `python3 tools/check.py`, fix what it reports, and put the line it prints in the PR description: it declares that your checks are green. Without it, or with a red answer, CI does not start, the PR can't merge, and a bot sends it back to you. The command picks the checks for what you changed and lists what your machine could not run. An honest mistake is fine, because it can't get through: CI checks every pull request again, and nothing merges until every check passes. When one fails, you or your AI fix it and push again; the maintainers do not fix it for you. A core maintainer starts CI on a pull request that touches the core, and reviews it.
@@ -28,6 +30,7 @@ Feel free to submit any issue or pull request. We never ban anyone for an honest
 | How decisions are made | [GOVERNANCE.yaml](GOVERNANCE.yaml) and [MAINTAINERS](MAINTAINERS) |
 | An AI agent (or driving one) | [AGENTS.md](AGENTS.md) and the [skills](skills), then CONTRIBUTING.yaml |
 | Someone with a PR on upstream | Open it here instead. We would love to review it |
+| Someone who found a security hole | [Report it privately](https://github.com/openrattleorg/rattle/security/advisories/new), no need to ask first |
 | Someone with a question or idea | [Open an issue](https://github.com/openrattleorg/rattle/issues/new) |
 
 ### Repository map
@@ -71,19 +74,35 @@ Every fork of Rattle, ranked by its own commits. The stats job in [`tools/site-s
 
 <!-- forks:end -->
 
+## What we added to the original Rattle
+
+Open Rattle starts from [Anthropic's Rattle](https://github.com/anthropics/rattle) and keeps everything it had. This table counts the finished features of both; the table is also on [openrattle.org](https://openrattle.org/#original).
+
+<!-- original:start -->
+
+[![Table: What we added to the original Rattle; click for the text version.](https://raw.githubusercontent.com/openrattleorg/stats/main/tables/original.svg)](https://openrattle.org/#original)
+
+Counted on our own feature list, planned or not. Most of what we added is tested, not yet proved.
+
+<!-- original:end -->
+
 ## Platform support
 
-What works today, what is being built and what is planned. Every feature has its own row: the UI table shows each click, key and menu on each platform, and the lists under it name the test behind each finished feature; [ROADMAP.yaml](ROADMAP.yaml) explains the proof levels A1 to A3. The same tables are on [openrattle.org](https://openrattle.org/#support). Both are made from [FUNCTIONALITY-CHECKLIST.yaml](FUNCTIONALITY-CHECKLIST.yaml) on `main` and follow it by themselves: a feature turns green minutes after the pull request that finishes it lands.
+How much of Rattle is done, counted: 25/150 means 25 of 150 are done, and a full count is green. Every feature has its own row and its checkpoints: the UI table shows each click, key and menu on each platform, and the lists under it name the test behind each finished feature; [ROADMAP.yaml](ROADMAP.yaml) explains the proof levels A1 to A3. The same tables are on [openrattle.org](https://openrattle.org/#support). Both are made from [FUNCTIONALITY-CHECKLIST.yaml](FUNCTIONALITY-CHECKLIST.yaml) on `main` and follow it by themselves: a feature turns green minutes after the pull request that finishes it lands.
 
 <!-- support:start -->
 
-🟢 Works today · 🟡 In development · 🟤 On the roadmap · 🟣 Research · 🔴 Not planned · ⚪ Does not apply
+🟢 Finished: every checkpoint is done · 🟡 In development: 25/150 means 25 of 150 are done · 🔴 Not planned · ⚪ Does not apply
 
 **Operating systems and processors**
 
 [![Table: Operating systems and processors; click for the text version.](https://raw.githubusercontent.com/openrattleorg/stats/main/tables/platforms.svg)](https://openrattle.org/#support)
 
 **Front end and UI: every feature on every platform**
+
+**How much works, counted**
+
+[![Table: Front end and UI: every feature on every platform, How much works, counted; click for the text version.](https://raw.githubusercontent.com/openrattleorg/stats/main/tables/ui-all.svg)](https://openrattle.org/#ui-all)
 
 **Mouse, trackpad and pen**
 
@@ -211,10 +230,6 @@ The maker's compiler, driver and chip are trusted, not proved.
 
 [![Table: Language: every feature, In development; click for the text version.](https://raw.githubusercontent.com/openrattleorg/stats/main/tables/list-language-dev.svg)](https://openrattle.org/#list-language-dev)
 
-**On the roadmap**
-
-[![Table: Language: every feature, On the roadmap; click for the text version.](https://raw.githubusercontent.com/openrattleorg/stats/main/tables/list-language-plan.svg)](https://openrattle.org/#list-language-plan)
-
 **Not planned**
 
 [![Table: Language: every feature, Not planned; click for the text version.](https://raw.githubusercontent.com/openrattleorg/stats/main/tables/list-language-no.svg)](https://openrattle.org/#list-language-no)
@@ -229,10 +244,6 @@ The maker's compiler, driver and chip are trusted, not proved.
 
 [![Table: Standard library: every feature, In development; click for the text version.](https://raw.githubusercontent.com/openrattleorg/stats/main/tables/list-library-dev.svg)](https://openrattle.org/#list-library-dev)
 
-**On the roadmap**
-
-[![Table: Standard library: every feature, On the roadmap; click for the text version.](https://raw.githubusercontent.com/openrattleorg/stats/main/tables/list-library-plan.svg)](https://openrattle.org/#list-library-plan)
-
 **Compiler: every feature**
 
 **Done**
@@ -242,10 +253,6 @@ The maker's compiler, driver and chip are trusted, not proved.
 **In development**
 
 [![Table: Compiler: every feature, In development; click for the text version.](https://raw.githubusercontent.com/openrattleorg/stats/main/tables/list-compiler-dev.svg)](https://openrattle.org/#list-compiler-dev)
-
-**On the roadmap**
-
-[![Table: Compiler: every feature, On the roadmap; click for the text version.](https://raw.githubusercontent.com/openrattleorg/stats/main/tables/list-compiler-plan.svg)](https://openrattle.org/#list-compiler-plan)
 
 **Proofs: every feature**
 
@@ -257,10 +264,6 @@ The maker's compiler, driver and chip are trusted, not proved.
 
 [![Table: Proofs: every feature, In development; click for the text version.](https://raw.githubusercontent.com/openrattleorg/stats/main/tables/list-proofs-dev.svg)](https://openrattle.org/#list-proofs-dev)
 
-**On the roadmap**
-
-[![Table: Proofs: every feature, On the roadmap; click for the text version.](https://raw.githubusercontent.com/openrattleorg/stats/main/tables/list-proofs-plan.svg)](https://openrattle.org/#list-proofs-plan)
-
 **Tools: every feature**
 
 **Done**
@@ -270,10 +273,6 @@ The maker's compiler, driver and chip are trusted, not proved.
 **In development**
 
 [![Table: Tools: every feature, In development; click for the text version.](https://raw.githubusercontent.com/openrattleorg/stats/main/tables/list-tooling-dev.svg)](https://openrattle.org/#list-tooling-dev)
-
-**On the roadmap**
-
-[![Table: Tools: every feature, On the roadmap; click for the text version.](https://raw.githubusercontent.com/openrattleorg/stats/main/tables/list-tooling-plan.svg)](https://openrattle.org/#list-tooling-plan)
 
 **Backend and servers: every feature**
 
@@ -285,10 +284,6 @@ The maker's compiler, driver and chip are trusted, not proved.
 
 [![Table: Backend and servers: every feature, In development; click for the text version.](https://raw.githubusercontent.com/openrattleorg/stats/main/tables/list-backend-dev.svg)](https://openrattle.org/#list-backend-dev)
 
-**On the roadmap**
-
-[![Table: Backend and servers: every feature, On the roadmap; click for the text version.](https://raw.githubusercontent.com/openrattleorg/stats/main/tables/list-backend-plan.svg)](https://openrattle.org/#list-backend-plan)
-
 **Cloud and infrastructure: every feature**
 
 **Done**
@@ -299,10 +294,6 @@ The maker's compiler, driver and chip are trusted, not proved.
 
 [![Table: Cloud and infrastructure: every feature, In development; click for the text version.](https://raw.githubusercontent.com/openrattleorg/stats/main/tables/list-cloud-dev.svg)](https://openrattle.org/#list-cloud-dev)
 
-**On the roadmap**
-
-[![Table: Cloud and infrastructure: every feature, On the roadmap; click for the text version.](https://raw.githubusercontent.com/openrattleorg/stats/main/tables/list-cloud-plan.svg)](https://openrattle.org/#list-cloud-plan)
-
 **GPUs, accelerators and Python: every feature**
 
 **Done**
@@ -312,10 +303,6 @@ The maker's compiler, driver and chip are trusted, not proved.
 **In development**
 
 [![Table: GPUs, accelerators and Python: every feature, In development; click for the text version.](https://raw.githubusercontent.com/openrattleorg/stats/main/tables/list-compute-dev.svg)](https://openrattle.org/#list-compute-dev)
-
-**On the roadmap**
-
-[![Table: GPUs, accelerators and Python: every feature, On the roadmap; click for the text version.](https://raw.githubusercontent.com/openrattleorg/stats/main/tables/list-compute-plan.svg)](https://openrattle.org/#list-compute-plan)
 
 <!-- support:end -->
 

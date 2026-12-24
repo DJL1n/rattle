@@ -1,4 +1,5 @@
-//! A message builder for e-mail (RFC 5322, with MIME per RFC 2045-2047).
+//! A message builder for e-mail (RFC 5322, with MIME per RFC 2045-2047
+//! and RFC 2231).
 //! Pure code, no I/O: it writes the bytes of a message; sending them is
 //! `smtp`.
 //!
@@ -14,7 +15,10 @@
 //!   in an address value only the display name is encoded, never the
 //!   addr-spec: a value whose addr-spec is not ASCII is refused
 //!   (`Error::NonAsciiAddrSpec`), because an encoded-word must not
-//!   appear in an addr-spec (RFC 2047 section 5);
+//!   appear in an addr-spec (RFC 2047 section 5). A quoted display name
+//!   is encoded without its quotes and escaping backslashes;
+//! - A non-ASCII attachment `filename` is written as an extended
+//!   parameter (RFC 2231), an ASCII one as a quoted-string;
 //! - No line of the output exceeds 998 bytes (RFC 5322 section 2.1.1);
 //!   a line that cannot fit is refused with `Error::LineTooLong`;
 //! - Text parts are quoted-printable (line breaks in the text become
@@ -30,7 +34,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
-use crate::encoding::{base64_wrapped, encoded_word, quoted_printable};
+use crate::encoding::{base64_wrapped, encoded_word, extended_value, quoted_printable};
 
 /// The longest line RFC 5322 section 2.1.1 allows, excluding CRLF.
 pub const MAX_LINE: usize = 998;
@@ -105,8 +109,8 @@ impl Message {
     /// Writes the message as RFC 5322 bytes, with CRLF line endings.
     pub fn build(&self) -> Result<Vec<u8>, Error> {
         // The attachment fields are written into MIME headers inside
-        // quoted strings or as an unquoted token; check them before
-        // anything is written.
+        // quoted strings, as extended values or as an unquoted token;
+        // check them before anything is written.
         for attachment in &self.attachments {
             check_attachment_field("attachment filename", &attachment.filename, false)?;
             check_attachment_field("attachment content type", &attachment.content_type, true)?;
@@ -215,13 +219,12 @@ impl Message {
             body.push_str("\r\n");
             // Then each attachment as base64, wrapped at 76 characters.
             for attachment in &self.attachments {
-                let filename = escape_quoted(&attachment.filename);
                 body.push_str(&format!("--{boundary}\r\n"));
-                let line = format!("Content-Type: {}; name=\"{filename}\"\r\n", attachment.content_type);
+                let line = format!("Content-Type: {}; {}\r\n", attachment.content_type, parameter("name", &attachment.filename));
                 check_line(&line)?;
                 body.push_str(&line);
                 body.push_str("Content-Transfer-Encoding: base64\r\n");
-                let line = format!("Content-Disposition: attachment; filename=\"{filename}\"\r\n");
+                let line = format!("Content-Disposition: attachment; {}\r\n", parameter("filename", &attachment.filename));
                 check_line(&line)?;
                 body.push_str(&line);
                 body.push_str("\r\n");
@@ -267,6 +270,16 @@ fn check_attachment_field(name: &'static str, value: &str, unquoted: bool) -> Re
     Ok(())
 }
 
+/// One MIME parameter: `name="value"`, or `name*=utf-8''value` with the
+/// value percent-encoded when it is not ASCII (RFC 2231 section 4).
+fn parameter(name: &str, value: &str) -> String {
+    if value.is_ascii() {
+        format!("{name}=\"{}\"", escape_quoted(value))
+    } else {
+        format!("{name}*={}", extended_value(value))
+    }
+}
+
 /// Escapes `"` and `\` for a MIME quoted-string, so a filename cannot
 /// break out of its quotes.
 fn escape_quoted(value: &str) -> String {
@@ -300,10 +313,11 @@ fn push_line(out: &mut String, name: &'static str, value: &str) -> Result<(), Er
 
 /// Encodes one address header value. In `Name <addr>`, only the display
 /// name is encoded: an encoded-word must not appear in an addr-spec
-/// (RFC 2047 section 5). A value whose addr-spec is not ASCII — a bare
-/// address, a malformed angle address, or a non-ASCII address inside
-/// the brackets — is refused, never encoded as a whole. Pure ASCII is
-/// kept as-is.
+/// (RFC 2047 section 5). What is encoded is the name's `phrase_value`,
+/// because the quotes would show inside an encoded-word. A value whose
+/// addr-spec is not ASCII — a bare address, a malformed angle address,
+/// or a non-ASCII address inside the brackets — is refused, never
+/// encoded as a whole. Pure ASCII is kept as-is.
 fn encode_address(header: &'static str, value: &str) -> Result<String, Error> {
     if value.is_ascii() {
         return Ok(value.to_string());
@@ -315,13 +329,35 @@ fn encode_address(header: &'static str, value: &str) -> Result<String, Error> {
             if phrase.is_empty() {
                 Ok(value[i..].to_string())
             } else {
-                Ok(format!("{} {}", encoded_word(phrase), &value[i..]))
+                Ok(format!("{} {}", encoded_word(&phrase_value(phrase)), &value[i..]))
             }
         }
         // Anything else has a non-ASCII addr-spec, which cannot be
         // written as an encoded-word (RFC 2047 section 5).
         _ => Err(Error::NonAsciiAddrSpec(header)),
     }
+}
+
+/// The value of a phrase: quotes delimit a quoted-string and are not
+/// part of its value, and a backslash inside one quotes the next
+/// character (RFC 5322 section 3.2.4). Text outside quotes stays as
+/// written, so quoted and unquoted words may be mixed.
+fn phrase_value(phrase: &str) -> String {
+    let mut value = String::with_capacity(phrase.len());
+    let mut chars = phrase.chars();
+    let mut in_quote = false;
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => in_quote = !in_quote,
+            '\\' if in_quote => {
+                if let Some(escaped) = chars.next() {
+                    value.push(escaped);
+                }
+            }
+            _ => value.push(c),
+        }
+    }
+    value
 }
 
 /// The index of the `<` that starts the angle address of `value`: the
