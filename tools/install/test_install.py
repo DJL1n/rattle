@@ -562,6 +562,12 @@ class InstallTest(unittest.TestCase):
         done = subprocess.run(["sh", "-s"], input=text[:whole], env=env, capture_output=True, text=True)
         self.assert_installed(done)
 
+    def test_the_checksum_does_not_depend_on_the_temporary_folder_name(self):
+        scratch = self.tmp / "with\\backslash"
+        scratch.mkdir()
+        self.assert_installed(self.run_script(env={"TMPDIR": str(scratch)}))
+        self.assertEqual(list(scratch.iterdir()), [])
+
     def test_nothing_is_left_in_the_temporary_folder(self):
         scratch = self.tmp / "scratch"
         scratch.mkdir()

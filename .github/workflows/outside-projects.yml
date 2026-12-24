@@ -91,8 +91,11 @@ jobs:
           for side in last new; do
             run=$(jq -r ".$side.run" picked.json)
             commit=$(jq -r ".$side.commit" picked.json)
-            gh run download "$run" --name "rattle-$commit" --dir "compilers/$side" ||
-              { echo "::error::run $run no longer has its compiler; start bootstrap.yml again"; exit 1; }
+            # comparison.py already fetched and verified the earlier upload by ID.
+            if [ "$FOR_RELEASE" != true ] || [ "$side" = new ]; then
+              gh run download "$run" --name "rattle-$commit" --dir "compilers/$side" ||
+                { echo "::error::run $run no longer has its compiler; start bootstrap.yml again"; exit 1; }
+            fi
             echo "$side=$commit" >> "$GITHUB_OUTPUT"
           done
           sha256sum compilers/last/rattle compilers/new/rattle

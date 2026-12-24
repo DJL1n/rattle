@@ -261,9 +261,9 @@ main() {
       die "this ssh-keygen cannot check a signature: OpenSSH 8.1 or later is needed. Nothing was installed" ;;
   esac
   if command -v sha256sum >/dev/null 2>&1; then
-    sha256() { sha256sum "$1" | cut -d' ' -f1; }
+    sha256() { sha256sum < "$1" | cut -d' ' -f1; }
   elif command -v shasum >/dev/null 2>&1; then
-    sha256() { shasum -a 256 "$1" | cut -d' ' -f1; }
+    sha256() { shasum -a 256 < "$1" | cut -d' ' -f1; }
   else
     die "sha256sum or shasum is needed, to check the package"
   fi
