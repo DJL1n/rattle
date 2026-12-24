@@ -23,6 +23,8 @@ on:
       - ".github/workflows/release.yml"
       - ".github/workflows/bootstrap.yml"
       - ".github/workflows/last-compiler.yml"
+      - ".github/workflows/macos-build.yml"
+      - ".github/workflows/outside-projects.yml"
       - ".github/scripts/compiler_key.py"
   schedule:
     # Mondays, after bootstrap.yml's Sunday run has had time to fill the cache.
@@ -87,7 +89,9 @@ jobs:
           dash -n tools/install/install.sh
       - name: Select a compiler from the source builds
         if: runner.os == 'Linux'
-        run: python3 -B tools/install/test_compiler.py -v
+        run: |
+          python3 -B tools/install/test_compiler.py -v
+          python3 -B tools/install/test_comparison.py -v
       - name: The tests, with their planted faults
         run: |
           if ! command -v busybox > /dev/null; then

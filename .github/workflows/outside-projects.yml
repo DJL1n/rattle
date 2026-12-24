@@ -10,13 +10,21 @@
 # our script writes from the exit statuses.
 #
 # Start it by hand, or call it from the workflow that makes the release. The
-# compilers come from bootstrap.yml, which keeps each for 30 days. Without
-# numbers these are its two newest good runs on main.
+# compilers come from bootstrap.yml. A release supplies its own source run
+# and checks the bytes against the compiler that went into the package.
 name: outside-projects
 
 on:
   workflow_call:
     inputs:
+      for_release:
+        description: Compare the packaged compiler with an earlier source build on main
+        type: boolean
+        default: false
+      compiler_sha256:
+        description: The digest recorded before making the package
+        type: string
+        default: ""
       new:
         description: The run of bootstrap.yml that made the new compiler
         type: string
@@ -60,17 +68,25 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: .github
+          sparse-checkout: |
+            .github
+            tools/install
       - name: Pick them and fetch them
         id: pick
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          FOR_RELEASE: ${{ inputs.for_release }}
+          COMPILER_SHA256: ${{ inputs.compiler_sha256 }}
           NEW: ${{ inputs.new }}
           LAST: ${{ inputs.last }}
         run: |
-          gh api "repos/$GH_REPO/actions/workflows/bootstrap.yml/runs?branch=main&status=success&per_page=100" --jq .workflow_runs > runs.json
-          python3 -B .github/scripts/outside_projects.py pick runs.json "$NEW" "$LAST" > picked.json
+          if [ "$FOR_RELEASE" = true ]; then
+            python3 -B tools/install/comparison.py > picked.json
+          else
+            gh api "repos/$GH_REPO/actions/workflows/bootstrap.yml/runs?branch=main&status=success&per_page=100" --jq .workflow_runs > runs.json
+            python3 -B .github/scripts/outside_projects.py pick runs.json "$NEW" "$LAST" > picked.json
+          fi
           cat picked.json
           for side in last new; do
             run=$(jq -r ".$side.run" picked.json)
@@ -80,6 +96,11 @@ jobs:
             echo "$side=$commit" >> "$GITHUB_OUTPUT"
           done
           sha256sum compilers/last/rattle compilers/new/rattle
+          if [ "$FOR_RELEASE" = true ]; then
+            sum=$(sha256sum compilers/new/rattle)
+            [ "${sum%% *}" = "$COMPILER_SHA256" ] ||
+              { echo "::error::the compiler differs from the one used for the package"; exit 1; }
+          fi
           echo "names=$(python3 -B .github/scripts/outside_projects.py matrix)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

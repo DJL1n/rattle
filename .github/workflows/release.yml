@@ -8,14 +8,16 @@
 # repository only main starts runs on a push (test_ci_queue.py). Running on
 # the tag means the workflow, the scripts and the sources are all the tag's.
 #
-# Only the last job can read the release key.
+# Only sign can read the release key.
 #
 #   package  gets the compiler built at this commit, records its SHA-256
 #            before running it and uploads the package and SHA256SUMS.
 #   trial    downloads that upload on a fresh runner and records the hash
 #            of the archive it is about to test. It signs with a temporary
 #            key, installs and runs hello world. Both jobs can only read.
-#   sign     waits for the owner's approval and downloads the same upload
+#   macos    runs AnTT's release checks on a Mac.
+#   outside  compares this compiler with an earlier one on public projects.
+#   sign     waits for all four checks and the owner's approval, then downloads the same upload
 #            by ID. It checks the tested archive's hash, the compiler
 #            against the original build and cargo-rattle against the tag.
 #            It signs SHA256SUMS, installs the signed files with the tag's
@@ -45,7 +47,7 @@
 # such job on a branch. On a tag it refuses nothing, and a tag v* can sit on
 # any commit, so the approval decides each run: the owner approves only after
 # seeing that the run is on the tag they pushed and at the commit they tagged,
-# and that both package and trial passed. Approval comes before the first
+# and that package, trial, macos and outside passed. Approval comes before the first
 # step of the sign job. A secret stored before both limits are set can be
 # read by a run on any branch until they are.
 #
@@ -93,6 +95,7 @@ jobs:
     timeout-minutes: 15
     outputs:
       artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      source_run: ${{ steps.source.outputs.run }}
       compiler_sha256: ${{ steps.inputs.outputs.compiler_sha256 }}
     permissions:
       contents: read
@@ -140,6 +143,7 @@ jobs:
         run: grep -q avx2 /proc/cpuinfo || { echo "::error::this runner lacks the AVX2 rattle/README.md requires"; exit 1; }
       - uses: bazelbuild/setup-bazelisk@b39c379c82683a5f25d34f0d062761f62693e0b2 # v3.0.0
       - name: Take the compiler that bootstrap.yml built at this commit
+        id: source
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -205,6 +209,7 @@ jobs:
           unzip -p "$zip" rattle > "$RUNNER_TEMP/rattle"
           mkdir -p rattle/build
           install -m 755 "$RUNNER_TEMP/rattle" rattle/build/rattle
+          echo "run=$run" >> "$GITHUB_OUTPUT"
           sum=$(sha256sum rattle/build/rattle | cut -d' ' -f1)
           echo "Compiler from [bootstrap.yml run $run]($GITHUB_SERVER_URL/$GH_REPO/actions/runs/$run), artifact $id (zip SHA-256 \`$digest\`). Compiler SHA-256 \`$sum\`." >> "$GITHUB_STEP_SUMMARY"
       - name: Record the compiler digest before the build
@@ -314,9 +319,26 @@ jobs:
           HOME=$trial/home bash tools/install/hello.sh
           echo "Installed the package with install.sh and a key made for this run, then built and ran hello world." >> "$GITHUB_STEP_SUMMARY"
 
+  macos:
+    needs: package
+    uses: ./.github/workflows/macos-build.yml
+    permissions:
+      contents: read
+
+  outside:
+    needs: package
+    uses: ./.github/workflows/outside-projects.yml
+    permissions:
+      actions: read
+      contents: read
+    with:
+      for_release: true
+      new: ${{ needs.package.outputs.source_run }}
+      compiler_sha256: ${{ needs.package.outputs.compiler_sha256 }}
+
   sign:
     name: sign the package and draft the release
-    needs: [package, trial]
+    needs: [package, trial, macos, outside]
     if: github.repository == 'openrattleorg/rattle'
     runs-on: ubuntu-24.04
     # The wait for approval is not counted.

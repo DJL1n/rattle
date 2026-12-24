@@ -73,6 +73,7 @@ class Compiler(unittest.TestCase):
         shell = text.split("        run: |\n", 1)[1].split("\n      - ", 1)[0]
         env = dict(os.environ, PATH=f"{self.root}:/usr/bin:/bin:/sbin", TAG="v1", GITHUB_SHA=SHA,
                    GH_REPO="test/repo", RUNNER_TEMP=str(self.temp), FAIL_AFTER=fail_after,
+                   GITHUB_OUTPUT=str(self.root / "outputs"),
                    GITHUB_STEP_SUMMARY=str(self.root / "summary"), GITHUB_SERVER_URL="https://example.org")
         return subprocess.run(["bash", "-e", "-c", textwrap.dedent(shell)], cwd=self.root, env=env,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=15)
@@ -145,6 +146,7 @@ class Compiler(unittest.TestCase):
         calls = (self.root / "calls").read_text()
         self.assertIn("/runs/42/artifacts?", calls)
         self.assertNotIn("/runs/41/", calls)
+        self.assertEqual((self.root / "outputs").read_text(), "run=42\n")
 
     def test_newer_cached_build_does_not_hide_a_manual_source_build(self):
         self.page("42", jobs=[job(LAST), job(SOURCE, conclusion="skipped")])
@@ -157,6 +159,7 @@ class Compiler(unittest.TestCase):
         run = self.take(manual=(42,), scheduled=(41,))
         self.assertEqual(run.returncode, 0, run.stdout)
         self.assertEqual(self.binary.read_bytes(), b"from source")
+        self.assertEqual((self.root / "outputs").read_text(), "run=41\n")
 
     def test_only_a_cached_build(self):
         for name in (LAST, CALLED):
