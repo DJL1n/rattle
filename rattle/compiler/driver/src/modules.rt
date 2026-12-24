@@ -345,9 +345,9 @@ impl Session {
         self.configuration.variables = variables;
     }
 
-    /// [`file_for`] then prefers this platform's files. Call this before the first [`Self::load`].
+    /// `cfg` then holds in `.rs` files as it does for this platform, and [`file_for`] prefers its files. Call this before the first [`Self::load`].
     pub fn set_platform(&mut self, platform: Platform) {
-        self.platform = platform;
+        self.configuration.platform = platform;
     }
 
     /// Reads the root and every file that it leads to. An error comes with its file's path, and leaves
@@ -371,7 +371,7 @@ impl Session {
             is_certain: true,
         }];
         let (old, configuration) = (contents_by_id(&self.modules), self.configuration.clone());
-        let platform = self.platform;
+        let platform = configuration.platform;
         let (mut loaded, mut edited, mut ids) = (Vec::new(), Vec::new(), HashSet::new());
         let (mut declared, mut wanted, asked) = (Declared::new(), 1usize, &self.asked_modules);
 
