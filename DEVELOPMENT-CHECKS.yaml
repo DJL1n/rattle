@@ -35,7 +35,7 @@ scripts:
   naming.py: Enforces NAMING.yaml (Rust or plain names only).
   outside_projects.py: Builds public projects with the last compiler and the new one before a release, and holds it when one is worse (outside-projects.yml).
   plan.py: Fails a second order of work, and an open row, goal or chore left on a closed issue.
-  landing_proofs.py: Says which crates' proofs a pull request needs before it lands, and which of them prove-crates.yml has passed.
+  landing_proofs.py: Says which crates' proofs a pull request needs before it lands, which of them have passed, and which are due on main at night.
   nightly.py: Keeps one issue for each scheduled workflow while its newest run on main is red, and tells a long daily job whether main has a commit it has not passed on (nightly.yml).
   no_secrets.py: Refuses a change that adds a key, token or key file.
   platform_lanes.py: Decides whether a pull request builds the Linux arm64 and Windows lanes (main always does).

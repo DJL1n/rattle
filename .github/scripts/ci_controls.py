@@ -552,10 +552,37 @@ CONTROLS = [
     ("scripts/trusted_base.py", "max(code, holds(head), proofs(argv[0], head))", "max(code, holds(head))",
      "test_trusted_base", "test_a_missing_proof_run_fails_the_required_check"),
     # A change to antt asks for no proof.
-    ("scripts/landing_proofs.py", "    if ANTT.match(path):\n        return STD\n", "",
+    ("scripts/landing_proofs.py", "        if ANTT.match(path):\n            return {STD}\n", "",
      "test_landing_proofs.Needed", "test_antt_needs_the_proof_of_the_standard_library"),
+    # The libraries of rattle/logic ask for none.
+    ("scripts/landing_proofs.py", "found[0] in self.lemmas:", "False:",
+     "test_landing_proofs.Needed", "test_a_shared_library_needs_a_crate_that_is_proved_with_it"),
+    # A file for Windows asks for a proof that never reads it.
+    ("scripts/landing_proofs.py", " and not OTHER_PLATFORM.search(path)", "",
+     "test_landing_proofs.Needed", "test_a_file_for_another_platform_is_read_by_no_proof"),
+    # Nobody asks for the crates that use a changed contract.
+    ("scripts/landing_proofs.py", "(own | users, 0)", "(own, 0)",
+     "test_landing_proofs.Users", ("test_a_changed_contract_needs_the_crates_that_use_it",
+                                   "test_too_many_users_are_counted_and_left_for_the_night")),
+    # The night forgets them too.
+    ("scripts/landing_proofs.py", "if crate in self.users(files) or any(", "if any(",
+     "test_landing_proofs.Night", ("test_a_crate_is_due_when_its_own_or_a_used_contract_changed",
+                                   "test_a_crate_that_passed_since_is_not_due")),
+    # At night, a machine that failed counts.
+    ("scripts/landing_proofs.py", 'if job["conclusion"] == "success" and (name', "if (name",
+     "test_landing_proofs.Night", "test_a_machine_that_passed_counts_when_another_failed"),
+    # A commit that changes proved code keeps the proof run of before it.
+    ("scripts/landing_proofs.py", "return changed is not None and not tree.needs(changed)[0]", "return True",
+     "test_landing_proofs.Verdict", ("test_a_proof_from_before_a_commit_that_a_proof_reads_does_not_count",
+                                     "test_a_proof_from_before_a_commit_that_no_proof_reads_counts")),
+    ("scripts/review_hold.py", "if len(parents) == 1 and untouched and untouched(parents[0], heads[-1]):",
+     "if len(parents) == 1 and untouched:",
+     "test_review_hold.Merged", "test_a_commit_of_its_own_counts_only_when_the_caller_says_it_matters_not"),
+    # The command for a fork's commit is one that the workflow refuses.
+    ("scripts/landing_proofs.py", "    if not is_fork:\n", "    if True:\n",
+     "test_landing_proofs.Verdict", "test_a_forks_commit_gets_commands_that_do_not_run_on_main"),
     # A run that proved another commit counts.
-    ("scripts/landing_proofs.py", "title[2] in heads and ", "",
+    ("scripts/landing_proofs.py", " if commit in heads))", "))",
      "test_landing_proofs.Runs", "test_a_run_of_another_commit_does_not_count"),
     # A run that failed counts.
     ("scripts/landing_proofs.py", ' and run["conclusion"] == "success"', "",

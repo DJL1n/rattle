@@ -161,10 +161,11 @@ def only_merged(base, ours, theirs, result, read, merge):
     return False
 
 
-def same_change(repo, head, branch, ask, folders=None):
+def same_change(repo, head, branch, ask, folders=None, untouched=None):
     """This head, and each earlier one of the pull request that since then only had the base branch merged in.
 
     folders: names in the root folder, when what a merge did to the others does not matter to the caller.
+    untouched: (parent, commit) -> whether what a commit of its own changed does not matter to the caller either.
     """
     def read(tree):
         found = ask(f"repos/{repo}/git/trees/{tree}")[0]
@@ -182,6 +183,9 @@ def same_change(repo, head, branch, ask, folders=None):
     heads = [head]
     while len(heads) < 20:
         result, parents = commit(heads[-1])
+        if len(parents) == 1 and untouched and untouched(parents[0], heads[-1]):
+            heads.append(parents[0])
+            continue
         if len(parents) != 2:
             break
         ours, merged = parents
