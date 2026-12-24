@@ -99,7 +99,7 @@ pub(crate) struct Collector<'a, 's> {
     is_rs: bool,
     is_rs_root: bool,
     /// The year of the file's.
-    edition: u16,
+    pub(crate) edition: u16,
     is_expansion: bool,
     /// Whether the build is for `x86_64-windows`.
     is_windows: bool,
