@@ -59,7 +59,9 @@ fn a_target_with_threads_is_unknown() {
 fn the_steps_that_write_x86_code_refuse_it() {
     let reason = "writes x86-64 code, so it takes no `--target wasm32-unknown-unknown`";
     is_refused(is_web("build", &["--unproved", "app=main.rt"]), reason);
-    is_refused(is_web("link", &["--unproved", "a.object"]), reason);
+    for step in ["link", "archive"] {
+        is_refused(is_web(step, &["--unproved", "a.object"]), reason);
+    }
     for level in ["--baseline", "-O3"] {
         is_refused(is_web("object", &[level, "app.bodies"]), reason);
     }
