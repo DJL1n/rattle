@@ -375,7 +375,9 @@ cargo rattle: wrote Rattle.json
   what you use yourself, and Bazel stops the build when a required package is not listed. So
   `remove ascii` is refused while `http` requires it, and `remove http ascii` is not. When
   `ascii` is in your `requires` too, that line goes and the entry stays, as Cargo keeps such
-  a package in `Cargo.lock`.
+  a package in `Cargo.lock`. The same holds for what another member of the workspace needs, since
+  all members have one lock: `remove -p one tiny` is refused while the member `two`, or a package that
+  it lists, requires `tiny`, unless `two` lists `tiny` itself.
 - **What a package requires** comes from its own manifest when that is on this machine (a
   `path`, a `file:///` archive, or one in `--archives`), and else from `Rattle.lock.json`.
   When neither knows, the command removes what you named and warns that it could not check.
