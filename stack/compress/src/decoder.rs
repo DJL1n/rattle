@@ -118,7 +118,8 @@ pub struct Decoder {
 
 impl Decoder {
     /// A decoder for one stream of `format`, which refuses more than `max`
-    /// bytes of output in all.
+    /// bytes of output in all, for as long as the decoder lives: there is
+    /// no limit for a part of the stream.
     pub fn new(format: Format, max: usize) -> Decoder {
         let (state, sum) = match format {
             Format::Deflate => (State::Body, 0),
@@ -145,16 +146,26 @@ impl Decoder {
     /// wrote. **The bytes written are unchecked until `finish` returns
     /// `Ok`**: a wrong checksum is only found at the end of the stream.
     ///
-    /// It stops when `output` is full, when `input` is used up, or at the
-    /// end of a raw DEFLATE or zlib stream, which may be before the end of
-    /// `input`. Call it again with the rest, and with an empty `input` to
-    /// get output that still waits: all of it has been given when a call
-    /// writes less than `output` holds. A call with bytes in `input` and
-    /// room in `output` always takes or writes something, or fails.
+    /// It stops when output waits that `output` has no room for, when
+    /// `input` is used up, or at the end of a raw DEFLATE or zlib stream,
+    /// which may be before the end of `input`. (It may read on a little
+    /// after `output` is full: up to a window of output waits inside.) Call
+    /// it again with the rest, and with an empty `input` to get output that
+    /// still waits: all of it has been given when a call writes less than
+    /// `output` holds. A call with bytes in `input` and room in `output`
+    /// always takes or writes something, or fails; a call with no room
+    /// while output waits does nothing, so give it room.
+    ///
+    /// When the input has ended, call `finish`: a loop that waits for
+    /// `is_done` never ends on a stream that was cut short. And bound the
+    /// input yourself, in bytes or in time: a header's file name, or blocks
+    /// and gzip members that hold nothing, may go on for as long as the
+    /// sender likes without a byte of output, which `max` does not count.
     ///
     /// After an `Err` the decoder repeats that error and takes nothing. An
     /// error is never returned by a call that wrote bytes: it comes from
-    /// the next call.
+    /// the next call. How many bytes the call before it took says nothing
+    /// about where in the input the fault is.
     pub fn feed(&mut self, input: &[u8], output: &mut [u8]) -> Result<(usize, usize), Error> {
         let mut rest = input;
         let mut written = 0;
@@ -194,7 +205,10 @@ impl Decoder {
     /// A stream that stopped in the middle is `Truncated`, a first byte of
     /// a gzip magic number and no second is `Trailing`, and after an
     /// earlier error it is that error. Output that still waits counts as a
-    /// stream that stopped: take it with `feed` first.
+    /// stream that stopped, and that answer stays: take all of it with
+    /// `feed` first. For raw DEFLATE and zlib, `Ok` says nothing about
+    /// bytes of the last piece that `feed` did not take: they are not part
+    /// of the stream, and it is the caller who knows whether any may follow.
     pub fn finish(&mut self) -> Result<(), Error> {
         if let Some(error) = self.error {
             return Err(error);
@@ -208,9 +222,12 @@ impl Decoder {
     }
 
     /// Whether the input so far ends a block of the DEFLATE stream exactly
-    /// at the end of a byte and no output waits: so it is after the empty
-    /// stored block of a sync flush (`00 00 ff ff`), where a sender that
-    /// keeps the stream open ends a message (RFC 7692 section 7.2.1).
+    /// at the end of a byte and no output waits. That is so after the
+    /// empty stored block of a sync flush (`00 00 ff ff`), where a sender
+    /// that keeps the stream open ends a message (RFC 7692 section 7.2.1),
+    /// and also before the first block and after any other block that
+    /// happens to end with a byte: it says that nothing is cut in the
+    /// middle, not that a flush was seen.
     pub fn between_blocks(&self) -> bool {
         self.state == State::Body && self.error.is_none() && self.inflater.between_blocks() && self.inflater.waiting() == 0
     }
@@ -222,9 +239,11 @@ impl Decoder {
         let mut rest = data;
         loop {
             if len == out.len() {
-                // Room for what may still come, which the limit bounds.
+                // Room for what may still come, which the limit bounds: a
+                // few times the input at first, then as much again.
                 let most = self.left + self.inflater.waiting();
-                out.resize(len + len.max(WINDOW).min(most), 0);
+                let more = if len == 0 { data.len().saturating_mul(4).clamp(64, WINDOW) } else { len };
+                out.resize(len + more.min(most), 0);
             }
             let (used, written) = self.feed(rest, &mut out[len..])?;
             rest = &rest[used..];
@@ -235,6 +254,11 @@ impl Decoder {
         }
         self.finish()?;
         out.truncate(len);
+        // A short answer does not keep the room of a long one: callers
+        // hold these for as long as a message lives.
+        if out.capacity() > 2 * len + 64 {
+            out.shrink_to_fit();
+        }
         Ok(out)
     }
 

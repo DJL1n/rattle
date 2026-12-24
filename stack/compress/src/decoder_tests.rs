@@ -157,13 +157,14 @@ fn cuts(data: &[u8], every_split: bool) -> Vec<(Vec<&[u8]>, usize)> {
 /// it did before #1772, and every cut gives the same bytes and the same
 /// answer. On an error the bytes given before it are the same for every
 /// cut too. Returns the answer.
-fn judge(format: Format, data: &[u8], max: usize, every_split: bool) -> Result<Vec<u8>, Error> {
+pub(crate) fn judge(format: Format, data: &[u8], max: usize, every_split: bool) -> Result<Vec<u8>, Error> {
     let want = before(format, data, max);
     assert_eq!(whole(format, data, max), want, "{format:?}, {} bytes, limit {max}: the whole-buffer answer changed", data.len());
     let mut first: Option<Vec<u8>> = None;
     for (number, (pieces, room)) in cuts(data, every_split).iter().enumerate() {
         let (given, answer) = drive(format, max, pieces, *room);
         let what = format!("{format:?}, {} bytes, limit {max}, cut {number}", data.len());
+        assert!(given.len() <= max, "{what}: more than the limit was given");
         match &want {
             Ok(bytes) => {
                 assert_eq!(answer, Ok(()), "{what}");
@@ -308,7 +309,7 @@ fn bytes_after_the_end_are_refused_for_every_split() {
 
 #[test]
 fn broken_streams_are_refused_the_same_for_every_split() {
-    let cases: [(Format, &str, Error); 17] = [
+    let cases: [(Format, &str, Error); 21] = [
         // Block type 11 is reserved.
         (Format::Deflate, "07", Error::Invalid),
         // A stored length whose complement is wrong.
@@ -326,6 +327,14 @@ fn broken_streams_are_refused_the_same_for_every_split() {
         (Format::Deflate, "fdffff", Error::Invalid),
         // A dynamic block whose code length code has four codes of one bit.
         (Format::Deflate, "05009204", Error::Invalid),
+        // A dynamic block whose lengths are two runs of 138 zeros for 258
+        // codes, and one whose 258 lengths are all zero: no end of block.
+        (Format::Deflate, "050080e4ff1f", Error::Invalid),
+        (Format::Deflate, "050080e47f1b", Error::Invalid),
+        // Code 286 and distance code 30 again, with bytes after them, so
+        // that the reader with eight bytes ahead of it meets them.
+        (Format::Deflate, "1b03000000000000000000000000000000000000000000000000", Error::Invalid),
+        (Format::Deflate, "4b043e000000000000000000000000000000000000000000000000", Error::Invalid),
         // A zlib header that is not a multiple of 31, another method, a
         // window over 32 KiB, a preset dictionary.
         (Format::Zlib, "789d030000000001", Error::Header),
@@ -349,23 +358,31 @@ fn the_codes_a_dynamic_block_may_not_have_are_refused_the_same_for_every_split()
     // The first code length is symbol 16, a repeat of a length before it:
     // there is none, and that is said before its two extra bits are read,
     // so a stream that ends right after the symbol is `Invalid` already.
-    // HLIT 0, HDIST 0, HCLEN 0: four code length code lengths, for 16, 17,
-    // 18 and 0; only 16 and 17 have a code, of one bit each.
-    let mut bits = Vec::new();
-    let mut put = |value: u32, count: u32| bits.extend((0..count).map(|i| (value >> i) & 1 == 1));
-    put(1, 1); // the last block
-    put(2, 2); // dynamic codes
-    put(0, 5);
-    put(0, 5);
-    put(0, 4);
-    for len in [1, 1, 0, 0] {
-        put(len, 3);
+    // HLIT 0, HDIST 0, HCLEN 6: ten code length code lengths, of which
+    // only those of 16 and 17 are not zero: one bit each. Symbol 16 is then
+    // the last bit of the sixth byte, with nothing after it.
+    let stream = hex("05c012000000");
+    assert_eq!(judge(Format::Deflate, &stream, 100, true), Err(Error::Invalid));
+    assert_eq!(judge(Format::Deflate, &stream[..5], 100, true), Err(Error::Truncated));
+}
+
+#[test]
+fn a_code_that_is_not_in_its_table_is_refused_the_same_for_every_split() {
+    // A dynamic block with three literal/length codes ("a" in one bit, the
+    // end of the block and length 3 in two) and one distance code of one
+    // bit, 0: the other half of the distance code's space names nothing.
+    // "a", a repeat of three from one back, the end.
+    assert_eq!(judge(Format::Deflate, &hex("0dc081000000008020d6fc253e0b"), 100, true), Ok(b"aaaa".to_vec()));
+    // "a", length 3, then fifteen 1 bits where a distance code should be:
+    // refused when the fifteenth has been read, and not before.
+    let stream = hex("0dc081000000008020d6fc253effff01");
+    assert_eq!(judge(Format::Deflate, &stream, 100, true), Err(Error::Invalid));
+    for end in 0..stream.len() {
+        assert_eq!(judge(Format::Deflate, &stream[..end], 100, false), Err(Error::Truncated), "cut at {end}");
     }
-    put(0, 1); // symbol 16
-    let bytes: Vec<u8> = bits.chunks(8).map(|byte| byte.iter().enumerate().map(|(i, &b)| (b as u8) << i).sum::<u8>()).collect();
-    assert_eq!(bytes.len(), 4);
-    assert_eq!(judge(Format::Deflate, &bytes, 100, true), Err(Error::Invalid));
-    assert_eq!(judge(Format::Deflate, &bytes[..3], 100, true), Err(Error::Truncated));
+    // With bytes after it, for the reader that looks eight bytes ahead.
+    let longer = [stream.as_slice(), &[0u8; 24]].concat();
+    assert_eq!(judge(Format::Deflate, &longer, 100, true), Err(Error::Invalid));
 }
 
 #[test]
@@ -494,6 +511,7 @@ fn the_caller_learns_where_a_stream_ends() {
         let (mut used, mut given) = (0, 0);
         while !decoder.is_done() {
             let (u, w) = decoder.feed(&longer[used..], &mut buffer[..50]).unwrap();
+            assert!(u > 0 || w > 0, "a call that did nothing");
             used += u;
             given += w;
         }
@@ -519,7 +537,7 @@ fn no_more_than_a_window_of_output_waits_inside() {
     assert_eq!(decoder.feed(&packed[used..], &mut []), Ok((0, 0)));
     // What waits is one window, whatever the stream goes on to say.
     let mut buffer = vec![0u8; 3 * WINDOW];
-    assert_eq!(decoder.feed(&[], &mut buffer), Ok((0, WINDOW)));
+    assert_eq!(decoder.feed(&[], &mut buffer[..WINDOW]), Ok((0, WINDOW)));
     // The same where the window fills in the middle of a repeat.
     let text = TEXT.repeat(600);
     let packed_text = deflate(&text);
@@ -536,6 +554,7 @@ fn no_more_than_a_window_of_output_waits_inside() {
     let (mut rest, mut total) = (packed.as_slice(), 0);
     while !decoder.is_done() {
         let (used, written) = decoder.feed(rest, &mut buffer[..1_000]).unwrap();
+        assert!(used > 0 || written > 0, "a call that did nothing");
         assert!(buffer[..written].iter().all(|&b| b == 0));
         rest = &rest[used..];
         total += written;
@@ -644,10 +663,34 @@ fn between_blocks_tells_the_end_of_a_sync_flush() {
     // A block that ends two bits before the end of a byte: four literals
     // of nine bits, not the last block. The two bits belong to the next
     // block, so a message does not end here.
+    // Not before a zlib or gzip header, and not after an error.
+    assert!(!Decoder::new(Format::Zlib, 1).between_blocks() && !Decoder::new(Format::Gzip, 1).between_blocks());
+    let mut decoder = Decoder::new(Format::Deflate, 100);
+    assert_eq!(decoder.feed(&start, &mut buffer), Ok((start.len(), 19)));
+    assert_eq!(decoder.finish(), Err(Error::Truncated));
+    assert!(!decoder.between_blocks());
     let mut decoder = Decoder::new(Format::Deflate, 100);
     let open = hex("3a71e2c409c000");
     assert_eq!(decoder.feed(&open[..6], &mut buffer), Ok((6, 4)));
     assert!(!decoder.between_blocks() && !decoder.is_done());
     assert_eq!(decoder.feed(&open[6..], &mut buffer), Ok((1, 0)));
     assert!(decoder.is_done());
+}
+
+#[test]
+fn a_short_answer_does_not_keep_the_room_of_a_long_one() {
+    // ws gives the vector it gets to its caller as the message, so a
+    // message of one byte must not hold a window's worth of memory.
+    for (format, packed) in [(Format::Deflate, deflate(b"a")), (Format::Zlib, zlib(b"a")), (Format::Gzip, gzip(b"a"))] {
+        let out = whole(format, &packed, 1 << 20).unwrap();
+        assert!(out.capacity() <= 66, "{format:?}: {} bytes kept for one", out.capacity());
+    }
+    // Nor when the input is long and says little: 3 000 empty stored
+    // blocks, then "a".
+    let mut long = [0u8, 0, 0, 0xFF, 0xFF].repeat(3_000);
+    long.extend_from_slice(&hex("4b0400"));
+    assert_eq!(judge(Format::Deflate, &long, 1 << 20, false), Ok(b"a".to_vec()));
+    assert!(inflate(&long, 1 << 20).unwrap().capacity() <= 66);
+    // And the limit bounds the room from the start.
+    assert!(inflate(&deflate(b"abc"), 3).unwrap().capacity() <= 66);
 }

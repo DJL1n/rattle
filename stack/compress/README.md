@@ -55,10 +55,10 @@ decoder.finish()?; // only now are the bytes the stream's
 | Pieces | Of any size, one byte and none included. The bytes written and the answer are the same however the input is cut, and the same as the whole-buffer function's |
 | Output | Goes to your buffer and nowhere else, so one call gives at most what the buffer holds. At most 32 KiB waits inside the decoder; while it waits, the decoder reads no further |
 | Memory | A 32 KiB window, the code tables and a few numbers, whatever `max` is and whatever the stream says |
-| `max` | The most output in all, over all gzip members; one byte more is `TooLarge` |
-| The end | `finish()` is `Ok` only when a whole stream was read and all its output taken. A stream that stops in the middle is `Truncated`. For raw DEFLATE and zlib, `feed` stops at the last byte of the stream and says how many bytes it used; feeding more is `Trailing`. gzip reads on into the next member, and bytes that do not start one are `Trailing` |
+| `max` | The most output in all, over all gzip members and for as long as the decoder lives; one byte more is `TooLarge`. It does not bound the input: a header's file name, or blocks and members that hold nothing, can go on without a byte of output, so bound the input yourself, in bytes or in time |
+| The end | `finish()` is `Ok` only when a whole stream was read and all its output taken. A stream that stops in the middle is `Truncated`. For raw DEFLATE and zlib, `feed` stops at the last byte of the stream and says how many bytes it used; feeding more is `Trailing`. gzip reads on into the next member, and bytes that do not start one are `Trailing`. When the input has ended, call `finish`: a loop that waits for `is_done` never ends on a stream that was cut short |
 | Errors | Given only after all the output decoded before them, and never by a call that wrote bytes. After one, every call repeats it |
-| `between_blocks()` | True when the input so far ends a block at the end of a byte with no output waiting, as after a sync flush (`00 00 ff ff`): where a message of `permessage-deflate` ends in a stream that stays open |
+| `between_blocks()` | True when the input so far ends a block at the end of a byte with no output waiting, as after a sync flush (`00 00 ff ff`), where a message of `permessage-deflate` ends in a stream that stays open. It says that nothing is cut in the middle, not that a flush was seen |
 
 ## What it does not do
 
