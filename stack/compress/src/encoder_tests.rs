@@ -4,7 +4,7 @@
 
 use crate::decoder::{Decoder, Format};
 use crate::decoder_tests::{LETTERS, TEXT, cut, hex, judge, next, noise};
-use crate::deflate::MAX_STORED;
+use crate::deflate::{MAX_STORED, WINDOW};
 use crate::encoder::{Encoder, HELD};
 use crate::{Error, deflate, gunzip, gzip, inflate, unzlib, zlib};
 
@@ -51,11 +51,20 @@ fn hold(format: Format, messages: &[&[u8]], flush: bool) -> Vec<u8> {
     if input.len() <= 500 {
         // In two pieces, cut at every place of the input.
         for at in 0..=input.len() {
-            let mut first = true;
-            let lengths = || if std::mem::take(&mut first) && at > 0 { at } else { usize::MAX };
-            if messages.len() == 1 {
-                assert_eq!(pack(format, messages, flush, lengths), want, "{what}: cut at {at}");
+            let mut encoder = Encoder::new(format);
+            let mut out = Vec::new();
+            let mut before = 0;
+            for message in messages {
+                let cut = at.clamp(before, before + message.len()) - before;
+                encoder.feed(&message[..cut], &mut out);
+                encoder.feed(&message[cut..], &mut out);
+                if flush {
+                    encoder.flush(&mut out);
+                }
+                before += message.len();
             }
+            encoder.finish(&mut out);
+            assert_eq!(out, want, "{what}: cut at {at}");
         }
         assert_eq!(judge(format, &want, input.len(), false), Ok(input.clone()), "{what}: read in pieces");
     }
@@ -300,13 +309,15 @@ fn the_encoder_holds_a_bounded_part_of_the_input() {
     for size in [1, 1_000, 100_000, usize::MAX] {
         let mut encoder = Encoder::new(Format::Deflate);
         let mut out = Vec::new();
-        let mut most = (0, 0);
+        let mut most = (0, 0, 0);
         for piece in input.chunks(size.min(input.len())) {
             encoder.feed(piece, &mut out);
-            let (data, tokens) = encoder.held();
-            most = (most.0.max(data), most.1.max(tokens));
+            let (data, tokens, written) = encoder.held();
+            most = (most.0.max(data), most.1.max(tokens), most.2.max(written));
         }
-        assert!(most.0 <= HELD && most.1 <= MAX_STORED, "pieces of {size}: {most:?}");
+        assert!(most.0 <= HELD && most.1 <= MAX_STORED && most.2 <= 4 * WINDOW, "pieces of {size}: {most:?}");
+        // 256 KiB of chains and these: under 800 KiB.
+        assert!((256 << 10) + most.0 + 4 * most.1 + most.2 < 800 << 10, "pieces of {size}: {most:?}");
         encoder.finish(&mut out);
         assert_eq!(inflate(&out, input.len()).as_ref(), Ok(&input));
     }
@@ -319,8 +330,64 @@ fn the_encoder_holds_a_bounded_part_of_the_input() {
         encoder.feed(message, &mut out);
         encoder.flush(&mut out);
     }
-    let (data, tokens) = encoder.held();
-    assert!(data <= 40_000 && tokens <= 200, "{data} and {tokens}");
+    let (data, tokens, written) = encoder.held();
+    assert!(data <= 40_000 && tokens <= 200 && written <= 1_000, "{data}, {tokens} and {written}");
+}
+
+#[test]
+fn feed_gives_the_blocks_out_as_they_fill() {
+    let input = noise(200_000, 15);
+    let mut encoder = Encoder::new(Format::Deflate);
+    let mut out = Vec::new();
+    for piece in input.chunks(10_000) {
+        encoder.feed(piece, &mut out);
+    }
+    // Three blocks are full; the fourth waits for the end.
+    assert_eq!(stored_lengths(&[&out[..], &[1, 0, 0, 0xFF, 0xFF]].concat()).len(), 4, "{} bytes", out.len());
+    assert!(out.len() > 3 * (MAX_STORED - 258), "{} bytes", out.len());
+    encoder.finish(&mut out);
+    assert_eq!(inflate(&out, input.len()), Ok(input));
+}
+
+#[test]
+fn a_block_that_starts_inside_a_byte_takes_the_form_that_ends_first() {
+    // A first block of exactly 65 535 bytes ends somewhere inside a byte.
+    // After it come 16 to 47 bytes with 9-bit fixed codes and no repeats:
+    // near 30 of them the fixed codes (10 + 9n bits) and the bytes as they
+    // are (3 bits, the rest of the byte, 4 bytes, n bytes) cost the same,
+    // and which is shorter depends on where the first block ended. The
+    // dynamic codes cost more than either. Whatever that place is, it is
+    // one place for all the tails, and every stream is as short as the
+    // better of the two forms makes it for some such place.
+    const TAILS: [usize; 12] = [16, 20, 23, 25, 26, 27, 28, 29, 30, 32, 36, 47];
+    let mut late = false;
+    for shift in 0..40 {
+        let mut first = vec![b'a'; 3 + 5 * shift];
+        first.resize(1_000 + 18 * shift, b'b');
+        first.resize(65_535, 0);
+        let tail: Vec<u8> = noise(47, 16 + shift as u32).iter().map(|b| b | 0x90).collect();
+        let alone = pack(Format::Deflate, &[&first], false, || 50_000).len();
+        let lengths = TAILS.map(|n| pack(Format::Deflate, &[&first, &tail[..n]], false, || 50_000).len());
+        // `used` bits of the last byte of the first block are taken.
+        let fits: Vec<usize> = (1..=8)
+            .filter(|used| {
+                let start = 8 * (alone - 1) + used;
+                TAILS.iter().zip(&lengths).all(|(&n, &len)| {
+                    let fixed = (start + 10 + 9 * n).div_ceil(8);
+                    let stored = (start + 3).div_ceil(8) + 4 + n;
+                    len == fixed.min(stored)
+                })
+            })
+            .collect();
+        assert!(!fits.is_empty(), "shift {shift}: {alone} alone, then {lengths:?}");
+        late |= fits.iter().all(|&used| used == 6 || used == 7);
+        let whole = [&first[..], &tail[..]].concat();
+        assert_eq!(inflate(&pack(Format::Deflate, &[&whole], false, || 50_000), whole.len()), Ok(whole));
+    }
+    // Some first block ended with six or seven bits of its last byte taken:
+    // there the header of a stored block does not fit, and its padding is
+    // most of a byte more.
+    assert!(late);
 }
 
 fn to_hex(bytes: &[u8]) -> String {

@@ -79,6 +79,12 @@ impl Bits {
     pub(crate) fn drain(&mut self, out: &mut Vec<u8>) {
         out.append(&mut self.out);
     }
+
+    /// How many bytes there is room for before the next drain.
+    #[cfg(test)]
+    pub(crate) fn room(&self) -> usize {
+        self.out.capacity()
+    }
 }
 
 /// The fixed code of a literal or length symbol 0..=287.

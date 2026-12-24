@@ -47,6 +47,15 @@
 //! A stream that is kept open over many messages, each ended by `flush`,
 //! is what permessage-deflate (RFC 7692) wants: a later message may repeat
 //! bytes of an earlier one.
+//!
+//! # The length of the output tells what repeats
+//!
+//! Bytes that repeat earlier ones of the same stream come out shorter. So
+//! do not put a secret (a cookie, a token) and bytes that somebody else
+//! chooses through one `Encoder` when that somebody can see how long the
+//! output is, encrypted or not: they can guess the secret a piece at a time
+//! (CRIME, BREACH). Give such data an encoder of its own, or do not
+//! compress it.
 
 use crate::crc32;
 use crate::decoder::Format;
@@ -215,7 +224,7 @@ impl Encoder {
         let before = self.bits.pending() as u64;
         let dynamic_end = (before + dynamic_size_bits(&tables, &freqs)).div_ceil(8);
         let fixed_end = (before + fixed_size_bits(&freqs)).div_ceil(8);
-        let stored_end = 5 + bytes.len() as u64;
+        let stored_end = (before + 3).div_ceil(8) + 4 + bytes.len() as u64;
         if dynamic_end < fixed_end && dynamic_end < stored_end {
             dynamic_into(&mut self.bits, &self.tokens, &tables, last);
         } else if fixed_end <= stored_end {
@@ -233,10 +242,10 @@ impl Encoder {
         self.start = self.at;
     }
 
-    /// How many bytes the encoder has room for in its lists, apart from
-    /// the chains and the block being written.
+    /// How many bytes of input, tokens and written bytes the encoder has
+    /// room for in its lists: all it holds apart from the chains.
     #[cfg(test)]
-    pub(crate) fn held(&self) -> (usize, usize) {
-        (self.data.capacity(), self.tokens.capacity())
+    pub(crate) fn held(&self) -> (usize, usize, usize) {
+        (self.data.capacity(), self.tokens.capacity(), self.bits.room())
     }
 }
