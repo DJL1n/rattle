@@ -109,6 +109,15 @@ enforcement:
   - test:.github/scripts/test_rustc_uses.py::test_rustc_leaves_the_stack_only_when_nothing_is_listed_as_failing_under_rattle
   - test:.github/scripts/test_rustc_uses.py::test_rustc_leaves_the_stack_only_after_ten_green_commits_of_the_rattle_job
   - test:.github/scripts/test_rattle_compiler.py::test_a_failure_ends_the_row_and_a_run_without_the_job_does_not
+  a-red-scheduled-job-has-one-issue:
+  - gate:.github/scripts/nightly.py
+  - test:.github/scripts/test_nightly.py::test_red_days_have_one_issue_and_no_comment
+  - test:.github/scripts/test_nightly.py::test_a_cancelled_run_opens_nothing_and_closes_nothing
+  - test:.github/scripts/test_nightly.py::test_every_workflow_that_runs_by_the_clock_is_watched
+  - workflow:.github/workflows/nightly.yml::Open, write or close its issue
+  a-long-daily-job-runs-only-for-something-new:
+  - test:.github/scripts/test_nightly.py::test_a_commit_that_passed_is_not_run_again
+  - test:.github/scripts/test_nightly.py::test_a_long_daily_job_asks_whether_it_is_needed
   outside-projects-are-built-before-a-release:
   - gate:.github/scripts/outside_projects.py
   - test:.github/scripts/test_outside_projects.py::test_worse_holds_the_release
@@ -139,4 +148,6 @@ body:
   the-pinned-compiler-moves-by-its-own-pull-request: After each build from source on main whose two compilers are the same bytes, bootstrap.yml opens the pull request that moves the pin and starts its tests, so a new compiler can break only that pull request and no pin outlives its artifact.
   every-use-of-rustc-on-a-runner-is-listed: Every file outside antt/ that starts rustc or cargo has a row in .github/rustc-places.json saying where it runs, what blocks the Rattle build there and what removes it; the list is exact and only gets shorter.
   rustc-leaves-the-stack-with-proof: The rustc build of stack/ goes only when stack/rattle.sh lists no known failure and the Rattle job has passed on ten commits of main in a row; until then both run.
+  a-red-scheduled-job-has-one-issue: A workflow that the clock starts once a day or less often has one issue while its newest scheduled run on main is red; it is written again after each run and closed by a green one, and a cancelled run changes nothing.
+  a-long-daily-job-runs-only-for-something-new: A daily job over light_minutes does not run on the commit its last scheduled run passed on; a red commit is always tried again.
   outside-projects-are-built-before-a-release: Before a release, outside-projects.yml builds the public projects of .github/outside-projects.json with the last compiler and the new one, without a secret. One that is worse holds the release until its looked_at line says why it may go on.
