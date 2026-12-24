@@ -35,6 +35,19 @@ SWEEP = "workflows/ci-sweep.yml"
 S = "scripts/ci_slots.py"
 
 CONTROLS = [
+    # The first crate that fails ends the run, and nobody hears of the others.
+    ("../stack/test.sh", '  failures+=("$1")\n', "  exit 1\n",
+     "test_stack_driver", ("test_a_failing_crate_does_not_hide_the_next",
+                           "test_what_uses_a_library_that_does_not_build_is_not_built_and_says_why",
+                           "test_a_clean_build_that_fails_is_told_too")),
+    # What uses a library that is not there is tried, and fails with an error of its own.
+    ("../stack/test.sh", '      missing+="$name "\n      continue 2\n', "      continue 2\n",
+     "test_stack_driver", "test_what_uses_a_library_that_does_not_build_is_not_built_and_says_why"),
+    # The failures are listed, and the run is green all the same.
+    ("../stack/test.sh", "\"${failures[@]}\" >&2\n  exit 1\n", "\"${failures[@]}\" >&2\n",
+     "test_stack_driver", ("test_a_failing_crate_does_not_hide_the_next",
+                           "test_what_uses_a_library_that_does_not_build_is_not_built_and_says_why",
+                           "test_a_clean_build_that_fails_is_told_too")),
     # A changed row counts as an added one, so a landing keeps the old and the new text of it.
     ("scripts/keep_both.py", "if sides[BASE] is None or sides[BASE]:", "if sides[BASE] is None:",
      "test_keep_both", ("test_an_edit_of_the_same_row_is_left_as_a_conflict", "test_one_edit_among_additions_leaves_all_of_it",
