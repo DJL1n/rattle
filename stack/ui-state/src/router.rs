@@ -275,7 +275,10 @@ fn decode(raw: &str, form: bool) -> Option<String> {
             _ => b,
         };
         // Checked after decoding too: an escape must not smuggle a control in.
-        if byte < 0x20 || byte == 0x7f {
+        // Form query values carry ordinary text (tab and line breaks from a
+        // textarea); paths, fragments and other controls stay refused.
+        let control = byte < 0x20 || byte == 0x7f;
+        if control && !(form && matches!(byte, b'\t' | b'\n' | b'\r')) {
             return None;
         }
         out.push(byte);

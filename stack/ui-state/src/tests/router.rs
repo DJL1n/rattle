@@ -144,6 +144,60 @@ fn typed_query_and_fragment_round_trip_special_characters() {
 }
 
 #[test]
+fn a_multiline_or_tab_query_value_round_trips_through_href() {
+    for value in [
+        "first line\r\nsecond\tline",
+        "a\tb",
+        "a\nb",
+        "a\r\nb",
+        "\t\r\n",
+        "雪\r\n+",
+    ] {
+        let search = Page::Search {
+            q: Some(value.into()),
+            page: None,
+            anchor: None,
+        };
+        let link = href(&search).unwrap();
+        assert!(!link.chars().any(|c| c.is_ascii_control()), "{link:?}");
+        assert_eq!(
+            Location::<Page>::parse(&link),
+            Location::Page(Page::Search {
+                q: Some(value.into()),
+                page: None,
+                anchor: None,
+            })
+        );
+        assert_eq!(Location::<Page>::try_parse(&link), Ok(Location::Page(search)));
+    }
+    assert_eq!(
+        href(&Page::Search {
+            q: Some("first line\r\nsecond\tline".into()),
+            page: None,
+            anchor: None,
+        })
+        .unwrap(),
+        "/search?q=first%20line%0D%0Asecond%09line"
+    );
+    // A GET form hands over the same escapes without building an href.
+    for (escaped, value) in [
+        ("a%09b", "a\tb"),
+        ("a%0Ab", "a\nb"),
+        ("a%0D%0Ab", "a\r\nb"),
+        ("%09%0A%0D", "\t\n\r"),
+    ] {
+        assert_eq!(
+            Location::<Page>::parse(&format!("/search?q={escaped}")),
+            Location::Page(Page::Search {
+                q: Some(value.into()),
+                page: None,
+                anchor: None,
+            })
+        );
+    }
+}
+
+#[test]
 fn an_empty_field_is_different_from_a_missing_one() {
     let empty = Page::Search {
         q: Some(String::new()),
@@ -189,8 +243,8 @@ fn bad_query_values_report_the_field() {
         Location::<Page>::try_parse("/search?q=ok#%ff"),
         Err(ParamError::Fragment)
     );
-    // Controls are refused in a decoded query value, and the field is named.
-    for value in ["%00", "%0A", "%0D%0A", "%7F"] {
+    // Other controls are refused in a decoded query value, and the field is named.
+    for value in ["%00", "%08", "%0B", "%0C", "%1B", "%1F", "%7F"] {
         let url = format!("/search?q={value}");
         assert_eq!(
             Location::<Page>::try_parse(&url),
