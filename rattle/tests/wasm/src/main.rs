@@ -9,7 +9,7 @@ mod lanes;
 mod library;
 mod numbers;
 
-const CASES: [(&str, fn(u64) -> u64); 18] = [
+const CASES: [(&str, fn(u64) -> u64); 19] = [
     ("wide products", integers::wide_products),
     ("wide quotients", integers::wide_quotients),
     ("quotients", integers::quotients),
