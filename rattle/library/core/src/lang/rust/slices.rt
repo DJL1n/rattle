@@ -68,9 +68,7 @@ impl<'a, T> RefSlice<'a, T> {
             ]
         }
     {
-        let (front, rest) = self.split_at_checked(prefix.len())?;
-        // The slice's own elements are the left operands here, unlike in `starts_with`, as in Rust.
-        if are_equal(front, prefix) { Some(rest) } else { None }
+        after(self, prefix)
     }
 
     pub fn strip_suffix(self, suffix: &[T]) -> Option<&'a [T]>
@@ -83,15 +81,14 @@ impl<'a, T> RefSlice<'a, T> {
             ]
         }
     {
-        let (rest, back) = self.split_at_checked(self.len().checked_sub(suffix.len())?)?;
-        if are_equal(back, suffix) { Some(rest) } else { None }
+        before(self, suffix)
     }
 
     pub fn strip_circumfix(self, prefix: &[T], suffix: &[T]) -> Option<&'a [T]>
     where
         T: LoosePartialEq,
     {
-        self.strip_prefix(prefix)?.strip_suffix(suffix)
+        before(after(self, prefix)?, suffix)
     }
 
     #[partial]
@@ -199,4 +196,31 @@ impl<'a, T> MutSlice<'a, T> {
             if K::lt(&key_of(left), &key_of(right)) { Ordering::Less } else { Ordering::Greater }
         })
     }
+}
+
+/// What follows the prefix. The slice's own elements are the left operands, unlike in `starts_with`, as in
+/// Rust.
+fn after<'a, T: LoosePartialEq>(items: &'a [T], prefix: &[T]) -> Option<&'a [T]>
+    ensures {
+        elim result [
+          | Some rest ↦ (length prefix.now ≤ length items.now) × (rest.now ≡ drop (length prefix.now) items.now)
+          | None ↦ ⊤
+        ]
+    }
+{
+    let (front, rest) = items.split_at_checked(prefix.len())?;
+    if are_equal(front, prefix) { Some(rest) } else { None }
+}
+
+/// What precedes the suffix, compared as in `after`.
+fn before<'a, T: LoosePartialEq>(items: &'a [T], suffix: &[T]) -> Option<&'a [T]>
+    ensures {
+        elim result [
+          | Some rest ↦ (length suffix.now ≤ length items.now) × (rest.now ≡ take (length items.now - length suffix.now) items.now)
+          | None ↦ ⊤
+        ]
+    }
+{
+    let (rest, back) = items.split_at_checked(items.len().checked_sub(suffix.len())?)?;
+    if are_equal(back, suffix) { Some(rest) } else { None }
 }
