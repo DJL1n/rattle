@@ -105,6 +105,25 @@ pub unsafe fn read(at: u64, index: u64) -> u64 {
     unsafe { (*pairs.wrapping_add(index as usize)).1 }
 }
 
+/// Adds up the 8 bytes at `at`, which moves on by `step` in the middle of each turn.
+pub unsafe fn read_turns(mut at: u64, step: u64, turns: u32) -> u64 {
+    let mut sum = 0u64;
+    for turn in 0..turns {
+        sum = sum.wrapping_add(unsafe { *(at as usize as *const u64) });
+        if turn % 2 == 0 {
+            at = moved(at, step);
+        }
+        sum = sum.wrapping_add(unsafe { *(at as usize as *const u64) });
+    }
+    sum
+}
+
+/// A call, so that the turn doesn't compute both places at once.
+#[inline(never)]
+fn moved(at: u64, step: u64) -> u64 {
+    at.wrapping_add(step)
+}
+
 pub unsafe fn copy(from: u64, to: u64, size: u64) {
     unsafe { std::ptr::copy(from as usize as *const u8, to as usize as *mut u8, size as usize) }
 }
@@ -115,6 +134,7 @@ pub fn every() -> u8 {
     std::hint::black_box(run as fn(u32, u64) -> u64);
     std::hint::black_box(stops as fn(u32) -> u32);
     std::hint::black_box(read as unsafe fn(u64, u64) -> u64);
+    std::hint::black_box(read_turns as unsafe fn(u64, u64, u32) -> u64);
     std::hint::black_box(copy as unsafe fn(u64, u64, u64));
     0
 }
