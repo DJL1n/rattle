@@ -622,8 +622,30 @@ CONTROLS = [
     ("workflows/bootstrap.yml", '      - "antt/**"\n', "",
      "test_compiler_key.Workflows", "test_a_push_starts_the_build_for_exactly_the_sources"),
     # With an empty cache the job would build from source until its time is up.
-    ("scripts/bootstrap_half.py", "elif COMPILER.is_file():", "elif True:",
+    ("scripts/bootstrap_half.py", "elif compiler.is_file():", "elif True:",
      "test_bootstrap_half.Given", "test_without_a_compiler_nothing_is_built"),
+    # A compiler of a commit that is not on main is found as main's.
+    ("workflows/prove-crates.yml", "      name: trial\n", "      name: key\n",
+     "test_compiler_key.Workflows", "test_main_keeps_its_own_compiler_and_no_trial"),
+    # A machine that died, or a crate it never reached, is not in the report.
+    ("scripts/prove_crates.py", "return {crate: found.get(crate, nothing) for group in machines(crates) for crate in group}",
+     "return found",
+     "test_prove_crates.Report", "test_a_machine_that_died_is_listed_and_red"),
+    # The proofs of another commit count.
+    ("scripts/prove_crates.py", 'if file["commit"] != commit:', "if False:",
+     "test_prove_crates.Report", "test_a_result_of_another_commit_is_none"),
+    # A proof that Bazel never ran counts as passed.
+    ("scripts/prove_crates.py", "    if status == 0:\n", "    if status not in (1, 3):\n",
+     "test_prove_crates.Prove", "test_only_a_proof_that_ran_and_held_has_passed"),
+    # A fork's commit writes the cache that every branch reads.
+    ("scripts/prove_crates.py", "if ref == MAIN and not git(", "if False and not git(",
+     "test_prove_crates.Plan", "test_a_forks_commit_never_runs_on_main"),
+    # A file that a fork's pull request made is taken for the commit's compiler.
+    ("scripts/source_build.py", "if not own or run", "if run",
+     "test_source_build.Find", "test_a_run_that_does_not_count_is_passed_over"),
+    # The compiler that was found is built over by the last one's.
+    ("workflows/last-compiler.yml", "        if: steps.source.outputs.run == ''\n", "",
+     "test_source_build.Workflow", "test_the_cache_and_the_build_are_only_for_a_commit_without_one"),
 ]
 
 

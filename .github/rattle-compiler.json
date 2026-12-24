@@ -47,6 +47,7 @@
   ],
   "other_ways": {
     ".github/workflows/crypto-proofs.yml": "the compiler of a commit's own sources is kept under the key of those sources, and one shared step restores it",
+    ".github/workflows/last-compiler.yml": "builds the compiler of a named commit, and keeps it under the key of that commit's sources for prove-crates.yml",
     ".github/workflows/rattle-programs.yml": "the compiler of a commit's own sources is kept under the key of those sources, and one shared step restores it"
   }
 }

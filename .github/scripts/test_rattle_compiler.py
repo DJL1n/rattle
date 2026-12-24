@@ -363,7 +363,7 @@ class Workflow(unittest.TestCase):
         self.assertNotIn("secrets.", self.JOB)
 
     def test_the_repo_checks_read_the_file(self):
-        self.assertIn(("rattle_compiler.py", "check"), [(Path(c.cmd[-2]).name, c.cmd[-1]) for c in tree_checks.CHECKS])
+        self.assertIn(tree_checks.script("rattle_compiler.py", "check"), [check.cmd for check in tree_checks.CHECKS])
 
 
 if __name__ == "__main__":
