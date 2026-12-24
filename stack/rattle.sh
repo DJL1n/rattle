@@ -12,7 +12,7 @@
 # core.rtc, core.rtg and core.rts for each of its seven crates), as the unofficial packages of the compiler
 # ship them. Nothing is proved: every build is --unproved, so run this in a sandbox and trust no result as a
 # theorem. No Bazel and no network. STACK_OUT names the folder for the outputs (default: a new one).
-# STACK_JOBS (default 4) is how many crates run their tests side by side, STACK_TEST_TIMEOUT (default 60)
+# STACK_JOBS (a positive integer, default 4) is how many crates run their tests side by side, STACK_TEST_TIMEOUT (default 60)
 # the seconds that one test may take.
 #
 # For each crate, in the order of test.sh: its library, then its tests, then each test in a process of its
@@ -34,9 +34,10 @@ cd "$(dirname "$0")"
 #       tests::markup::a_misspelled_name_is_a_compile_error_at_the_markup,
 #       tests::props::a_missing_required_prop_is_a_compile_error_and_a_missing_optional_one_is_not
 #       (they run rustc with std::process::Command, which Rattle's std does not have)
-#   ui-state: tests::components (6 tests) and, in tests::devtools, a_component_logs_once_to_every_sink_in_order and
-#       the_inspector_shows_the_live_tree_and_the_signals (they pass function items to Scope::child or Tree::render,
-#       and a function item is not Any under Rattle, which Tree asks for with TypeId::of::<F>())
+#   ui-state: tests::mapped, the whole module
+#       (its signals have the type `Mapped<User, str>`, and Rattle refuses `str` as a type argument there)
+#   bindgen: tests::a_program_calls_c_through_the_written_module (runs rustc)
+#   cbindgen: tests::a_c_program_calls_the_crate_through_the_header (runs rustc)
 #   rpc: tests::a_client_build_holds_no_server_body (runs rustc) and
 #       form::tests::a_form_with_a_file_reaches_the_function_the_same_with_or_without_a_script (runs node),
 #       both with std::process::Command
@@ -64,6 +65,7 @@ KNOWN_TEST_FAILS=(
   "ui_live::tests::a_handler_that_panics_ends_only_its_session|a panic aborts the process under Rattle, so catch_unwind catches nothing"
   "metrics::tests::a_check_that_panics_fails_alone_and_runs_again_next_time|a panic aborts the process under Rattle, so catch_unwind catches nothing"
   "metrics::tests::requests_are_counted_and_timed_by_method_route_pattern_and_status|a panic aborts the process under Rattle, so catch_unwind catches nothing"
+  "ui_state::tests::selector::selecting_among_ten_thousand_rows_rerenders_only_the_two_that_change|a component that two functions render has two ids under Rattle, one for each (#1165)"
 )
 # ---------------------------------------------------------------------------------------------------------
 
@@ -85,6 +87,12 @@ for crate in "$@"; do
   exit 2
 done
 want=" $* "
+
+jobs_limit=${STACK_JOBS:-4}
+if ! [ "$jobs_limit" -gt 0 ] 2>/dev/null; then
+  echo "rattle.sh: STACK_JOBS must be a positive integer" >&2
+  exit 2
+fi
 
 rattle=$package/rattle
 std=$package/std
@@ -219,7 +227,7 @@ for spec in "${CRATES[@]}"; do
   selected "$folder" || continue
   run_crate "$folder" "$name" "$deps" &
   # a few at a time
-  while [ "$(jobs -rp | wc -l)" -ge "${STACK_JOBS:-4}" ]; do wait -n; done
+  while [ "$(jobs -rp | wc -l)" -ge "$jobs_limit" ]; do wait -n; done
 done
 wait
 

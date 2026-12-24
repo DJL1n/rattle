@@ -1,9 +1,11 @@
 use super::{Counter, CounterState};
 use crate::events::{Control, Event};
 use crate::reactive::Reactive;
-use crate::runtime::{App, MAX_MESSAGES, Outbox, Runaway, Runtime};
+use crate::runtime::{App, EventHandler, MAX_MESSAGES, Outbox, Runaway, Runtime};
 use crate::signals::Signal;
 use std::cell::Cell;
+use std::future::{Future, poll_fn};
+use std::task::{Context, Poll, Waker};
 use ui::diff::{Patch, apply};
 use ui::element::{Element, Node};
 
@@ -214,4 +216,223 @@ fn a_runaway_keeps_cancellation_and_the_last_view() {
     assert!(result.control.default_prevented());
     assert_eq!(*app.state(), MAX_MESSAGES - 1);
     assert_eq!(app.shown(), &Loop::view(&0));
+}
+
+struct AsyncPage;
+
+impl App for AsyncPage {
+    type State = Vec<String>;
+    type Msg = ();
+
+    fn view(state: &Vec<String>) -> Element {
+        let button = Node::new("button")
+            .unwrap()
+            .attr("data-on-click", "save")
+            .unwrap();
+        let root = Node::new("div").unwrap();
+        let root = root.child(Element::node(button)).unwrap();
+        Element::node(root.child(Element::text(&state.join(","))).unwrap())
+    }
+
+    fn message(_: &str) -> Option<()> {
+        None
+    }
+
+    fn update(state: &mut Vec<String>, _: (), _: &mut Outbox<()>) {
+        state.push("follow-up".into());
+    }
+
+    fn on_event_async<'a>(
+        state: &'a mut Vec<String>,
+        name: &'a str,
+        event: Event<'a>,
+        control: &'a mut Control,
+        send: &'a mut Outbox<()>,
+    ) -> EventHandler<'a> {
+        Box::pin(async move {
+            assert_eq!(name, "save");
+            assert!(matches!(event, Event::Click { x: 7, y: 2 }));
+            let mut waiting = true;
+            poll_fn(move |cx| {
+                if waiting {
+                    waiting = false;
+                    cx.waker().wake_by_ref();
+                    Poll::Pending
+                } else {
+                    Poll::Ready(())
+                }
+            })
+            .await;
+            state.push("async".into());
+            control.prevent_default();
+            send.send(());
+        })
+    }
+}
+
+#[test]
+fn an_async_handler_finishes_before_the_result_is_returned() {
+    let mut app = Runtime::<AsyncPage>::new(Vec::new());
+    let mut screen = app.shown().clone();
+    let result = {
+        let mut future = std::pin::pin!(app.event_at_async(&[0], Event::Click { x: 7, y: 2 }));
+        let mut cx = Context::from_waker(Waker::noop());
+        assert!(future.as_mut().poll(&mut cx).is_pending());
+        match future.as_mut().poll(&mut cx) {
+            Poll::Ready(result) => result,
+            Poll::Pending => panic!("async handler did not finish"),
+        }
+    };
+    assert!(result.control.default_prevented());
+    assert_eq!(app.state().join(","), "async,follow-up");
+    let patches = result.patches.unwrap();
+    assert!(!patches.is_empty());
+    apply(&mut screen, &patches).unwrap();
+    assert_eq!(&screen, app.shown());
+}
+
+#[test]
+fn async_dispatch_preserves_synchronous_handlers_and_bubbling() {
+    let mut app = Page::start();
+    let result = {
+        let mut future = std::pin::pin!(app.event_at_async(&[1, 0], Event::Click { x: 7, y: 2 }));
+        let mut cx = Context::from_waker(Waker::noop());
+        match future.as_mut().poll(&mut cx) {
+            Poll::Ready(result) => result,
+            Poll::Pending => panic!("synchronous handler returned pending"),
+        }
+    };
+    assert!(result.control.default_prevented());
+    assert!(!result.control.propagation_stopped());
+    assert_eq!(app.state().calls, ["button", "parent", "follow-up"]);
+    assert!(!result.patches.unwrap().is_empty());
+}
+
+/// Something outside the app, a server say, that a spawned future waits on.
+#[derive(Default)]
+struct Gate {
+    open: Option<u32>,
+    waker: Option<Waker>,
+}
+
+type Shared = std::sync::Arc<std::sync::Mutex<Gate>>;
+
+fn open(gate: &Shared, value: u32) {
+    let mut gate = gate.lock().unwrap();
+    gate.open = Some(value);
+    if let Some(waker) = gate.waker.take() {
+        waker.wake();
+    }
+}
+
+struct Saver;
+
+impl App for Saver {
+    type State = (Vec<String>, Vec<Shared>);
+    type Msg = String;
+
+    fn view(state: &Self::State) -> Element {
+        let root = Node::new("div").unwrap().attr("data-on-click", "save").unwrap();
+        let root = root.attr("data-on-submit", "spin").unwrap();
+        Element::node(root.child(Element::text(&state.0.join(","))).unwrap())
+    }
+
+    fn message(name: &str) -> Option<String> {
+        Some(name.to_owned())
+    }
+
+    fn update((log, gates): &mut Self::State, msg: String, send: &mut Outbox<String>) {
+        if msg == "save" {
+            let gate = Shared::default();
+            gates.push(gate.clone());
+            let number = gates.len();
+            log.push(format!("saving {number}"));
+            send.spawn(async move {
+                let value = poll_fn(|cx| {
+                    let mut gate = gate.lock().unwrap();
+                    gate.waker = Some(cx.waker().clone());
+                    gate.open.take().map_or(Poll::Pending, Poll::Ready)
+                })
+                .await;
+                format!("saved {number} as {value}")
+            });
+        } else if msg == "spin" {
+            send.spawn(poll_fn(|cx| {
+                cx.waker().wake_by_ref();
+                Poll::Pending
+            }));
+        } else {
+            log.push(msg);
+        }
+    }
+}
+
+#[test]
+fn a_spawned_future_leaves_the_app_live_and_ends_in_a_message() {
+    let mut app = Runtime::<Saver>::new(Default::default());
+    let mut screen = app.shown().clone();
+    let click = Event::Click { x: 0, y: 0 };
+    // The view shows the wait at once, and a second event runs during it.
+    for shown in ["saving 1", "saving 1,saving 2"] {
+        apply(&mut screen, &app.event_at(&[], click).patches.unwrap()).unwrap();
+        assert_eq!(app.state().0.join(","), shown);
+        assert_eq!(&screen, app.shown());
+    }
+    assert_eq!(app.resume(), Ok(Vec::new()), "nothing was woken");
+    let gates = app.state().1.clone();
+    // They end in the order their waits do, woken from any thread.
+    let second = gates[1].clone();
+    std::thread::spawn(move || open(&second, 7)).join().unwrap();
+    let patches = app.resume().unwrap();
+    assert!(!patches.is_empty());
+    apply(&mut screen, &patches).unwrap();
+    assert_eq!(&screen, app.shown());
+    open(&gates[0], 8);
+    app.dispatch("typed".into()).unwrap();
+    assert_eq!(app.state().0.join(","), "saving 1,saving 2,saved 2 as 7,typed,saved 1 as 8");
+    assert_eq!(app.resume(), Ok(Vec::new()), "a completed future is not polled again");
+}
+
+#[test]
+fn a_future_that_only_wakes_itself_is_a_runaway_and_later_messages_still_show() {
+    let mut app = Runtime::<Saver>::new(Default::default());
+    app.dispatch("one".into()).unwrap();
+    app.dispatch("save".into()).unwrap();
+    let gate = app.state().1[0].clone();
+    assert!(app.event_at(&[], Event::Submit).patches.is_err());
+    for (message, shown) in [("two", "one,saving 1,two"), ("three", "one,saving 1,two,three")] {
+        assert!(!app.dispatch(message.into()).unwrap().is_empty(), "{message} is shown");
+        assert_eq!(*app.shown(), Saver::view(app.state()));
+        assert_eq!(app.state().0.join(","), shown);
+    }
+    // The one that waited went with it: only the state and this test hold its gate.
+    assert_eq!(std::sync::Arc::strong_count(&gate), 2);
+    app.dispatch("save".into()).unwrap();
+    open(&app.state().1[1].clone(), 5);
+    assert!(!app.resume().unwrap().is_empty(), "a future spawned later runs");
+}
+
+#[test]
+fn a_future_spawned_by_an_awaited_handler_runs_too() {
+    let mut app = Runtime::<Saver>::new(Default::default());
+    let result = {
+        let mut future = std::pin::pin!(app.event_at_async(&[], Event::Click { x: 0, y: 0 }));
+        let Poll::Ready(result) = future.as_mut().poll(&mut Context::from_waker(Waker::noop())) else { panic!("its handler does not wait") };
+        result
+    };
+    assert!(!result.patches.unwrap().is_empty());
+    open(&app.state().1[0].clone(), 9);
+    app.resume().unwrap();
+    assert_eq!(app.state().0.join(","), "saving 1,saved 1 as 9");
+}
+
+#[test]
+fn dropping_the_app_drops_its_futures() {
+    let mut app = Runtime::<Saver>::new(Default::default());
+    app.dispatch("save".into()).unwrap();
+    let gate = app.state().1[0].clone();
+    let held = std::sync::Arc::strong_count(&gate);
+    drop(app);
+    // The state's copy and the future's.
+    assert_eq!(std::sync::Arc::strong_count(&gate), held - 2);
 }

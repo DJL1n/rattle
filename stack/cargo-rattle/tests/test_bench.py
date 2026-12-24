@@ -307,12 +307,12 @@ class Running(unittest.TestCase):
 
     def test_saved_slow_samples_make_this_run_an_improvement(self):
         self.benches(fib="fn main() {}\n")
-        cargo_rattle.write_saved_samples(self.saved("fib"), "fib", spread(500e6, step=0.002))
+        cargo_rattle.write_saved_samples(self.saved("fib"), "fib", spread(500e9, step=0.002))
         code, out, _ = self.bench("--sample-size", "10")
         self.assertEqual(code, 0, out)
         self.assertIn("Performance has improved.", out)
         samples, _ = cargo_rattle.read_saved_samples(self.saved("fib"))
-        self.assertLess(max(samples), 100e6)  # this run replaced them
+        self.assertLess(max(samples), 100e9)  # this run replaced them (seconds, on however busy a machine)
 
     def test_saved_samples_that_cannot_be_read_are_said_so_and_replaced(self):
         self.benches(fib="fn main() {}\n")
@@ -448,7 +448,7 @@ class Running(unittest.TestCase):
 REAL = os.environ.get("RATTLE_COMPILER")
 
 
-@unittest.skipUnless(REAL and sys.platform.startswith("linux"),
+@unittest.skipUnless(REAL and sys.platform != "win32",
                      "set RATTLE_COMPILER to a compiler package (rattle and std/) to run these")
 class WithTheRealCompiler(unittest.TestCase):
     """A real build and a real timing of a program that uses the package's library."""
