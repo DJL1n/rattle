@@ -4,10 +4,11 @@
 //! A source that starts with U+FEFF (a byte order mark, which Notepad writes) is the same source without it, as in
 //! rustc and the Rust Reference (input format, "Byte order mark removal"). Anywhere else it is an error.
 
-use driver::Session;
+use driver::{Change, Session};
 use engine::Mode;
 use files::Memory;
 use limits::{CompilationConfig, EffortConfig};
+use pool::Pool;
 
 const ROOT: &str = "src/lib.rt";
 
@@ -122,4 +123,64 @@ fn a_mark_comes_before_a_shebang_line() {
     let plain = build_at(RS_ROOT, attribute.as_bytes().to_vec());
     assert!(plain.is_ok(), "{plain:?}");
     assert_eq!(build_at(RS_ROOT, marked(attribute)), plain);
+}
+
+/// The checksum in a proof is of these bytes. A `#!` line and an item that a condition leaves out are erased from the
+/// source, and they count too.
+#[test]
+fn the_bytes_as_read_are_all_of_the_file() {
+    for text in [
+        "",
+        "pub fn f() -> u8 { 1 }\r\n",
+        "#[cfg(test)] fn left_out() {}\npub fn f() -> u8 { 1 }",
+        "#!/usr/bin/env run\npub fn f() -> u8 { 1 }",
+        "≤",
+    ] {
+        for root in [ROOT, RS_ROOT] {
+            let mut twice = marked("");
+            twice.extend_from_slice(&marked(text));
+            for bytes in [text.as_bytes().to_vec(), marked(text), twice] {
+                let (mut session, mut files) = (open(Mode::OneShot), Memory::new());
+                files.insert(root, bytes.clone());
+                assert!(session.load(&files, root, &Pool::new(1)).is_ok(), "{root}: {text:?}");
+                assert_eq!(session.modules()[0].bytes_as_read(), bytes, "{root}: {text:?}");
+            }
+        }
+    }
+}
+
+/// The source is the same with and without the mark, and the file isn't. So a session that has read one of them doesn't
+/// keep it for the other.
+#[test]
+fn adding_or_removing_the_mark_is_an_edit() {
+    let text = "pub fn f() -> u8 { 1 }";
+    for root in [ROOT, RS_ROOT] {
+        let (mut session, mut files, pool) = (open(Mode::Incremental), Memory::new(), Pool::new(1));
+        files.insert(root, text.as_bytes().to_vec());
+        assert!(session.load(&files, root, &pool).is_ok());
+
+        for bytes in [marked(text), text.as_bytes().to_vec()] {
+            files.insert(root, bytes.clone());
+            assert!(!session.is_as_read(&files, root, 0), "{root}");
+            assert!(session.read_again(&files, root, 0) == Change::Text, "{root}");
+            assert_eq!(session.modules()[0].bytes_as_read(), bytes, "{root}");
+            assert!(session.is_as_read(&files, root, 0), "{root}");
+        }
+        for bytes in [marked(text), text.as_bytes().to_vec()] {
+            files.insert(root, bytes.clone());
+            assert!(session.load(&files, root, &pool).is_ok());
+            assert_eq!(session.modules()[0].bytes_as_read(), bytes, "{root}");
+        }
+    }
+}
+
+/// `include_str!` gives a file as it is, with its mark, as in rustc.
+#[test]
+fn an_included_text_keeps_its_mark() {
+    let (mut session, mut files) = (open(Mode::OneShot), Memory::new());
+    files.insert(ROOT, marked("pub fn f() -> &'static str { include_str!(\"a.txt\") }"));
+    files.insert("src/a.txt", marked("a"));
+    assert!(session.load(&files, ROOT, &Pool::new(1)).is_ok());
+    let expected = marked("a");
+    assert_eq!(session.modules()[0].included_files(), vec![("src/a.txt", expected.as_slice())]);
 }
