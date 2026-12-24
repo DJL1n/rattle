@@ -5,30 +5,30 @@
 
 use std::cell::Cell;
 
-thread_local! {
-    static LEFT: Cell<&'static str> = Cell::new("");
+struct Sided<'a> {
+    name: &'static str,
+    left: &'a Cell<&'static str>,
 }
 
-struct Sided(&'static str);
-
-impl PartialEq for Sided {
+impl PartialEq for Sided<'_> {
     fn eq(&self, _: &Self) -> bool {
-        LEFT.with(|left| left.set(self.0));
+        self.left.set(self.name);
         true
     }
 }
 
-fn left(work: impl FnOnce() -> bool) -> &'static str {
-    assert!(work());
-    LEFT.with(|left| left.replace("nobody"))
-}
-
 fn main() {
-    let (items, part) = ([Sided("items"), Sided("items")], [Sided("part")]);
-    println!("== {}", left(|| items[..1] == part[..]));
-    println!("contains {}", left(|| items.contains(&part[0])));
-    println!("starts_with {}", left(|| items.starts_with(&part)));
-    println!("ends_with {}", left(|| items.ends_with(&part)));
-    println!("strip_prefix {}", left(|| items.strip_prefix(&part).is_some()));
-    println!("strip_suffix {}", left(|| items.strip_suffix(&part).is_some()));
+    let left = Cell::new("nobody");
+    let item = |name| Sided { name, left: &left };
+    let (items, part) = ([item("items"), item("items")], [item("part")]);
+    let says = |method: &str, holds: bool| {
+        assert!(holds);
+        println!("{method} {}", left.replace("nobody"));
+    };
+    says("==", items[..1] == part[..]);
+    says("contains", items.contains(&part[0]));
+    says("starts_with", items.starts_with(&part));
+    says("ends_with", items.ends_with(&part));
+    says("strip_prefix", items.strip_prefix(&part).is_some());
+    says("strip_suffix", items.strip_suffix(&part).is_some());
 }
