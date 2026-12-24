@@ -133,7 +133,7 @@ have `packages` (see `add`), each with a `path`, a `url` and `sha256`, or a `git
 are crates of the project, by their names. An archive is checked as `vendor` checks it, unpacked into
 `target/packages/NAME-VERSION`, and kept beside that folder. Nothing there is trusted: each build
 checks the archive's `sha256` against the entry and the folder against the archive, and fetches or
-unpacks again what differs (`--offline` forbids to fetch). Bazel
+unpacks again what differs (`--offline` forbids to fetch; `--archives DIR` names a folder that may hold the archive as `NAME-VERSION.zip`, which is used before any download and only if its `sha256` is the entry's). Bazel
 refuses a manifest that has both `crates` and `packages`, so a package that uses `packages` this way is
 built here and not by `rattle_binary`; Bazel and these commands do not read each other's files.
 

@@ -832,6 +832,33 @@ class Build(Base):
         write(folder / "Rattle.json", json.dumps(manifest))
         return folder
 
+    def test_archives_holds_the_archive_of_an_https_package_and_offline_then_asks_no_server(self):
+        entry = self.packed("1.2.3", "pub fn good() {}\n")
+        entry["url"] = "https://example.com/extra-1.2.3.zip"
+        folder = self.with_package(entry)
+        shelf = self.work / "shelf"
+        with mock.patch.object(cargo_rattle.urllib.request, "urlopen", side_effect=AssertionError("network")):
+            code, _, err = self.build(folder, "--offline")
+            self.assertEqual(code, 1)
+            self.assertIn("its archive is not here", err)
+            # other bytes under the archive's name are refused, and nothing is built
+            write(shelf / "extra-1.2.3.zip", "not the archive")
+            code, _, err = self.build(folder, "--offline", "--archives", str(shelf))
+            self.assertEqual(code, 1)
+            self.assertIn("sha256", err)
+            self.assertEqual(self.fake.calls, [])
+            shutil.copy(self.tmp / "extra-1.2.3.zip", shelf / "extra-1.2.3.zip")
+            code, _, err = self.build(folder, "--offline", "--archives", str(shelf))
+            self.assertEqual(code, 0, err)
+            self.assertEqual((folder / "target/packages/extra-1.2.3/src/lib.rt").read_text(), "pub fn good() {}\n")
+            command, = self.fake.commands("build")
+            self.assertIn("extra=target/packages/extra-1.2.3/src/lib.rt,core,alloc,std", command)
+            # `run` and `check` take the folder too
+            shutil.rmtree(folder / "target")
+            code, _, err = self.run_in(folder, "check", "--compiler", str(self.compiler), "--offline",
+                                       "--archives", str(shelf))
+            self.assertEqual(code, 0, err)
+
     def test_a_package_folder_in_target_is_never_trusted(self):
         # As a cloned project could ship it: the right name and version, and other code.
         folder = self.with_package(self.packed("1.2.3", "pub fn good() {}\n"))
