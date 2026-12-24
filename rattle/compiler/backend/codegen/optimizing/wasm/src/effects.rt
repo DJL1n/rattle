@@ -114,11 +114,7 @@ impl Writer<'_> {
                 let offset = self.push_place(row, place);
                 self.push_and_store(row, self.argument(args, 1), w, offset);
             }
-            // A module has one thread, whose variables are where the file has them.
-            Target::ThreadOffset => {
-                self.code.i64(0);
-                self.take(results, Kind::I64);
-            }
+            Target::ThreadOffset => self.refuse("the place of a thread, which an earlier step should have settled"),
             Target::Opaque | Target::Pause => {}
         }
     }

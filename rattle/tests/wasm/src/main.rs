@@ -9,7 +9,7 @@ mod lanes;
 mod library;
 mod numbers;
 
-const CASES: [(&str, fn(u64) -> u64); 19] = [
+const CASES: [(&str, fn(u64) -> u64); 20] = [
     ("wide products", integers::wide_products),
     ("wide quotients", integers::wide_quotients),
     ("quotients", integers::quotients),
@@ -29,6 +29,7 @@ const CASES: [(&str, fn(u64) -> u64); 19] = [
     ("maps", library::maps),
     ("text", library::text),
     ("copies and fills", library::moves),
+    ("thread locals", library::thread_locals),
 ];
 
 pub fn count() -> u32 {

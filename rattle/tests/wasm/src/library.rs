@@ -4,6 +4,7 @@
 //! The library.
 
 use crate::{mix, next};
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 
 pub fn sorting(seed: u64) -> u64 {
@@ -100,5 +101,36 @@ pub fn moves(seed: u64) -> u64 {
             mix(&mut sum, *word);
         }
     }
+    sum
+}
+
+thread_local! {
+    static STEPS: Cell<u8> = const { Cell::new(3) };
+    static SUMS: [Cell<u64>; 9] = const { [const { Cell::new(5) }; 9] };
+    static NAMES: RefCell<Vec<String>> = RefCell::new(vec![String::from("first")]);
+}
+
+/// Variables of a thread: of one byte, with an index, and one that is made at its first use.
+pub fn thread_locals(seed: u64) -> u64 {
+    let (mut state, mut sum) = (seed, 0);
+    for _ in 0..200 {
+        let number = next(&mut state);
+        STEPS.set(STEPS.get().wrapping_add(number as u8));
+        let step = STEPS.get();
+        SUMS.with(|sums| {
+            let place = &sums[step as usize % sums.len()];
+            place.set(place.get().rotate_left(7) ^ number);
+            mix(&mut sum, sums[number as usize % sums.len()].get());
+        });
+        NAMES.with_borrow_mut(|names| {
+            if step % 3 == 0 {
+                names.push(step.to_string());
+            }
+            mix(&mut sum, names[number as usize % names.len()].len() as u64);
+        });
+    }
+    let names = NAMES.replace(Vec::new());
+    mix(&mut sum, names.len() as u64);
+    NAMES.set(vec![names.concat()]);
     sum
 }
