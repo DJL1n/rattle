@@ -115,6 +115,7 @@ class Refs(unittest.TestCase):
             ('[rattle_test(name = "hosted_" + program) for program in ("a",)]', ":hosted_a", ":a"),
             ('[rattle_test(name = "hosted_" + program + "_" + case) for program in ("a",) for case in ("b",)]',
              ":hosted_a_b", ":hosted_ab"),
+            ('[rattle_test(name = f"{mode}_library") for mode in ("a",)]', ":a_library", ":a_binary"),
         ]
         for expr, made, not_made in cases:
             with self.subTest(expr):
@@ -124,6 +125,22 @@ class Refs(unittest.TestCase):
                 self.one({"rattle/tests/generated/BUILD.bazel":
                           expr + '\nalias(name = "check", actual = "' + not_made + '")\n'},
                          not_made, "no such target or file")
+
+    def test_a_derived_target_of_a_computed_name_is_skipped(self):
+        expr = '[rattle_library(name = src.removesuffix(".rt") + "_test") for src in ("a.rt",)]'
+        self.assertEqual(problems(files={
+            "rattle/tests/generated/BUILD.bazel":
+                expr + '\nalias(name = "check", actual = ":a_test_files")\n'
+                       'alias(name = "other", actual = ":a_test.tests")\n'}), [])
+
+    def test_a_derived_target_outside_a_computed_pattern_is_refused(self):
+        expr = '[rattle_library(name = "hosted_" + program + "_test") for program in ("a",)]'
+        self.assertEqual(problems(files={
+            "rattle/tests/generated/BUILD.bazel":
+                expr + '\nalias(name = "check", actual = ":hosted_a_test_files")\n'}), [])
+        self.one({"rattle/tests/generated/BUILD.bazel":
+                  expr + '\nalias(name = "check", actual = ":a_test_files")\n'},
+                 ":a_test_files", "no such target or file")
 
     @unittest.skipUnless((r.ROOT / ".git").exists(), "ci_controls.py runs a copy that git does not know")
     def test_the_tree_has_none(self):

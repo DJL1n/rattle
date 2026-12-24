@@ -139,7 +139,14 @@ CONTROLS = [
      "if folder in computed:",
      "test_rattle_refs", ("test_a_computed_name_does_not_excuse_an_unrelated_label_in_its_package",
                           "test_a_computed_name_does_not_excuse_a_missing_file_in_its_package",
-                          "test_only_the_names_the_computed_expression_can_make_are_skipped")),
+                          "test_only_the_names_the_computed_expression_can_make_are_skipped",
+                          "test_a_derived_target_outside_a_computed_pattern_is_refused")),
+    # A derived target of a computed name is refused, though its rule makes it.
+    ("scripts/rattle_refs.py",
+     "                    and (name[:-len(end)] in names or any(p.fullmatch(name[:-len(end)]) for p in patterns))",
+     "                    and name[:-len(end)] in names",
+     "test_rattle_refs", ("test_a_derived_target_of_a_computed_name_is_skipped",
+                          "test_a_derived_target_outside_a_computed_pattern_is_refused")),
     # Only .rt modules are looked up, so the logic and the lemmas can lose a file.
     ("scripts/rattle_refs.py", 'if end not in (".rt", ".antt") or', 'if end not in (".rt",) or',
      "test_rattle_refs", ("test_compiler_a_lemma_module_in_neither_folder", "test_logic_a_module_whose_file_is_gone")),

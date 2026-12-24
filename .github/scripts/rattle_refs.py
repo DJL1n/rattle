@@ -185,7 +185,12 @@ def label_problems(tree):
                     yield f"{f}:{number}: {label}: there is no BUILD.bazel in {folder}"
                     continue
                 names = packages[folder]
-                made = any(name.endswith(end) and name[:-len(end)] in names for end in MADE)
+                patterns = computed.get(folder, ())
+                made = any(
+                    name.endswith(end)
+                    and (name[:-len(end)] in names or any(p.fullmatch(name[:-len(end)]) for p in patterns))
+                    for end in MADE
+                )
                 if name in names or made or tree.has(f"{folder}/{name}"):
                     continue
                 yield f"{f}:{number}: {label}: {folder} has no such target or file"
