@@ -12,10 +12,13 @@ No check of a pull request runs these proofs: they take an hour and more. So a c
                    crate that is proved with it stands for all (Tree.shared)
                  - what a crate shows to others, its specs and lemmas: also the crates that name it in their deps, if
                    there are at most MOST_USERS
+  Tree.unstated() changed crates whose BUILD.bazel doesn't tell whether they have a theorem. None lands: a crate
+                 without one says `proved = False`, and only then nothing is asked for it
   passed()       the crates that a machine has passed at the pull request's head, or at an earlier head since which nothing
                  that a proof reads has changed but by a clean merge of the base branch. The commits' own diffs say
                  so, never their messages. The run must have used the base branch's own scripts, or a branch could
-                 say of itself that it passed.
+                 say of itself that it passed. If a run proves library/core and library/std on a machine of their own,
+                 its crates of the compiler count only with a proof of those two: they rest on it.
   due()          what prove-main.yml proves at night: the crates for which anything that their proof reads differs on
                  main from the commit they last passed at. It finds what needs() leaves out: the other users of a
                  crate that very many use, and all the crates that one stood for.
@@ -48,7 +51,10 @@ READ = re.compile(r"BUILD\.bazel|(src|specs|lemmas|proofs)/.*\.(rt|rs|antt)")  #
 SHOWN = re.compile(r"(specs|lemmas)/.*|proofs/Impls(\.antt|/.*)")  # what the contracts that others read are made of
 CRATE_RULES = {"rattle_library", "rattle_binary", "printed_crate"}
 LEMMA_RULES = {"antt_library"}
+RUST_RULES = {"rust_library"}  # built by rustc, for the antt that checks proofs. It has no theorem of Rattle's
+CODE = re.compile(r"src/.*\.(rt|rs)")
 STD = "library/std"  # the largest proof with the logic that every crate has
+LIBRARY = {"library/core", STD}  # what every crate of the compiler rests on
 WITH_ALL_LEMMAS = "compiler/backend/passes/statics/executable"  # its logic is //compiler:logic, the largest
 # (the build file, the logic it declares, the crate that is proved with all of its libraries), smallest logic first
 LOGICS = (("bazel", "logic", STD), ("bazel", "linux_logic", WITH_ALL_LEMMAS), ("compiler", "logic", WITH_ALL_LEMMAS))
@@ -82,6 +88,12 @@ def folders(expression):
             if isinstance(it, ast.Constant) and isinstance(it.value, str) and it.value.startswith("//")}
 
 
+def ships(folder):
+    """Whether crates of this folder in rattle/ are proved. A crate of tests ships nothing."""
+    top, *_ = parts = folder.split("/")
+    return top in ("compiler", "library") and "tests" not in parts
+
+
 class Tree:
     """One commit's rattle/ folder. read: a path -> its text, or None. paths: the paths of all files in rattle/."""
 
@@ -99,18 +111,33 @@ class Tree:
 
     @functools.cache
     def crate(self, folder):
-        """The arguments of the crate with proofs that a folder declares, or None. A crate of tests ships nothing."""
-        if folder.split("/")[0] not in ("compiler", "library") or "tests" in folder.split("/"):
+        """The arguments of the crate with proofs that a folder declares, or None."""
+        if not ships(folder):
             return None
         return next((arguments for rule, arguments in declared(self.read(f"rattle/{folder}/BUILD.bazel") or "")
                      if rule in CRATE_RULES and value(arguments, "proved") is not False), None)
 
+    def part(self, path):
+        """(the folder of the package, the path in there) of a file that the proof of a crate there would read, or None."""
+        found = self.package(path)
+        return found if found and READ.fullmatch(found[1]) and not OTHER_PLATFORM.search(path) else None
+
     def owner(self, path):
         """(the crate whose proof reads this file, its path in there), or None."""
-        found = self.package(path)
-        if found and READ.fullmatch(found[1]) and not OTHER_PLATFORM.search(path) and self.crate(found[0]) is not None:
-            return found
-        return None
+        found = self.part(path)
+        return found if found and self.crate(found[0]) is not None else None
+
+    def unstated(self, files):
+        """The folders of changed crates of which nobody can tell whether they have a theorem."""
+        found = []
+        for folder in sorted({part[0] for path in files if (part := self.part(path)) and ships(part[0])}):
+            top = f"rattle/{folder}/"
+            if any(rule in CRATE_RULES | RUST_RULES or value(arguments, "proved") is False
+                   for rule, arguments in declared(self.read(f"{top}BUILD.bazel"))):
+                continue
+            if any(path.startswith(top) and CODE.fullmatch(path.removeprefix(top)) for path in self.paths()):
+                found.append(folder)
+        return found
 
     @functools.cached_property
     def lemmas(self):
@@ -202,16 +229,32 @@ def by_hand(repo, ours, ask, today=None):
 
 
 def by_machine(repo, run, ask):
-    """The crates of each machine of a run that passed, whatever becomes of the others. A machine passes only with all
-    of its crates. So nobody waits for the run's last job, which gets a machine of its own to list them for people."""
-    return {crate for page in ask(f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100") for job in page["jobs"]
-            if job["conclusion"] == "success" and (name := JOB.fullmatch(job["name"])) for crate in name[1].split()}
+    """(the crates of each machine of a run that passed, those that wait for a proof of the library, what they wait for).
+
+    A machine passes only with all of its crates, whatever becomes of the others. So nobody waits for the run's last job,
+    which gets a machine of its own to list them for people. A run that proves the library on a machine of its own
+    doesn't check it beside the compiler's crates, so until that has passed they rest on what nobody checked.
+    """
+    ended = [(set(name[1].split()), job["conclusion"] == "success")
+             for page in ask(f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100") for job in page["jobs"]
+             if (name := JOB.fullmatch(job["name"]))]
+    green = {crate for crates, is_green in ended if is_green for crate in crates}
+    alone = any(crates <= LIBRARY for crates, _ in ended)
+    below = LIBRARY & {crate for crates, _ in ended for crate in crates} if alone else set()
+    waiting = set() if below <= green else {crate for crate in green if crate.startswith("compiler/")}
+    return green - waiting, waiting, below
 
 
 def passed(repo, asked, heads, ask):
     """The crates that passed at one of these heads. asked: see by_hand."""
-    return set().union(*(crates if run["conclusion"] == "success" else by_machine(repo, run, ask)
-                         for run, commit, crates in asked if commit in heads))
+    found, unsure = set(), []
+    for run, commit, crates in asked:
+        if commit in heads:
+            # A run may also have proved the library, which its title doesn't name.
+            green, waiting, below = by_machine(repo, run, ask)
+            found |= green | (crates if run["conclusion"] == "success" else set())
+            unsure.append((waiting, below))
+    return found.union(*(waiting for waiting, below in unsure if below <= found))
 
 
 def machines(needed, most=MACHINES):
@@ -237,8 +280,7 @@ def missing(repo, branch, needed, head, untouched, ours, ask):
     asked = by_hand(repo, ours, ask)
     lacking = needed - passed(repo, asked, [head], ask)
     if any(lacking & crates for *_, crates in asked):
-        earlier = review_hold.same_change(repo, head, branch, ask, PROVED_FOLDERS, untouched)[1:]
-        lacking -= passed(repo, asked, earlier, ask)
+        lacking -= passed(repo, asked, review_hold.same_change(repo, head, branch, ask, PROVED_FOLDERS, untouched), ask)
     return sorted(lacking)
 
 
@@ -290,6 +332,7 @@ def main(repo, branch, base, head, files, ask=review_hold.pages):
         return changed is not None and not tree.needs(changed)[0]
 
     try:
+        unstated = tree.unstated(files)
         needed, left_out = tree.needs(files)
         lacking = missing(repo, branch, needed, head, untouched, from_base(base), ask)
         is_fork = bool(lacking) and not git("branch", "-r", "--contains", head).stdout.strip()
@@ -299,12 +342,17 @@ def main(repo, branch, base, head, files, ask=review_hold.pages):
     if left_out:
         print(f"::notice::{left_out} more crates use the contracts that this changes. That is too many for a landing to "
               "wait for: prove-main.yml proves them at night.")
+    for folder in unstated:
+        print(f"::error::rattle/{folder} has code, but its BUILD.bazel doesn't tell whether it has a theorem. Please declare "
+              "it with rattle_library or rattle_binary. If it has no theorem, write `proved = False` in that rule, and no "
+              "proof is asked for it.")
     if not lacking:
-        return 0
+        return 1 if unstated else 0
     print(f"::error::This changes what {', '.join(lacking)} proves, and no passed run of prove-crates.yml has it at "
           f"{head[:9]} (CICD.yaml, a-proof-passes-before-the-landing). Thank you for working on proved code! There is "
           "nothing that the author has to do for this: a maintainer starts the proofs, and runs this check again when "
-          "they have passed:" + "".join(f"%0A  {it}" for it in commands(lacking, head, base, repo, is_fork)))
+          "they have passed. Only a crate that has no theorem needs no run, and it says so with `proved = False` in its "
+          "BUILD.bazel. The commands:" + "".join(f"%0A  {it}" for it in commands(lacking, head, base, repo, is_fork)))
     return 1
 
 
@@ -313,7 +361,7 @@ def tonight(repo, ask=review_hold.pages):
     ours = from_base("HEAD")
     proved = [(run["created_at"], commit, crates) for run, commit, crates in by_hand(repo, ours, ask)
               if run["conclusion"] == "success"]
-    proved += [(run["created_at"], run["head_sha"], by_machine(repo, run, ask))
+    proved += [(run["created_at"], run["head_sha"], by_machine(repo, run, ask)[0])
                for run in runs(repo, "prove-main.yml", ask) if ours(run["head_sha"])]
     tree = tree_of("HEAD")
     waiting = due(tree, proved, functools.cache(lambda commit: differ(commit, "HEAD")))

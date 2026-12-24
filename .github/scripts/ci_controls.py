@@ -569,7 +569,7 @@ CONTROLS = [
      "test_landing_proofs.Night", ("test_a_crate_is_due_when_its_own_or_a_used_contract_changed",
                                    "test_a_crate_that_passed_since_is_not_due")),
     # A machine that failed counts.
-    ("scripts/landing_proofs.py", 'if job["conclusion"] == "success" and (name', "if (name",
+    ("scripts/landing_proofs.py", 'job["conclusion"] == "success")', "True)",
      "test_landing_proofs.Runs", "test_a_machine_that_passed_counts_before_its_run_has_ended_and_when_another_failed"),
     # A commit that changes proved code keeps the proof run of before it.
     ("scripts/landing_proofs.py", "return changed is not None and not tree.needs(changed)[0]", "return True",
@@ -582,12 +582,21 @@ CONTROLS = [
     ("scripts/landing_proofs.py", "    if not is_fork:\n", "    if True:\n",
      "test_landing_proofs.Verdict", "test_a_forks_commit_gets_commands_that_do_not_run_on_main"),
     # A run that proved another commit counts.
-    ("scripts/landing_proofs.py", " if commit in heads))", "))",
-     "test_landing_proofs.Runs", "test_a_run_of_another_commit_does_not_count"),
+    ("scripts/landing_proofs.py", "        if commit in heads:\n", "        if True:\n",
+     "test_landing_proofs.Runs", ("test_a_run_of_another_commit_does_not_count",
+                                  "test_the_library_may_have_passed_in_another_run_that_counts")),
     # A run that failed counts.
-    ("scripts/landing_proofs.py", 'crates if run["conclusion"] == "success" else by_machine(repo, run, ask)', "crates",
+    ("scripts/landing_proofs.py", '(crates if run["conclusion"] == "success" else set())', "crates",
      "test_landing_proofs.Runs", ("test_a_run_that_did_not_pass_does_not_count",
                                   "test_a_machine_that_passed_counts_before_its_run_has_ended_and_when_another_failed")),
+    # A crate of the compiler counts though the library that it rests on failed beside it.
+    ("scripts/landing_proofs.py", "set() if below <= green else", "set() if True else",
+     "test_landing_proofs.Runs", ("test_a_crate_of_the_compiler_counts_only_with_the_library_that_it_rests_on",
+                                  "test_the_library_may_be_split_between_two_machines",
+                                  "test_the_library_may_have_passed_in_another_run_that_counts")),
+    # A crate that doesn't tell whether it has a theorem lands without a word.
+    ("scripts/landing_proofs.py", "return 1 if unstated else 0", "return 0",
+     "test_landing_proofs.Verdict", "test_a_crate_without_a_theorem_lands_only_if_it_says_so"),
     # A run whose scripts the pull request changed counts.
     ("scripts/landing_proofs.py", ' and ours(run["head_sha"])', "",
      "test_landing_proofs.Runs", "test_a_run_with_scripts_that_are_not_mains_does_not_count"),

@@ -108,6 +108,30 @@ class Needed(unittest.TestCase):
         self.assertEqual(self.needs("rattle/logic/linux/table/model.lock"), [L.STD])
 
 
+class Stated(unittest.TestCase):
+    CODE = ["rattle/compiler/new/src/lib.rt"]
+
+    def asked(self, build):
+        files = {**FILES, "rattle/compiler/new/BUILD.bazel": build, self.CODE[0]: ""}
+        return tree(files).needs(self.CODE)[0], tree(files).unstated(self.CODE)
+
+    def test_a_crate_that_says_it_has_no_theorem_is_asked_for_nothing(self):
+        for rule in ("rattle_library", "rattle_binary", "printing_test"):
+            self.assertEqual(self.asked(f'{rule}(name = "new", proved = False)\n'), (set(), []), rule)
+
+    def test_a_crate_that_does_not_say_so_is_asked_for_a_proof(self):
+        for build in (LIBRARY, 'rattle_binary(name = "new", proved = OPEN)\n', 'rattle_library(name = "new", unproved = ["a"])\n'):
+            self.assertEqual(self.asked(build), ({"compiler/new"}, []), build)
+
+    def test_a_crate_by_an_unknown_rule_or_none_is_unstated(self):
+        for build in ("", 'my_crate(name = "new")\n', LEMMAS):
+            self.assertEqual(self.asked(build), (set(), ["compiler/new"]), build)
+
+    def test_a_folder_without_code_and_one_that_ships_nothing_are_not_asked(self):
+        self.assertEqual(tree().unstated(["rattle/compiler/BUILD.bazel", "rattle/compiler/lemmas/src/A.antt", "rattle/logic/sep/src/A.antt",
+                                          "rattle/library/std/tests/fs/src/main.rt", "README.md"]), [])
+
+
 class Users(unittest.TestCase):
     def test_a_changed_contract_needs_the_crates_that_use_it(self):
         for path in ("specs/A.antt", "lemmas/A.antt", "proofs/Impls.antt", "proofs/Impls/A.antt"):
@@ -182,6 +206,9 @@ class RealTree(unittest.TestCase):
                     silent.append(path)
         self.assertEqual(silent, [])
         self.assertGreater(len(seen), len(self.tree.crates))
+
+    def test_every_crate_says_whether_it_has_a_theorem(self):
+        self.assertEqual(self.tree.unstated(self.paths), [])
 
     def test_antts_own_libraries_and_crates_have_an_answer(self):
         folders = [f"antt/{call['folder'].value}/src/A.antt" for rule, call in L.declared(text_of("rattle/antt/BUILD.bazel"))
@@ -260,6 +287,39 @@ class Runs(unittest.TestCase):
             self.assertEqual(self.passed(run("all of them", conclusion=conclusion), jobs=JOBS),
                              {"library/std", "library/os", "compiler/typeck"}, conclusion)
 
+    def beside(self, library, *runs, heads=(HEAD,)):
+        """What passed when the machine of the library in run 7 ended so, and that of compiler/cli is green."""
+        jobs = [{"name": "prove (library/core library/std)", "conclusion": library}, {"name": "prove (compiler/cli)", "conclusion": "success"},
+                {"name": "prove (library/os)", "conclusion": "success"}]
+        return self.passed(run("compiler/cli, library/os", conclusion=None), *runs, heads=heads, jobs=jobs)
+
+    def test_a_crate_of_the_compiler_counts_only_with_the_library_that_it_rests_on(self):
+        for library in (None, "failure", "cancelled"):
+            self.assertEqual(self.beside(library), {"library/os"}, library)
+        self.assertEqual(self.beside("success"), {"library/core", "library/std", "library/os", "compiler/cli"})
+
+    def test_the_library_may_have_passed_in_another_run_that_counts(self):
+        both = run("library/core library/std", OLD)
+        self.assertEqual(self.beside("failure", both), {"library/os"})
+        self.assertEqual(self.beside("failure", both, heads=(HEAD, OLD)), {"library/core", "library/std", "library/os", "compiler/cli"})
+        self.assertEqual(self.beside("failure", run("library/std")), {"library/std", "library/os"})
+
+    def test_the_library_may_be_split_between_two_machines(self):
+        for core, std, counts in (("success", "success", True), ("success", "failure", False), ("failure", "success", False)):
+            jobs = [{"name": "prove (library/core)", "conclusion": core}, {"name": "prove (library/std compiler/cli)", "conclusion": std},
+                    {"name": "prove (compiler/types)", "conclusion": "success"}]
+            found = self.passed(run("all", conclusion="failure"), jobs=jobs)
+            self.assertEqual("compiler/types" in found, counts, (core, std))
+
+    def test_a_run_without_a_machine_for_the_library_checks_it_beside_every_crate(self):
+        for other in ("library/std library/os", "compiler/types"):
+            jobs = [{"name": f"prove ({other})", "conclusion": "failure"}, {"name": "prove (compiler/cli)", "conclusion": "success"}]
+            self.assertEqual(self.passed(run("all", conclusion="failure"), jobs=jobs), {"compiler/cli"})
+
+    def test_a_run_that_passed_also_proved_what_its_title_does_not_name(self):
+        jobs = [{"name": "prove (library/core library/std)", "conclusion": "success"}]
+        self.assertEqual(self.passed(run("compiler/cli"), jobs=jobs), {"library/core", "library/std", "compiler/cli"})
+
     def test_a_machine_that_did_not_pass_all_of_its_crates_is_red(self):
         with mock.patch.object(prove_crates, "prove", lambda *_: {"a": {"state": prove_crates.PASSED, "seconds": 1, "why": ""},
                                                                   "b": {"state": prove_crates.NOT_RUN, "seconds": 0, "why": ""}}), \
@@ -281,12 +341,14 @@ class Runs(unittest.TestCase):
 class Verdict(unittest.TestCase):
     FILES = ["rattle/library/std/src/fs.rt", "rattle/compiler/cli/src/lib.rt"]
 
-    def judged(self, runs, files=None, ask=None, own=None, fork=False):
+    def judged(self, runs, files=None, ask=None, own=None, fork=False, tree=None, jobs=()):
         """own: what the one commit since OLD changed, or None when there is none."""
+        tree = tree or FILES
+
         def git(*args):
-            text = FILES.get(args[1].partition(":")[2]) if args[0] == "show" else ""
+            text = tree.get(args[1].partition(":")[2]) if args[0] == "show" else ""
             if args[0] == "ls-tree":
-                text = "\0".join(FILES)
+                text = "\0".join(tree)
             if args[0] == "diff":
                 text = None if own is None else "\0".join(own)
             if args[0] == "branch" and not fork:
@@ -297,6 +359,8 @@ class Verdict(unittest.TestCase):
         def answer(path):
             if "/runs?" in path:
                 return [{"workflow_runs": runs}]
+            if "/jobs?" in path:
+                return [{"jobs": list(jobs)}]
             return [{"tree": {"sha": "t"}, "parents": [{"sha": OLD}] if path.endswith(HEAD) else []}]
         with mock.patch.object(L, "git", git), contextlib.redirect_stdout(io.StringIO()) as out:
             code = L.main("o/r", "main", MAIN, HEAD, self.FILES if files is None else files, ask or answer)
@@ -307,6 +371,23 @@ class Verdict(unittest.TestCase):
         code, out = self.judged([run("compiler/cli")])
         self.assertEqual(code, 1)
         self.assertIn(f'%0A  gh workflow run prove-crates.yml -R o/r -f commit={HEAD} -f crates="library/std"\n', out)
+
+    def test_a_crate_without_a_theorem_lands_only_if_it_says_so(self):
+        code = "rattle/compiler/new/src/lib.rt"
+
+        def judged(build):
+            return self.judged([], files=[code], tree={**FILES, "rattle/compiler/new/BUILD.bazel": build, code: ""})
+        self.assertEqual(judged('rattle_library(name = "new", proved = False)\n'), (0, ""))
+        for build, crate in ((LIBRARY, "This changes what compiler/new proves"), ("", "rattle/compiler/new has code")):
+            status, out = judged(build)
+            self.assertEqual(status, 1)
+            self.assertIn(crate, out)
+            self.assertIn("`proved = False`", out)
+
+    def test_a_theorem_that_failed_holds_the_landing(self):
+        for conclusion, code in (("failure", 1), ("success", 0)):
+            jobs = [{"name": "prove (compiler/cli)", "conclusion": conclusion}]
+            self.assertEqual(self.judged([run("compiler/cli", conclusion="failure")], files=self.FILES[1:], jobs=jobs)[0], code)
 
     def test_a_proof_from_before_a_commit_that_no_proof_reads_counts(self):
         runs = [run("library/std", OLD), run("compiler/cli")]
