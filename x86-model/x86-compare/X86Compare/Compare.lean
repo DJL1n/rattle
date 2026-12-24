@@ -34,6 +34,7 @@ def hex (n : Nat) : String := String.ofList (Nat.toDigits 16 n)
 inductive Verdict
   | agree (undefined : List String)
   | differ (why : String)
+  deriving Inhabited
 
 /-- Whether the run agrees with what the processor did, for the answers of one script. `zeros` and
 `ones` are the same run on two processors that differ wherever the manual leaves a result undefined. -/
