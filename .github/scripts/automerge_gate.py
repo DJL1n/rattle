@@ -119,7 +119,7 @@ AXIOM = re.compile(r"^\s*(pub\s+)?axiom\b|\"axioms\"|--unproved|\bsorry\b")
 # another crate expands to, so a person reads every such line of Rust, also in
 # a comment, and also a removed one (a crate that no longer forbids it). A file
 # taken in by `include!` or `#[path]` is Rust whatever its name says.
-UNSAFE = re.compile(r"\bunsafe(_code)?\b|\b(no_mangle|export_name|link_section)\b|\binclude\s*!|\bpath\s*=")
+UNSAFE = re.compile(r"\bunsafe(_code)?\b|\b(no_mangle|export_name|link_section)\b|\binclude\s*!|\bpath\s*=(?!=)")
 MAX_LINE = 500
 
 

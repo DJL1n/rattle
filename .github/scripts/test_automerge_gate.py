@@ -343,7 +343,7 @@ class Gate(Judging):
     def test_a_line_of_rust_that_a_ban_on_unsafe_code_does_not_see_is_held(self):
         for line in ("macro_rules! m { () => { unsafe { f() } } }", "#[unsafe(no_mangle)]", "#[no_mangle]",
                      "// unsafe is fine here", "#![allow(unsafe_code)]", 'include!("notes.md");',
-                     '#[path = "notes.md"] mod notes;'):
+                     '#[path = "notes.md"] mod notes;', '#[path="notes.md"] mod notes;'):
             self.held("unsafe", edits={"docs/x.rs": line + "\n"})
 
     def test_a_crate_that_no_longer_forbids_unsafe_code_is_held(self):
@@ -353,6 +353,10 @@ class Gate(Judging):
     def test_rust_with_no_unsafe_code_is_fine(self):
         self.assertEqual(self.judge({"docs/sealed.rs": "#![forbid(unsafe_code)]\npub fn g() {}\n",
                                      "docs/a.md": "This is unsafe.\n"}), ("auto", []))
+
+    def test_a_comparison_with_a_path_is_no_path_attribute(self):
+        for line in ('assert!(got.path == "/v1/logs");', 'if path== other {}'):
+            self.assertEqual(self.judge({"docs/x.rs": line + "\n"}), ("auto", []))
 
     def test_ci_must_be_finished_and_green(self):
         pending = [dict(GOOD_CHECKS[0], status="in_progress", conclusion=None)] + GOOD_CHECKS[1:]
