@@ -375,6 +375,14 @@ class Command(Base):
         self.assertNotIn("rattle_coverage_marks", (folder / root[5:].split(",")[0]).read_text())
 
     @unittest.skipUnless(POSIX, "the stand-in's program is a shell script")
+    def test_a_module_that_a_program_leaves_out_is_not_counted(self):
+        folder = self.app()
+        write(folder / "src/main.rt", "#[cfg(test)]\nmod unused;\n" + self.MAIN)
+        _, out, err = self.coverage(folder)
+        self.assertIn("src/b.rt", out, err)
+        self.assertNotIn("src/unused.rt", out)
+
+    @unittest.skipUnless(POSIX, "the stand-in's program is a shell script")
     def test_what_is_not_counted_is_said(self):
         folder = self.app()
         write(folder / "src/b.rt", "pub fn c() { a(; }\n")

@@ -873,7 +873,8 @@ fn main() {
 
 `--test NAME` runs only that program, and FILTER keeps those whose name contains it. This differs from
 Cargo, whose `tests/` files hold `#[test]` functions: only Bazel's harness runs those, so a file there that
-has one is refused, since nothing would run it. A `tests/` with a `BUILD.bazel` of its own belongs to Bazel
+has one is refused, wherever in the file or in its modules it stands, since nothing would run it. (One that a
+`cfg_attr` gives is not seen.) A warning names a file that the tool cannot read as Rattle. A `tests/` with a `BUILD.bazel` of its own belongs to Bazel
 and is not read. `test` does not build the examples, as Cargo's does. In a workspace the selected members'
 tests run.
 
