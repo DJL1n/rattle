@@ -22,7 +22,7 @@ use crate_items::CrateItems;
 use deprecated::{Deprecated, add_deprecated_uses};
 use imports::add_unused_imports;
 use levels::{Expectation, Level, Lint, level_of};
-use mutable::{add_unused_mut, assigns, bare};
+use mutable::{add_unused_mut, assigns};
 use page::{Entry, Expected, Page, Place, end_of, start_of};
 use pool::Pool;
 use results::add_unused_results;
@@ -32,7 +32,7 @@ use syntax::{
     AnyNode, Attribute, Form, Function, Ident, Item, ItemKind, List, Parameter, PatternKind,
     Scratch, TokenKind, Visibility,
 };
-use tokens::{Tokens, is_name, only_reads};
+use tokens::{Tokens, bare, is_name, only_reads};
 
 #[derive(Drop)]
 struct Finding {

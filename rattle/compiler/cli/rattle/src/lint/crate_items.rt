@@ -5,6 +5,7 @@
 
 use super::imports::names_in;
 use super::page::{Entry, Page, Place};
+use super::tokens::bare;
 use base::ItemId;
 use std::collections::{HashMap, HashSet};
 use syntax::{Function, Ident, Item, ItemKind, Type, TypeKind};
@@ -122,7 +123,7 @@ impl<'a> CrateItems<'a> {
                 "self" => here,
                 "super" => *self.parents.get(&here)?,
                 _ => {
-                    let inner = here.child(name.strip_prefix("r#").unwrap_or(name));
+                    let inner = here.child(bare(name));
                     let is_here = match (left.is_empty(), is_function) {
                         (true, true) => self.functions.contains_key(&inner),
                         (true, false) => self.placed.contains(&inner),

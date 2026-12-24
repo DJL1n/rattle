@@ -9,7 +9,7 @@ use super::imports::names_in;
 use super::levels::{Lint, after_attributes};
 use super::page::{Entry, Page, Place, end_of, start_of};
 use super::results::is_hidden;
-use super::tokens::{Tokens, is_name};
+use super::tokens::{Tokens, bare, is_name};
 use super::{Finding, span_of};
 use base::{ItemId, Span};
 use cli::render;
@@ -492,9 +492,4 @@ fn is_clause(word: &str) -> bool {
 #[never_panics]
 fn starts_small(name: &str) -> bool {
     matches!(bare(name).as_bytes().first(), Some(b'a'..=b'z' | b'_'))
-}
-
-#[never_panics]
-fn bare(text: &str) -> &str {
-    text.strip_prefix("r#").unwrap_or(text)
 }
