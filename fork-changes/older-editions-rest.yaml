@@ -21,3 +21,4 @@ files:
   - {"path": "rattle/compiler/resolve/src/macros/bodies.rt", "change": "edited", "why": "Passes the edition to the imports of a block (#1500)"}
   - {"path": "rattle/compiler/cli/src/arguments.rt", "change": "edited", "why": "The help of `--edition` names what else an older one changes (#1500)"}
   - {"path": "rattle/tests/dialect/README.md", "change": "edited", "why": "`panic!`, C strings and the paths of 2015 in the older editions (#1500)"}
+  - {"path": "rattle/compiler/typeck/src/checker/control/lets.rt", "change": "edited", "why": "Before 2024 a later use gives the type of a variable that starts with a jump (#1500)"}
