@@ -69,3 +69,36 @@ pub fn text(seed: u64) -> u64 {
     }
     sum
 }
+
+/// Copies and fills of every small length and some long ones, also of parts that overlap and of nothing.
+pub fn moves(seed: u64) -> u64 {
+    let (mut state, mut sum) = (seed, 0);
+    for size in (0..70).chain([127, 128, 129, 1000, 5000]) {
+        let bytes: Vec<u8> = (0..size).map(|_| next(&mut state) as u8).collect();
+        let mut copy = bytes.clone();
+        copy.extend_from_slice(&bytes);
+        let from = next(&mut state) as usize % (size + 1);
+        let to = next(&mut state) as usize % (size + 1);
+        copy.copy_within(from..from + size, to);
+        copy.copy_within(from..from, to);
+        copy[to..to + size / 3].fill(next(&mut state) as u8);
+        copy.insert(from, 7);
+        copy.remove(to);
+        let mut words = vec![next(&mut state); size];
+        for (word, byte) in words.iter_mut().zip(&copy) {
+            *word = *word ^ *byte as u64;
+        }
+        let mut others = vec![0u64; size];
+        for at in 0..size {
+            others[at] = words[at];
+        }
+        others.rotate_left(size / 2);
+        for byte in &copy {
+            mix(&mut sum, *byte as u64);
+        }
+        for word in &others {
+            mix(&mut sum, *word);
+        }
+    }
+    sum
+}

@@ -33,8 +33,11 @@ impl Writer<'_> {
                 let callee = self.callees[callee.id as usize];
                 self.write_call(row, callee, args, results);
             }
-            Inst::Bulk { .. } => {
-                self.refuse("a copy of a length that isn't known, which an earlier pass should have replaced");
+            Inst::Bulk { dst, src, len, .. } => {
+                for reg in [dst, src, len] {
+                    self.push(row, Operand::Reg { reg }, Kind::I64);
+                }
+                self.code.help(Helper::Move);
             }
             ref inst => {
                 let mut regs = mid_func::regs::Regs::new();

@@ -59,7 +59,9 @@ impl Compiler {
         let graph = &lowered.graph;
 
         // What makes code longer costs more here than on a processor, since the browser optimizes it again.
-        let options = Options { unrolls: false, vectorizes: false, doubles: false, ..Options::usual() };
+        // A copy of any length is one instruction.
+        let options =
+            Options { unrolls: false, vectorizes: false, doubles: false, keeps_moves: true, ..Options::usual() };
         let pool = self
             .expand(graph, options)
             .map_err(|pass| format!("a pass refuses it ({pass:?})"))?;
