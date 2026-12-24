@@ -240,16 +240,22 @@ fn a_streamed_response_gets_the_answer_of_the_thread_mode() {
     parity(&|_| sized(), &requests);
 }
 
+/// No panic is involved, so this test runs the same under rustc and Rattle.
 #[test]
-fn a_head_request_gets_no_body_after_a_failure_past_the_head() {
-    // A malformed or short body, and a handler that panics: the thread mode answers a HEAD with its head only
-    // (it still knows the method), and this mode must send the same bytes.
+fn a_head_request_gets_no_body_after_a_body_error() {
+    // A malformed or short body: the thread mode answers a HEAD with its head only (it still knows the method),
+    // and this mode must send the same bytes.
     let requests = bytes(&[
         "HEAD /hi HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n0\r\n\r\n",
         "HEAD /hi HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\n\r\nab",
-        "HEAD /panic HTTP/1.1\r\nHost: a\r\n\r\n",
     ]);
-    quietly(|| parity(&router, &requests));
+    parity(&router, &requests);
+}
+
+#[test]
+fn a_head_request_gets_no_body_after_a_panicking_handler() {
+    // The thread mode catches the panic and answers a HEAD with its head only; this mode must send the same bytes.
+    quietly(|| parity(&router, &bytes(&["HEAD /panic HTTP/1.1\r\nHost: a\r\n\r\n"])));
 }
 
 #[test]
