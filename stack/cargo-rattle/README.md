@@ -154,7 +154,7 @@ computer, is built again. Where that key cannot be kept, every build runs. The c
 that ends has no use for it. A library is built by the compiler's steps (`interface`, `bodies`,
 `object`) into `target/debug/NAME.rti` and its companions. `check` runs `interface` and `bodies` only,
 into `target/check`: it reads the code and checks its types, which is what a type error needs, and
-makes no program. `clean` removes `target` (`--release`: only `target/release`) and says how much; a
+makes no program. A crate may name the same crates there as in `build`. `clean` removes `target` (`--release`: only `target/release`) and says how much; a
 `target` that is a link is unlinked and what it points to is left alone.
 
 **Several programs, examples and tests.** As Cargo does, the commands find these in the package's folders,

@@ -6721,9 +6721,10 @@ class Build:
                 return False
         return True
 
-    def interfaces(self, stems, path):
-        """The options that name the interfaces of the standard library and of the files `stems`."""
-        found = [str(self.compiler.std / lib) for lib in _STD_NEEDED if lib in self.libraries()]
+    def interfaces(self, crate, stems, path):
+        """The options that name the interfaces of what `crate` may name, as `listed` names it for
+        `rattle build`: crates of the standard library, and the files `stems`."""
+        found = [str(self.compiler.std / lib) for lib in self.visible(crate)]
         found += [path(self.out / stem) for stem in stems]
         return [part for file in found
                 for part in ("--interface", file + ".rti", "--codegen-interface", file + ".rtc")]
@@ -6753,7 +6754,7 @@ class Build:
         """The commands of `library`, with each path of the project as `path` names it."""
         libs = self.libraries()
         common = ["--library-crates", ",".join(libs), "--crate-name", crate.name] + self.target_flags()
-        interfaces = self.interfaces([below[dep] for dep in direct], path)
+        interfaces = self.interfaces(crate, [below[dep] for dep in direct], path)
         root = path(root)
         exe = str(self.compiler.exe)
         commands = [
@@ -6786,7 +6787,7 @@ class Build:
         libs = self.libraries()
         command = [str(self.compiler.exe), "test-list", "--library-crates", ",".join(libs),
                    "--crate-name", crate.name, "--output", self.path(out)]
-        status, shown, err = self.run(command + self.interfaces(self.own_deps(crate), self.path)
+        status, shown, err = self.run(command + self.interfaces(crate, self.own_deps(crate), self.path)
                                        + [self.path(crate.root)])
         if status != 0 and err.strip() == "error: `%s` has no tests" % crate.name:
             return []
