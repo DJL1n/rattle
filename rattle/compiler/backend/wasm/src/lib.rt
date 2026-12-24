@@ -132,7 +132,7 @@ impl Writer<'_, '_> {
         match it {
             Function::Body(id) => self.source.name(id),
             Function::Thunk(id) => format!("{} through a pointer", self.source.name(id)),
-            Function::Runtime(it, _, _) => format!("{it:?} of the runtime"),
+            Function::Runtime(it, _, _) => runtime::name(it),
             Function::Helper(it) => format!("helper {}", it.key()),
             Function::Export(at) => exports[at].0.clone(),
         }

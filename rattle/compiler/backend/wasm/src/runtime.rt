@@ -24,6 +24,18 @@ const STANDARD_ERROR: u32 = 2;
 /// The routine that starts a function's slots.
 const START_SLOTS: u8 = 0;
 
+/// How messages call one of the runtime's functions.
+pub fn name(it: Runtime) -> String {
+    match it {
+        Runtime::SystemCall(id) => match CALLS.iter().find(|call| ItemId::root(call.0) == id) {
+            Some(call) => format!("system call {}", call.0),
+            None => String::from("unknown system call"),
+        },
+        Runtime::Spawn => String::from("start of a thread"),
+        _ => format!("{it:?} of the runtime"),
+    }
+}
+
 /// Writes one of the runtime's functions, which takes and gives this many words.
 pub fn write(it: Runtime, takes: usize, gives: usize) -> Result<Written, String> {
     let mut code = Code::new();
@@ -83,11 +95,9 @@ pub fn write(it: Runtime, takes: usize, gives: usize) -> Result<Written, String>
             code.close();
             add_report(&mut code, &mut locals, takes, 1);
         }
-        Runtime::SystemCall(id) => {
-            let name = CALLS.iter().find(|call| ItemId::root(call.0) == id).map_or("unknown", |call| call.0);
-            return Err(format!("the system call `{name}`, which a module without imports doesn't have"));
-        }
-        _ => return Err(format!("a use of the system that a browser doesn't have ({it:?})")),
+        Runtime::SystemCall(_) => return Err(String::from("a module without imports can't call the system")),
+        Runtime::Spawn => return Err(String::from("a module has only one thread")),
+        _ => return Err(String::from("a module has no such part of the runtime")),
     }
     Ok(Written { signature: Signature::of_words(takes, gives), locals, code })
 }

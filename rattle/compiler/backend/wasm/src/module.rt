@@ -82,6 +82,8 @@ pub struct Module {
     wanted: Vec<Function>,
     /// For each of them the row of the function that referred to it first, or `NOBODY` if data or an export did.
     askers: Vec<u32>,
+    /// The row of the function that is being written, or `NOBODY`.
+    writing: u32,
     rows: HashMap<(u8, u128, usize, usize), u32>,
     placed: Vec<Placed>,
     /// A name for each function, for a browser's debugger. It is empty if the file has none.
@@ -105,6 +107,7 @@ impl Module {
         Module {
             wanted: Vec::new(),
             askers: Vec::new(),
+            writing: NOBODY,
             rows: HashMap::new(),
             placed: Vec::new(),
             names: Vec::new(),
@@ -126,23 +129,24 @@ impl Module {
             return row;
         }
         let row = self.wanted.len() as u32;
-        let asker = self.placed.len() as u32;
-        self.askers.push(if asker < row { asker } else { NOBODY });
+        self.askers.push(self.writing);
         self.wanted.push(it);
         self.rows.insert(key, row);
         row
     }
 
-    /// The next function to place.
-    pub fn next_wanted(&self) -> Option<Function> {
-        self.wanted.get(self.placed.len()).copied()
+    /// The next function to write. `place` has to follow.
+    pub fn next_wanted(&mut self) -> Option<Function> {
+        let next = self.wanted.get(self.placed.len()).copied()?;
+        self.writing = self.placed.len() as u32;
+        Some(next)
     }
 
-    /// The functions through which the next one is reached, from the one that refers to it on.
+    /// The functions through which the one that is being written is reached, from the one that refers to it on.
     #[partial]
     pub fn path(&self) -> Vec<Function> {
         let mut path: Vec<Function> = Vec::new();
-        let mut row = self.placed.len();
+        let mut row = self.writing as usize;
         while let Some(&asker) = self.askers.get(row)
             && asker != NOBODY
         {
@@ -161,6 +165,7 @@ impl Module {
         }
         let signature = self.signature(&signature);
         self.placed.push(Placed { signature, locals, code, links, signatures });
+        self.writing = NOBODY;
     }
 
     /// Gives false if the module has that name already.

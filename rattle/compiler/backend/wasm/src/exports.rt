@@ -60,7 +60,7 @@ fn number_of(layouts: &Layouts<'_>, ty: Ty) -> Result<Option<Ty>, String> {
             Err(String::from("an export with a type around a number, which may be a `usize` or have 64 bits"))
         }
         Form::Scalar(number) => Ok(Some(number)),
-        _ => Err(String::from("an export that takes or gives more than a number")),
+        _ => Err(String::from("an export that takes or gives something else than a number")),
     }
 }
 
