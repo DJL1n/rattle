@@ -13,10 +13,6 @@ _spec = importlib.util.spec_from_file_location("check", ROOT / "tools/check.py")
 C = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(C)
 
-# On a pull request this one only warns.
-WARNS = {"redtest_checklist.py"}
-
-
 def words(steps):
     return "\n".join(" ".join(str(w) for w in s.cmd) for s in steps)
 
@@ -31,8 +27,9 @@ class SameAsCi(unittest.TestCase):
 
     def test_every_repo_check_of_ci_runs_here(self):
         here = C.steps_for([".github/workflows/antt.yml"], "BASE", "UP")
-        self.assertLessEqual(scripts(self.jobs["repo"]) - WARNS, scripts(words(here)))
-        self.assertIn("actionlint", words(here))
+        self.assertLessEqual(scripts(self.jobs["repo"]) - {"tree_checks.py"}, scripts(words(here)))
+        for check in C.tree_checks.CHECKS:  # one only warns, on a pull request and on main
+            self.assertEqual(check.name in [s.name for s in here], not check.warns, check.name)
         self.assertIn("unittest discover -s .github/scripts", words(here))
 
     def test_every_command_of_the_build_job_runs_here(self):

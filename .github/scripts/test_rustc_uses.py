@@ -149,9 +149,14 @@ class Places(unittest.TestCase):
             self.assertGreaterEqual(rule["green_commits"], 10)
             self.assertGreater(U.known((ROOT / rule["lists"]).read_text(encoding="utf-8")), 0)
 
+    def test_one_git_reads_every_file_of_a_commit(self):
+        paths = ["README.md", ".github/scripts/rustc_uses.py", ".github/rustc-places.json"]
+        self.assertEqual(list(U.texts("HEAD", paths)), [(p, U.git("show", f"HEAD:{p}")) for p in paths])
+        self.assertEqual(list(U.texts("HEAD", [])), [])
+
     def test_the_check_may_ask_github_for_the_record(self):
         text = (ROOT / ".github/workflows/antt.yml").read_text(encoding="utf-8")
-        step = text.split("      - name: The calls of rustc and cargo only become fewer\n")[1].split("      - name:")[0]
+        step = text.split("      - name: The quick checks of the whole tree (tree_checks.py)\n")[1].split("      - name:")[0]
         self.assertIn("          GH_TOKEN: ${{ github.token }}", step)
         self.assertIn("      actions: read   # rustc_uses.py asks how often the Rattle job passed on main\n", text.split("\n  repo:\n")[1].split("steps:")[0])
 
