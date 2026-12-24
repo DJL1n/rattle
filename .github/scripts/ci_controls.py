@@ -108,6 +108,21 @@ CONTROLS = [
     # A pull request that moves the pin does not try the new compiler on the stack.
     (ANTT, "|\\.github/rattle-compiler\\.json$)')", ")')",
      "test_stack_scope", "test_a_stack_change_must_build_and_pass_with_rattle_before_it_merges"),
+    # A project that comes less far with the new compiler passes for the same.
+    ("scripts/outside_projects.py", 'return "better" if new["passed"] > last["passed"] else "worse"', 'return "better" if new["passed"] > last["passed"] else "same"',
+     "test_outside_projects", ("test_worse_holds_the_release", "test_somebody_who_looked_lets_this_compiler_go_on_and_no_other")),
+    # A release goes on when no outside project ran at all.
+    ("scripts/outside_projects.py", 'ran and not held', 'not held',
+     "test_outside_projects", "test_when_nothing_ran_the_release_waits"),
+    # A look at one compiler lets every later one pass.
+    ("scripts/outside_projects.py", 'for line in data["looked_at"] if line["new"] == new}', 'for line in data["looked_at"]}',
+     "test_outside_projects", "test_somebody_who_looked_lets_this_compiler_go_on_and_no_other"),
+    # The code of outside projects sees the job's environment.
+    ("scripts/outside_projects.py", 'USER, "env", "-i", ', 'USER, "env", ',
+     "test_outside_projects", "test_their_code_gets_another_user_and_an_empty_environment"),
+    # The code of outside projects runs beside a token that can read the repository's runs.
+    ("workflows/outside-projects.yml", "    permissions: {}\n", "    permissions:\n      actions: read\n",
+     "test_outside_projects", "test_the_job_that_runs_their_code_has_no_right_and_no_secret"),
     # Of two equal ids in a list the second goes unseen, or only the lists at the top are read.
     ("scripts/root_yaml.py", "            seen.add(one)", "            seen = {one}",
      "test_root_yaml", "test_an_id_used_twice_with_another_between_is_refused"),
@@ -243,8 +258,25 @@ CONTROLS = [
     (CHECK, "if not base or tree.returncode:", "if not base or (tree.returncode and not args.before_ci):",
      "test_check.Report", "test_a_branch_that_conflicts_with_main_gets_no_line"),
     # The line of the lighter run says that the whole check ran.
-    (CHECK, "pr_box.receipt(head, args.before_ci)", "pr_box.receipt(head)",
+    (CHECK, "pr_box.receipt(head, args.before_ci, merged)", "pr_box.receipt(head, main=merged)",
      "test_check.Report", "test_before_ci_runs_no_stack_step"),
+    # A branch checked merged with main: the line takes over whatever commit it is told,
+    # a merge that is not what git makes of the two, or one with a commit that never was main.
+    (CHECK, "if len(parents) != 2 or len(others) != 1:", "if len(parents) != 2:",
+     "test_check.MergeOf", "test_a_commit_that_is_no_parent_is_refused"),
+    (CHECK, "return others[0] if same else None", "return others[0]",
+     "test_check.MergeOf", "test_a_merge_that_changes_something_by_itself_is_refused"),
+    (CHECK, '"rev-list", "--first-parent", main_ref', '"rev-list", main_ref',
+     "test_check.MergeOf", "test_a_merge_with_something_else_than_main_is_refused"),
+    # The line names the merge, which exists nowhere but on the runner.
+    (CHECK, '(args.merge_of or git("rev-parse", "HEAD").stdout.strip())[:12]', 'git("rev-parse", "HEAD").stdout.strip()[:12]',
+     "test_check.Report", "test_a_merge_with_main_names_the_branch_and_not_the_merge"),
+    # All branches checked from main share one run, and each new one cancels the last.
+    ("workflows/check-branch.yml", "  group: check-branch-${{ inputs.branch && format('refs/heads/{0}', inputs.branch) || github.ref }}",
+     "  group: check-branch-${{ github.ref }}", "test_check_branch", "test_one_checked_branch_does_not_cancel_another"),
+    # The run checks whatever the branch's head is by then, under the name of another commit.
+    ("workflows/check-branch.yml", 'if [ "$head" != "$COMMIT" ]; then', 'if [ -z "$head" ]; then',
+     "test_check_branch.Merge", "test_only_the_named_head_of_a_branch_is_checked"),
     # A run of the quick checks alone counts as the whole check.
     ("scripts/pr_box.py", '(?!{BEFORE_CI[2:]}\\b)[a-z]', '(?!{BEFORE_CI[2:]}\\b)[A-Z]',
      "test_pr_box", "test_a_run_of_only_a_part_does_not_count"),
@@ -496,10 +528,19 @@ CONTROLS = [
      "test_ci_slots", "test_people_who_are_not_maintainers_go_first"),
     # A run over its pusher's share is cancelled only past the whole budget.
     (S, 'if seen[pusher(run)] > limits["author_runs"] and', 'if seen[pusher(run)] > limits["slots"] and',
-     "test_ci_slots", "test_a_pusher_over_their_share_is_cancelled"),
+     "test_ci_slots", ("test_a_pusher_over_their_share_is_cancelled",
+                       "test_the_sweep_leaves_a_run_with_machines_while_no_contributor_waits")),
+    # The sweep cancels a run that holds machines though no contributor waits for one.
+    (S, 'if not holds_a_machine(jobs_of(r["id"])) or contributor_waits(pusher(r))', 'if True',
+     "test_ci_slots", ("test_a_run_that_holds_a_machine_ends_only_for_a_contributor_who_waits",
+                       "test_the_sweep_leaves_a_run_with_machines_while_no_contributor_waits")),
+    # A run that only waits for a Mac lets the next one in, and the sweep then cancels that one.
+    (S, 'over = over_share(going, now, limits)', 'over = over_share(tests, now, limits)',
+     "test_ci_slots", "test_the_sweep_leaves_a_run_with_machines_while_no_contributor_waits"),
     # A run that has only a Mac to wait for keeps a slot while GitHub has no Mac.
     (S, 'return bool(left) and all(', 'return False and all(',
-     "test_ci_slots", "test_runs_that_only_wait_for_a_mac_take_no_slot"),
+     "test_ci_slots", ("test_runs_that_only_wait_for_a_mac_take_no_slot",
+                       "test_the_sweep_leaves_a_run_with_machines_while_no_contributor_waits")),
     # A cancelled job beside a failed one makes the pump start failed tests again, for ever.
     (S, 'return "no-machine" if cancelled and not failed else "real"', 'return "no-machine" if cancelled else "real"',
      "test_ci_slots", "test_a_run_that_waits_is_told_from_one_that_failed"),
