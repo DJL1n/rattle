@@ -275,6 +275,8 @@ jobs:
         run: python3 -B .github/scripts/rattle_refs.py
       - name: The Windows model lists the functions that the compiler lets a program call
         run: python3 -B win-model/win-user/docs/check_lists.py
+      - name: A changed file of the standard library and its Windows twin still differ in the listed lines only
+        run: python3 -B rattle/tests/unproved/std_windows/twins/check.py rattle/library/std/src
       - name: CODEOWNERS owners match MAINTAINERS
         run: python3 -B .github/scripts/codeowners.py --check
       - name: Names follow Rust, never invented ones (NAMING.yaml)

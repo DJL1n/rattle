@@ -32,6 +32,8 @@ class SameAsCi(unittest.TestCase):
     def test_every_repo_check_of_ci_runs_here(self):
         here = C.steps_for([".github/workflows/antt.yml"], "BASE", "UP")
         self.assertLessEqual(scripts(self.jobs["repo"]) - WARNS, scripts(words(here)))
+        for path in re.findall(r"python3 -B ((?!\.github/)[\w./-]+\.py)", self.jobs["repo"]):
+            self.assertIn(path, words(here))
         self.assertIn("actionlint", words(here))
         self.assertIn("unittest discover -s .github/scripts", words(here))
 

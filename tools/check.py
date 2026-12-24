@@ -72,6 +72,7 @@ def repo_steps(base, upstream):
              missing=None if new_enough_bash() else "generate.sh needs bash 4.4 (on macOS: brew install bash)"),
         Step("names in Rattle's build files", script("rattle_refs.py")),
         Step("the Windows model's functions", PY + ["win-model/win-user/docs/check_lists.py"]),
+        Step("the standard library's Windows twins", PY + ["rattle/tests/unproved/std_windows/twins/check.py", "rattle/library/std/src"]),
         Step("CODEOWNERS matches MAINTAINERS", script("codeowners.py", "--check")),
         Step("names follow Rust", script("naming.py", "--check")),
         Step("workflow time limits", script("workflow_limits.py", "--check")),
