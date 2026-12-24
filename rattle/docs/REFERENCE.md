@@ -590,6 +590,7 @@ No other step warns. It only parses the crate, so it needs no `--interface`. A n
 ## What is missing
 
 - **Some of the language.** There is no 128-bit `repr` on an enum, `asm!` or `core::arch`, and no procedural macro or build script. `cargo rattle` packs crates into archives, but there is no full package manager with an index and dependency resolution yet. `GlobalAlloc`, `#[link]` and statics in `extern` blocks other than `extern "C"` are refused too.
+- **Non-ASCII identifiers.** Identifiers use ASCII letters, digits and `_` only. A non-ASCII character where a token starts has its own error. Unicode `XID_Start` and `XID_Continue` names aren't supported yet.
 - **A full standard library.** It has most of the usual types, but lacks their rarer methods, and can't start a process. `Vec`, `Box` and `BinaryHeap` take an allocator, but `String`, the maps, `VecDeque`, `Rc` and `Arc` don't. `os::linux` has only some system calls, and not `mmap`, `mprotect`, `sigaltstack` or `io_uring`.
 - **Contracts for most of that library.** It is proved safe, but for a few modules that its READMEs name. Nothing yet says what some iterators yield, or what the collections' rarer methods do. So you can't prove a claim that depends on those.
 - **Proofs of foreign code.** A program that calls [a foreign function](../compiler/backend/abi/ffi/README.md#with-a-verdict) takes its contract as an axiom, and no theorem covers its executable. One that foreign code calls needs `proved = False`.
