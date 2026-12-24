@@ -113,6 +113,9 @@ again after you have built it, and its messages are in the output **Rattle
 language server**. With more than one folder in a window, the first is the
 workspace. A contract's AnTT gets a few colors only.
 
+The Outline view shows the declarations in the open file, with fields under
+their type and methods under their `impl`. Select a name to jump to it.
+
 ### Editors that take a command
 
 To see errors, add `--` and the check command to the program's arguments.

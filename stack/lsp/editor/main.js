@@ -35,6 +35,7 @@ function activate(context) {
         })),
         workspace.onDidSaveTextDocument((document) => tell("didSave", document)),
         workspace.onDidCloseTextDocument((document) => tell("didClose", document)),
+        languages.registerDocumentSymbolProvider(FILES, {provideDocumentSymbols: symbols}),
         languages.registerHoverProvider(FILES, {provideHover: hover}),
         languages.registerDefinitionProvider(FILES, {provideDefinition: definition}),
         languages.registerCompletionItemProvider(FILES, {provideCompletionItems: completion}, ".", ":"),
@@ -93,7 +94,7 @@ async function start() {
         processId: process.pid,
         rootUri: folders[0]?.uri ?? null,
         workspaceFolders: folders,
-        capabilities: {},
+        capabilities: {textDocument: {documentSymbol: {hierarchicalDocumentSymbolSupport: true}}},
     });
     if (!answer || client !== started) return;
     started.tell("initialized", {});
@@ -149,6 +150,18 @@ async function completion(document, position) {
         return Object.assign(item, {sortText, detail});
     });
     return new vscode.CompletionList(items, found.isIncomplete);
+}
+
+async function symbols(document) {
+    if (!isReady) return null;
+    const found = await client.ask("textDocument/documentSymbol", {textDocument: {uri: document.uri.toString()}});
+    return found?.map(symbol);
+}
+
+function symbol({name, kind, range: whole, selectionRange, children = []}) {
+    const item = new vscode.DocumentSymbol(name, "", kind - 1, range(whole), range(selectionRange));
+    item.children = children.map(symbol);
+    return item;
 }
 
 function notice(method, params) {

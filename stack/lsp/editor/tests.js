@@ -46,6 +46,7 @@ async function session(port) {
                 set: (file, list) => seen.problems.set(file.toString(), list),
                 clear: () => seen.problems.clear(),
             }),
+            registerDocumentSymbolProvider: record("symbols"),
             registerHoverProvider: record("hover"),
             registerDefinitionProvider: record("definition"),
             registerCompletionItemProvider: record("completion"),
@@ -70,6 +71,7 @@ async function session(port) {
         Uri: {parse: uri},
         Range: plain("line", "character", "endLine", "endCharacter"),
         Location: plain("uri", "range"),
+        DocumentSymbol: plain("name", "detail", "kind", "range", "selectionRange"),
         Hover: plain("contents"),
         MarkdownString: plain("value"),
         CompletionItem: plain("label", "kind"),
@@ -136,6 +138,17 @@ async function session(port) {
     assert.deepEqual([Object.values(range), message, severity, source, code], [[1, 1, 1, 2], "œ bad", 0, "rattle", "E0382"]);
     type("fn a() {}");
     await until(() => shown()?.length === 0, "the end of the error");
+
+    // Outline nests fields and methods, and selects just the name when you jump to it.
+    type("struct P { x: u8 }\nimpl P { fn f(&self) {} }");
+    const symbols = () => seen.providers.symbols.provideDocumentSymbols(document);
+    const tree = (item) => [item.name, item.kind, item.children.map(tree)];
+    const outline = await symbols();
+    assert.deepEqual(outline.map(tree), [["P", 22, [["x", 7, []]]], ["impl P", 18, [["f", 5, []]]]]);
+    assert.deepEqual(Object.values(outline[0].range), [0, 0, 0, 18]);
+    assert.deepEqual(Object.values(outline[0].selectionRange), [0, 7, 0, 8]);
+    type("");
+    assert.deepEqual(await symbols(), []);
 
     // A restart gives the new server the text in the editor, not the one on the disk.
     type("\n\nfn new() { new(); }");
