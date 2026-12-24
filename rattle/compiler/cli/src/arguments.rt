@@ -73,7 +73,8 @@ options:
                             `.rt` files, as it does in `.rs` files and always in build; a step that
                             makes or checks a proof refuses it
   --edition CRATE/YEAR      the edition of that crate's `.rs` files; an older one
-                            changes captures, temporaries, the prelude and `into_iter`
+                            changes captures, temporaries, the prelude, `into_iter`,
+                            `panic!`, what macros match, and the paths of 2015
   --env CRATE/NAME=VALUE    what `env!(\"NAME\")` gives in that crate
   --interface FILE          the interface of a dependency
   --codegen-interface FILE  the codegen interface of a dependency
