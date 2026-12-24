@@ -131,7 +131,8 @@ CONTROLS = [
      "test_stack_scope", "test_a_new_control_opens_no_browser"),
     # A test with its own way to find Chrome is never picked, and nothing says so.
     ("scripts/stack_scope.py", '|\\bbrowser\\(\\)", re.M)', '", re.M)',
-     "test_stack_scope", "test_the_browser_tests_are_found_by_what_they_say"),
+     "test_stack_scope", ("test_the_browser_tests_are_found_by_what_they_say",
+                          "test_no_script_that_speaks_of_chrome_is_overlooked")),
     # A changed runner of the browser tests is not tried out by its own pull request.
     ("scripts/stack_scope.py", ', ".github/scripts/stack_browser.py"}', "}",
      "test_stack_scope", "test_shared_files_and_the_runner_run_everything"),
@@ -167,16 +168,13 @@ CONTROLS = [
      "test_check.SameAsCi", "test_ci_runs_what_check_runs"),
     # --before-ci leaves out a step that no job of CI runs.
     (CHECK, '"--all", "--check"], "antt", cargo)', '"--all", "--check"], "antt", cargo, job="antt")',
-     "test_check", ("test_ci_runs_what_check_runs", "test_before_ci_runs_what_no_job_of_ci_runs")),
+     "test_check.SameAsCi", "test_ci_runs_what_check_runs"),
     # --before-ci also skips the merge with main, which CI needs before it can start.
     (CHECK, "if not base or tree.returncode:", "if not base or (tree.returncode and not args.before_ci):",
      "test_check.Report", "test_a_branch_that_conflicts_with_main_gets_no_line"),
     # The line of the lighter run says that the whole check ran.
     (CHECK, "pr_box.receipt(head, args.before_ci)", "pr_box.receipt(head)",
      "test_check.Report", "test_before_ci_runs_no_stack_step"),
-    # The box takes a line that names no commit.
-    ("scripts/pr_box.py", "passed at `?([0-9a-f]{12,40})", "passed(?: at)? `?([0-9a-f]{12,40}|COMMIT)",
-     "test_pr_box", ("test_the_line_of_a_run_before_ci_counts", "test_a_tick_without_a_commit_is_sent_back")),
     # A run of the quick checks alone counts as the whole check.
     ("scripts/pr_box.py", '(?!{BEFORE_CI[2:]}\\b)[a-z]', '(?!{BEFORE_CI[2:]}\\b)[A-Z]',
      "test_pr_box", "test_a_run_of_only_a_part_does_not_count"),
@@ -403,10 +401,11 @@ CONTROLS = [
      "test_ci_slots", "test_the_sweep_pumps_and_watches_from_main"),
     # Any commit will do, so one line can be copied from pull request to pull request.
     ("scripts/pr_box.py", "if len(commits) < LISTED and not any(", "if not commits and not any(",
-     "test_pr_box", "test_a_commit_of_another_pull_request_is_sent_back"),
+     "test_pr_box", ("test_a_commit_of_another_pull_request_is_sent_back", "test_the_line_of_a_run_before_ci_counts")),
     # The box alone counts, so a tick with no run behind it starts CI.
     ("scripts/pr_box.py", 'return ("The description does not say', 'return None and ("The description does not say',
-     "test_pr_box", ("test_a_tick_without_a_commit_is_sent_back",
+     "test_pr_box", ("test_a_tick_without_a_commit_is_sent_back", "test_the_line_of_a_run_before_ci_counts",
+                     "test_a_run_of_only_a_part_does_not_count",
                      "test_the_template_asks_for_the_line_and_does_not_pass_as_it_stands",
                      "test_who_says_the_checks_are_red_is_told_to_make_them_green_first")),
     # Anyone's /ci starts a change to protected files.
@@ -547,9 +546,12 @@ def run(control):
             copy = base / source.relative_to(ROOT)
             copy.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, copy)
-        shutil.copy2(ROOT / "tools/check.py", base / "tools/check.py")
+        example = "stack/ui-web/examples/settings.rs"  # test_stack_browser.py plants its bug there
+        (base / example).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / example, base / example)
         shutil.copytree(ROOT / "tools/maintainer", base / "tools/maintainer",
                         ignore=shutil.ignore_patterns("__pycache__"))  # test_land_pr.py runs the landing script
+        shutil.copy2(ROOT / "tools/check.py", base / "tools/check.py")
         apply(base, rel, old, new)
         out = subprocess.run(
             [sys.executable, "-B", "-m", "unittest", module],
