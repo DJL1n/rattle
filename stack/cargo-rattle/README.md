@@ -906,7 +906,7 @@ Checked once for real, on 2026-12-21: with Bazel 9.3.1 and a compiler built from
 ### Doc tests
 
 ```console
-$ cargo rattle test --doc [FILTER] [--compiler DIR] [-j N]
+$ cargo rattle test --doc [FILTER] [--no-run] [--compiler DIR] [-j N]
 $ cargo rattle test --no-doc
 ```
 
@@ -914,7 +914,8 @@ As `cargo test` does with rustdoc, `test` also runs the code examples in the doc
 (`///` and `//!`, and `/** */` and `/*! */` that start their line) of the libraries of the package that you are in, after the test targets
 pass (`--no-run` and `--target` skip them). The package is the nearest folder at or above you with a
 `Rattle.json`; its libraries are the `crates` that have a `src/lib.rt` (or `lib.rs`).
-`--doc` runs only the examples and needs no Bazel.
+`--doc` runs only the examples and needs no Bazel. With `--no-run` it builds them and runs none: the
+summary is then `build result: ok. N built and not run; ...`, and the exit status is 101 if one does not compile.
 
 Each example is built as a program of its own that depends on the library (and on the
 library's other crates of the package), with `rattle build --unproved`, and run. The compiler

@@ -4139,9 +4139,9 @@ def _output_of(done):
     return (done.stdout or "") + (done.stderr or "")
 
 
-def run_doc_test(test, compiler, crates, folder, index):
-    """(verdict, text) for one example: verdict is "ok", "ignored" or "FAILED", and text is
-    what the compiler or the program printed, for a failure."""
+def run_doc_test(test, compiler, crates, folder, index, no_run=False):
+    """(verdict, text) for one example: verdict is "ok", "ignored", "FAILED" or, with `no_run`,
+    "built", and text is what the compiler or the program printed, for a failure."""
     if "ignore" in test.flags:
         return "ignored", ""
     if "test_harness" in test.flags:
@@ -4163,6 +4163,8 @@ def run_doc_test(test, compiler, crates, folder, index):
         return "ok", ""
     if built.returncode != 0:
         return "FAILED", "the example did not compile:\n" + _output_of(built)
+    if no_run:
+        return "built", ""
     if "no_run" in test.flags:
         return "ok", ""
     try:
@@ -4198,7 +4200,8 @@ def run_doc_command(args, only_if_package=False):
 
 
 def run_doc_tests(package, args):
-    """Run the examples of every library of the package. Returns (passed, failed, ignored)."""
+    """Run the examples of every library of the package, or with --no-run only build them. Returns
+    (passed, failed, ignored); what --no-run built is among the passed."""
     tests = collect_doc_tests(package)
     crates = {name: (root, deps) for name, root, deps in doc_crates(package)}
     chosen_of = {name: [t for t in found if not args.filter or args.filter in t.name]
@@ -4207,8 +4210,8 @@ def run_doc_tests(package, args):
                for name, chosen in chosen_of.items()}
     # No compiler, or a pinned toolchain that is not installed, is an error only when something needs it.
     count = sum(map(len, todo_of.values()))
-    compiler = (compiler_for_programs(args.compiler, " to run %d doc test%s (--no-doc leaves them out)"
-                                      % (count, "" if count == 1 else "s"))
+    compiler = (compiler_for_programs(args.compiler, " to %s %d doc test%s (--no-doc leaves them out)"
+                                      % ("build" if args.no_run else "run", count, "" if count == 1 else "s"))
                 if args.compiler or count else None)
     for name, todo in todo_of.items():  # refuse before the first line of output
         unknown = [d for d in crates[name][1] if d not in crates and d not in _DOC_LIBRARIES]
@@ -4221,16 +4224,17 @@ def run_doc_tests(package, args):
         if not found:
             continue
         print("\n   Doc-tests %s" % name)
-        print("\nrunning %d doc test%s" % (len(chosen), "" if len(chosen) == 1 else "s"))
+        print("\n%s %d doc test%s" % ("building, not running," if args.no_run else "running",
+                                      len(chosen), "" if len(chosen) == 1 else "s"))
         with tempfile.TemporaryDirectory(prefix="cargo-rattle-doc-") as scratch:
             with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
-                futures = [pool.submit(run_doc_test, t, compiler, crates, Path(scratch), i)
+                futures = [pool.submit(run_doc_test, t, compiler, crates, Path(scratch), i, args.no_run)
                            for i, t in enumerate(chosen)]
                 results = [f.result() for f in futures]
         failures = []
         for test, (verdict, text) in zip(chosen, results):
             print("test %s ... %s" % (test.name, verdict))
-            totals[{"ok": 0, "FAILED": 1, "ignored": 2}[verdict]] += 1
+            totals[{"ok": 0, "built": 0, "FAILED": 1, "ignored": 2}[verdict]] += 1
             if verdict == "FAILED":
                 failures.append((test, text))
         if failures:
@@ -4240,10 +4244,14 @@ def run_doc_tests(package, args):
             print("\nfailures:")
             for test, _ in failures:
                 print("    %s" % test.name)
-        passed = sum(1 for v, _ in results if v == "ok")
-        print("\ntest result: %s. %d passed; %d failed; %d ignored; %d filtered out"
-              % ("FAILED" if failures else "ok", passed, len(failures),
-                 sum(1 for v, _ in results if v == "ignored"), len(found) - len(chosen)))
+        verdicts = [verdict for verdict, _ in results]
+        # with --no-run only a `compile_fail` example is "ok"
+        good = ("%d built and not run; %d refused by the compiler, as marked"
+                % (verdicts.count("built"), verdicts.count("ok")) if args.no_run
+                else "%d passed" % verdicts.count("ok"))
+        print("\n%s result: %s. %s; %d failed; %d ignored; %d filtered out"
+              % ("build" if args.no_run else "test", "FAILED" if failures else "ok", good, len(failures),
+                 verdicts.count("ignored"), len(found) - len(chosen)))
     return tuple(totals)
 
 
@@ -8841,7 +8849,7 @@ def main():
     _select_flags(p)
     p.add_argument("--doc", action="store_true",
                    help="run only the doc tests: the examples in the `///` and `//!` comments of "
-                        "the package's libraries (no Bazel)")
+                        "the package's libraries (no Bazel); with --no-run, only build them")
     p.add_argument("--no-doc", action="store_true",
                    help="do not run the doc tests after the test targets")
     p.add_argument("--compiler", metavar="DIR",

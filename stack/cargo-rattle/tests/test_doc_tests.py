@@ -409,6 +409,36 @@ class Running(unittest.TestCase):
         self.lib(("no_run", "COMPILE_ERROR"))
         self.assertEqual(self.run_doc()[0], 101)
 
+    def test_the_no_run_option_builds_every_example_and_runs_none(self):
+        self.lib(("", "FAIL"), ("should_panic", "PANIC"), ("no_run", "HANG"), ("compile_fail", "COMPILE_ERROR"),
+                 ("ignore", "COMPILE_ERROR"))
+        code, out, err = self.run_doc("--no-run")
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual([c.split()[0] for c in self.calls()], ["build"] * 4)
+        self.assertIn("building, not running, 5 doc tests\n", out)
+        for name, verdict in (("f0 (line 1)", "built"), ("f1 (line 5)", "built"), ("f2 (line 9)", "built"),
+                              ("f3 (line 13)", "ok"), ("f4 (line 17)", "ignored")):
+            self.assertIn("test src/lib.rt - %s ... %s\n" % (name, verdict), out)
+        self.assertIn("build result: ok. 3 built and not run; 1 refused by the compiler, as marked; "
+                      "0 failed; 1 ignored; 0 filtered out", out)
+        self.assertNotIn("passed", out)
+
+    def test_the_no_run_option_still_fails_for_what_the_build_shows(self):
+        self.lib(("", "COMPILE_ERROR"), ("compile_fail", "fine"), ("", "fine"))
+        code, out, _ = self.run_doc("--no-run")
+        self.assertEqual(code, 101)
+        self.assertIn("error: the stand-in refuses this", out)
+        self.assertIn("marked `compile_fail`, and it compiled", out)
+        self.assertIn("build result: FAILED. 1 built and not run; 0 refused by the compiler, as marked; 2 failed", out)
+        self.assertNotIn("run", [c.split()[0] for c in self.calls()])
+
+    def test_the_no_run_option_with_no_compiler_is_refused(self):
+        self.lib(("", "assert!(true);"))
+        with _cwd(self.package), no_compiler_around():
+            code, _, err = run_cargo_rattle("test", "--doc", "--no-run")
+        self.assertEqual(code, 1)
+        self.assertIn("no Rattle compiler found to build 1 doc test", err)
+
     def test_should_panic_passes_on_a_panic_and_fails_on_anything_else(self):
         self.lib(("should_panic", "PANIC"), ("should_panic", "FAIL"), ("should_panic", "ok"))
         code, out, _ = self.run_doc()
