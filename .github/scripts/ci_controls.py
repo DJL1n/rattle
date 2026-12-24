@@ -85,6 +85,15 @@ CONTROLS = [
     # A row that a stacked branch and main both bring stays twice.
     ("scripts/keep_both.py", "[line for line in theirs if line not in ours]", "[line for line in theirs]",
      "test_keep_both", "test_a_row_both_sides_added_stays_once"),
+    # A build script's dependency is built into the program too.
+    ("scripts/unsafe_owners.py", '= ("dependencies", "build-dependencies", "build_dependencies")', '= ("dependencies",)',
+     "test_unsafe_owners", "test_a_build_scripts_dependency_counts"),
+    # Only what a package names itself is looked at, so unsafe code two steps beneath the kernel goes unseen.
+    ("scripts/unsafe_owners.py", "program = all_used(top, used)", "program = {top, *used[top]}",
+     "test_unsafe_owners", "test_a_dependency_of_a_dependency_counts"),
+    # A dependency that leads to no package of the tree is passed over, so nobody hears that it went unread.
+    ("scripts/unsafe_owners.py", "                    lost.append(name)\n            elif", "                    pass\n            elif",
+     "test_unsafe_owners", "test_what_cannot_be_followed_fails"),
     # A control whose bug fills the memory took the CI machine with it, and its log (HTTP/3, 23 Dec 2026).
     ("../stack/controls.py", "int(rss) * 1024 for", "int(rss) for",
      "test_stack_controls", "test_a_program_that_fills_the_memory_is_stopped"),

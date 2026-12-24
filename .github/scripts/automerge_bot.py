@@ -493,7 +493,7 @@ def try_reconcile():
 # The quick checks of the whole tree. Two changes can each pass alone and break one of these
 # together, such as a new link to a file that main has moved since.
 TREE_CHECKS = (("md_links.py",), ("windows_paths.py",), ("naming.py", "--check"), ("support_matrix.py", "--check"),
-               ("free_ports.py",), ("flaky_tests.py",), ("mistakes.py",))
+               ("free_ports.py",), ("flaky_tests.py",), ("mistakes.py",), ("unsafe_owners.py",))
 
 
 def broken_by_merge(head):
