@@ -147,6 +147,7 @@ program_test(
 program_test(
     name = "filled_rooms",
     srcs = ["filled_rooms.rs"],
+    const_eval = True,
     output = "filled_rooms.stdout",
     # It reaches functions with no contract yet.
     proved = False,
