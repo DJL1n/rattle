@@ -179,12 +179,17 @@ pub enum Name {
 pub const STACK_TOP: u32 = 0;
 pub const REPORTED: u32 = 1;
 
+/// The low 32 bits. A plain `as` is only for numbers that fit.
+pub fn low_half(value: u64) -> u32 {
+    (value % (1 << 32)) as u32
+}
+
 /// Writes an unsigned number, seven bits in each byte.
 #[partial]
 pub fn unsigned(bytes: &mut Vec<u8>, value: u64) {
     let mut rest = value;
     while rest >= 128 {
-        bytes.push((rest as u8) | 128);
+        bytes.push((rest & 127) as u8 | 128);
         rest = rest >> 7;
     }
     bytes.push(rest as u8);
@@ -195,10 +200,15 @@ pub fn unsigned(bytes: &mut Vec<u8>, value: u64) {
 pub fn signed(bytes: &mut Vec<u8>, value: i64) {
     let mut rest = value;
     while rest < -64 || rest > 63 {
-        bytes.push((rest as u8) | 128);
+        bytes.push((rest & 127) as u8 | 128);
         rest = rest >> 7;
     }
-    bytes.push((rest as u8) & 127);
+    bytes.push((rest & 127) as u8);
+}
+
+/// Writes the operand of an `i32.const` with the low 32 bits of this value.
+pub fn signed_half(bytes: &mut Vec<u8>, value: u64) {
+    signed(bytes, low_half(value).cast_signed() as i64);
 }
 
 /// One instruction.
@@ -286,7 +296,7 @@ impl Code {
     /// Adds a number of this type that has these bits.
     pub fn constant(&mut self, kind: Kind, bits: u64) {
         match kind {
-            Kind::I32 => self.i32(bits as u32),
+            Kind::I32 => self.i32(low_half(bits)),
             Kind::I64 => self.i64(bits),
             Kind::F32 => self.add(CONSTANT_F32, 0, bits),
             Kind::F64 => self.add(CONSTANT_F64, 0, bits),
@@ -502,7 +512,7 @@ impl Code {
             if step.op == ADDRESS {
                 bytes.push(CONSTANT_32 as u8);
                 let address = links[step.index as usize].wrapping_add(step.value);
-                signed(bytes, address as u32 as i32 as i64);
+                signed_half(bytes, address);
                 continue;
             }
             if step.op >= VECTOR {
@@ -512,7 +522,7 @@ impl Code {
                 if step.op >= LONG {
                     bytes.push(0xfc);
                 }
-                bytes.push(step.op as u8);
+                bytes.push((step.op & 255) as u8);
             }
             match step.op {
                 SHUFFLE => {
@@ -520,9 +530,9 @@ impl Code {
                     bytes.extend_from_slice(&step.value.to_le_bytes());
                 }
                 EXTRACT | REPLACE => bytes.push(step.index as u8),
-                CONSTANT_32 => signed(bytes, step.value as u32 as i32 as i64),
-                CONSTANT_64 => signed(bytes, step.value as i64),
-                CONSTANT_F32 => bytes.extend_from_slice(&(step.value as u32).to_le_bytes()),
+                CONSTANT_32 => signed_half(bytes, step.value),
+                CONSTANT_64 => signed(bytes, step.value.cast_signed()),
+                CONSTANT_F32 => bytes.extend_from_slice(&low_half(step.value).to_le_bytes()),
                 CONSTANT_F64 => bytes.extend_from_slice(&step.value.to_le_bytes()),
                 BLOCK | LOOP | IF => bytes.push(step.index as u8),
                 JUMP | JUMP_IF | GET | SET | TEE | GET_GLOBAL | SET_GLOBAL => {

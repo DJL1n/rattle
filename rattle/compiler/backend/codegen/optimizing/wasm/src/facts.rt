@@ -205,9 +205,9 @@ impl Facts {
         match (op, rhs) {
             (BinOp::And, _) => left.min(right),
             (BinOp::Or | BinOp::Xor, _) => left.max(right),
-            (BinOp::Shr, Operand::Imm { bits }) => left.min(size).saturating_sub(bits as u32 % size),
+            (BinOp::Shr, Operand::Imm { bits }) => left.min(size).saturating_sub((bits % size as u64) as u32),
             (BinOp::Shr, _) => left,
-            (BinOp::Shl, Operand::Imm { bits }) => left + bits as u32 % size,
+            (BinOp::Shl, Operand::Imm { bits }) => left + (bits % size as u64) as u32,
             (BinOp::Mul, _) => left + right,
             // Growth by one bit is growth to the next step.
             (BinOp::Add, _) => left.max(right) + 1,

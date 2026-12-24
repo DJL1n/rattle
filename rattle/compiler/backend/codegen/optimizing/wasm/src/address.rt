@@ -68,7 +68,7 @@ impl Writer<'_> {
             self.code.math(kind, ADD);
         }
         if addr.disp != 0 {
-            self.code.constant(kind, addr.disp as i64 as u64);
+            self.code.constant(kind, (addr.disp as i64).cast_unsigned());
             self.code.math(kind, ADD);
         }
     }

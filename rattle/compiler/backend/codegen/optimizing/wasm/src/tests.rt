@@ -137,7 +137,7 @@ impl Writer<'_> {
     fn push_signed(&mut self, row: u32, operand: Operand, bits: u32, kind: Kind) {
         if let Operand::Imm { bits: value } = operand {
             let above = 64 - bits;
-            self.code.constant(kind, (((value << above) as i64) >> above) as u64);
+            self.code.constant(kind, ((value << above).cast_signed() >> above).cast_unsigned());
             return;
         }
         self.push(row, operand, kind);

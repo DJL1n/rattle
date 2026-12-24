@@ -4,7 +4,7 @@
 //! The file: its functions and their numbers, the bytes in memory, the exports.
 
 use base::ItemId;
-use mid_wasm::code::{signed, unsigned, Code, Kind, Signature, Step, Written, ADDRESS, CALL, REPORTED};
+use mid_wasm::code::{signed_half, unsigned, Code, Kind, Signature, Step, Written, ADDRESS, CALL, REPORTED};
 use mid_wasm::helpers::Helper;
 use object::{Runtime, Symbol};
 use std::collections::HashMap;
@@ -479,7 +479,7 @@ fn add_locals(body: &mut Vec<u8>, locals: &[Kind]) {
 /// Writes an address as the expression that a section wants.
 fn add_address(section: &mut Vec<u8>, at: u64) {
     section.push(0x41);
-    signed(section, at as u32 as i32 as i64);
+    signed_half(section, at);
     section.push(0x0b);
 }
 
