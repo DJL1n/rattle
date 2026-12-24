@@ -59,11 +59,11 @@ fn the_target_decides_which_system_holds() {
             assert!(holds(&configuration, setting.as_str()));
         }
         assert!(settings.contains(&String::from("target_pointer_width=\"64\"")));
-        for setting in on {
+        for &setting in on {
             assert!(holds(&configuration, setting));
             assert!(settings.contains(&String::from(setting)));
         }
-        for setting in off {
+        for &setting in off {
             assert!(!holds(&configuration, setting));
             assert!(!settings.contains(&String::from(setting)));
         }
