@@ -599,7 +599,8 @@ CONTROLS = [
     # A merge of main with something added by hand keeps the substitute's approval.
     ("scripts/review_hold.py", "if now != (their if our in (was, their) else our):", "if False:",
      "test_review_hold", ("test_a_merge_with_a_hand_in_it_is_not_clean", "test_the_head_before_a_clean_merge_of_the_base_counts_too",
-                          "test_a_substitutes_approval_outlives_a_clean_merge_of_the_base")),
+                          "test_a_substitutes_approval_outlives_a_clean_merge_of_the_base",
+                          "test_a_hand_in_a_folder_that_the_caller_leaves_out_does_not_count")),
     # Another reviewer may stand in at once.
     ("scripts/review_hold.py", "WAIT_DAYS = 7 ", "WAIT_DAYS = 0 ",
      "test_review_hold", "test_substitute_before_seven_days_does_not_count"),
@@ -612,8 +613,79 @@ CONTROLS = [
      "test_land_pr.Landing.test_roles_are_read_from_main_and_not_from_the_pull_request",
      "test_roles_are_read_from_main_and_not_from_the_pull_request"),
     # The required check leaves the reviews out.
-    ("scripts/trusted_base.py", "return holds(commit(argv[1])) or code", "return code",
+    ("scripts/trusted_base.py", "max(code, holds(head), proofs(argv[0], head))", "max(code, proofs(argv[0], head))",
      "test_trusted_base", "test_standing_request_fails_the_required_check"),
+    # The required check leaves the proof runs out.
+    ("scripts/trusted_base.py", "max(code, holds(head), proofs(argv[0], head))", "max(code, holds(head))",
+     "test_trusted_base", "test_a_missing_proof_run_fails_the_required_check"),
+    # A change to antt asks for no proof.
+    ("scripts/landing_proofs.py", "        if ANTT.match(path):\n            return {STD}\n", "",
+     "test_landing_proofs.Needed", "test_antt_needs_the_proof_of_the_standard_library"),
+    # The libraries of rattle/logic ask for none.
+    ("scripts/landing_proofs.py", "found[0] in self.lemmas:", "False:",
+     "test_landing_proofs.Needed", "test_a_shared_library_needs_a_crate_that_is_proved_with_it"),
+    # A file for Windows asks for a proof that never reads it.
+    ("scripts/landing_proofs.py", " and not OTHER_PLATFORM.search(path)", "",
+     "test_landing_proofs.Needed", "test_a_file_for_another_platform_is_read_by_no_proof"),
+    # Nobody asks for the crates that use a changed contract.
+    ("scripts/landing_proofs.py", "(own | users, 0)", "(own, 0)",
+     "test_landing_proofs.Users", ("test_a_changed_contract_needs_the_crates_that_use_it",
+                                   "test_too_many_users_are_counted_and_left_for_the_night")),
+    # The night forgets them too.
+    ("scripts/landing_proofs.py", "if crate in self.users(files) or any(", "if any(",
+     "test_landing_proofs.Night", ("test_a_crate_is_due_when_its_own_or_a_used_contract_changed",
+                                   "test_a_crate_that_passed_since_is_not_due")),
+    # A machine that failed counts.
+    ("scripts/landing_proofs.py", 'job["conclusion"] == "success")', "True)",
+     "test_landing_proofs.Runs", ("test_a_crate_of_the_compiler_counts_only_with_the_library_that_it_rests_on",
+                                  "test_a_machine_that_passed_counts_before_its_run_has_ended_and_when_another_failed",
+                                  "test_a_run_without_a_machine_for_the_library_checks_it_beside_every_crate",
+                                  "test_the_library_may_be_split_between_two_machines",
+                                  "test_the_library_may_have_passed_in_another_run_that_counts")),
+    # A commit that changes proved code keeps the proof run of before it.
+    ("scripts/landing_proofs.py", "return changed is not None and not tree.needs(changed)[0]", "return True",
+     "test_landing_proofs.Verdict", ("test_a_proof_from_before_a_commit_that_a_proof_reads_does_not_count",
+                                     "test_a_proof_from_before_a_commit_that_no_proof_reads_counts")),
+    ("scripts/review_hold.py", "if len(parents) == 1 and untouched and untouched(parents[0], heads[-1]):",
+     "if len(parents) == 1 and untouched:",
+     "test_review_hold.Merged", "test_a_commit_of_its_own_counts_only_when_the_caller_says_it_matters_not"),
+    # The command for a fork's commit is one that the workflow refuses.
+    ("scripts/landing_proofs.py", "    if not is_fork:\n", "    if True:\n",
+     "test_landing_proofs.Verdict", "test_a_forks_commit_gets_commands_that_do_not_run_on_main"),
+    # A command asks for more crates than a run may name.
+    ("scripts/landing_proofs.py", "    if len(asked) <= LONGEST or len(needed) == 1:\n", "    if True:\n",
+     "test_landing_proofs.Verdict", "test_crates_too_long_for_one_run_are_split_between_runs"),
+    # A run that proved another commit counts.
+    ("scripts/landing_proofs.py", "        if commit in heads:\n", "        if True:\n",
+     "test_landing_proofs.Runs", ("test_a_run_of_another_commit_does_not_count",
+                                  "test_the_library_may_have_passed_in_another_run_that_counts")),
+    # A run that failed counts.
+    ("scripts/landing_proofs.py", '(crates if run["conclusion"] == "success" else set())', "crates",
+     "test_landing_proofs.Runs", ("test_a_run_that_did_not_pass_does_not_count",
+                                  "test_a_crate_of_the_compiler_counts_only_with_the_library_that_it_rests_on",
+                                  "test_a_machine_that_passed_counts_before_its_run_has_ended_and_when_another_failed",
+                                  "test_a_run_without_a_machine_for_the_library_checks_it_beside_every_crate",
+                                  "test_the_library_may_have_passed_in_another_run_that_counts")),
+    # A crate of the compiler counts though the library that it rests on failed beside it.
+    ("scripts/landing_proofs.py", "set() if below <= green else", "set() if True else",
+     "test_landing_proofs.Runs", ("test_a_crate_of_the_compiler_counts_only_with_the_library_that_it_rests_on",
+                                  "test_the_library_may_be_split_between_two_machines",
+                                  "test_the_library_may_have_passed_in_another_run_that_counts")),
+    # A crate that doesn't tell whether it has a theorem lands without a word.
+    ("scripts/landing_proofs.py", "return 1 if unstated or unnamed else 0", "return 1 if unnamed else 0",
+     "test_landing_proofs.Verdict", "test_a_crate_without_a_theorem_lands_only_if_it_says_so"),
+    # A proof is dropped, and nobody has to say so.
+    ("scripts/landing_proofs.py", "if not is_named(crate, soundness)]", "if False]",
+     "test_landing_proofs.Verdict", "test_a_dropped_proof_lands_only_if_the_soundness_section_names_its_crate"),
+    # A run whose scripts the pull request changed counts.
+    ("scripts/landing_proofs.py", ' and ours(run["head_sha"])', "",
+     "test_landing_proofs.Runs", "test_a_run_with_scripts_that_are_not_mains_does_not_count"),
+    # GitHub does not answer, and the change lands.
+    ("scripts/landing_proofs.py", "so it is not free to land: {error!r}\")\n        return 2", "so it is not free to land: {error!r}\")\n        return 0",
+     "test_landing_proofs.Verdict", "test_runs_that_cannot_be_read_hold_the_landing"),
+    # A hand in proved code during a merge keeps the proof run of before it.
+    ("scripts/review_hold.py", "if not all(only_merged(*side, read, merge) for side in sides):", "if not folders and not all(only_merged(*side, read, merge) for side in sides):",
+     "test_review_hold.Merged", "test_a_hand_in_a_folder_that_the_caller_leaves_out_does_not_count"),
     # Pushes to main cancel the run in progress.
     (ANTT, "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n",
         "  cancel-in-progress: true\n",
