@@ -71,6 +71,7 @@ TITLE = re.compile(r"prove (.+) at ([0-9a-f]{40})")  # the run-name of prove-cra
 JOB = re.compile(r"(?:.* / )?prove \((.+)\)")  # the name of its jobs, one for each machine
 DAYS = 30
 MACHINES = 4  # to ask for at once; more would keep other pull requests waiting
+LONGEST = 340  # characters of crates in one run: with the commit they name its concurrency group, and GitHub starts no run whose group has over 400
 MOST_USERS = 40  # with these a landing waits for up to two hours of proofs, not for a day
 NIGHTLY = 8  # groups for the machines of one night. Fewer crates in each keep the name of its job short
 IN_A_GROUP = 6
@@ -287,15 +288,24 @@ def machines(needed, most=MACHINES):
     return ", ".join(" ".join(needed[i::most]) for i in range(min(most, len(needed))))
 
 
+def inputs(needed, most=MACHINES):
+    """The crates as inputs of as many runs of prove-crates.yml as it takes, which share the machines."""
+    asked = machines(needed, most)
+    if len(asked) <= LONGEST or len(needed) == 1:
+        return [asked]
+    return [it for half in (needed[::2], needed[1::2]) for it in inputs(half, max(1, most // 2))]
+
+
 def commands(needed, head, base, repo, is_fork):
     """What starts the proofs of these crates. On main, the workflow takes no commit that only a fork has: what a run
     there caches, all branches read. So such a run gets a branch of its own, at a commit of main."""
-    start = f'gh workflow run prove-crates.yml -R {repo} -f commit={head} -f crates="{machines(needed)}"'
+    starts = [f'gh workflow run prove-crates.yml -R {repo} -f commit={head} -f crates="{it}"' for it in inputs(needed)]
     if not is_fork:
-        return [start]
+        return starts
     branch = f"prove-{head[:9]}"
-    return [f"gh api repos/{repo}/git/refs -f ref=refs/heads/{branch} -f sha={base}", f"{start} --ref {branch}",
-            f"gh api -X DELETE repos/{repo}/git/refs/heads/{branch}    (when the run has ended)"]
+    return [f"gh api repos/{repo}/git/refs -f ref=refs/heads/{branch} -f sha={base}",
+            *(f"{start} --ref {branch}" for start in starts),
+            f"gh api -X DELETE repos/{repo}/git/refs/heads/{branch}    (when every run has ended)"]
 
 
 def missing(repo, branch, needed, head, untouched, ours, ask):

@@ -589,6 +589,9 @@ CONTROLS = [
     # The command for a fork's commit is one that the workflow refuses.
     ("scripts/landing_proofs.py", "    if not is_fork:\n", "    if True:\n",
      "test_landing_proofs.Verdict", "test_a_forks_commit_gets_commands_that_do_not_run_on_main"),
+    # A command asks for more crates than a run may name.
+    ("scripts/landing_proofs.py", "    if len(asked) <= LONGEST or len(needed) == 1:\n", "    if True:\n",
+     "test_landing_proofs.Verdict", "test_crates_too_long_for_one_run_are_split_between_runs"),
     # A run that proved another commit counts.
     ("scripts/landing_proofs.py", "        if commit in heads:\n", "        if True:\n",
      "test_landing_proofs.Runs", ("test_a_run_of_another_commit_does_not_count",

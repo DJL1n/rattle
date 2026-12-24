@@ -480,6 +480,19 @@ class Verdict(unittest.TestCase):
         self.assertEqual(len(groups), L.MACHINES)
         self.assertEqual(sorted(it for group in groups for it in group), crates)
 
+    def test_crates_too_long_for_one_run_are_split_between_runs(self):
+        crates = [f"compiler/backend/passes/number-{i}/executable" for i in range(25)]
+        text = (L.ROOT / ".github/workflows/prove-crates.yml").read_text()
+        group = re.search(r"^concurrency:\n  group: (.*)$", text, re.M)[1]
+        found = []
+        for command in L.commands(crates, HEAD, MAIN, "o/r", False):
+            asked = re.search(r'crates="(.*)"', command)[1]
+            name = group.replace("${{ inputs.commit }}", HEAD).replace("${{ inputs.crates }}", asked)
+            self.assertNotIn("${{", name)
+            self.assertLessEqual(len(name), 400)  # GitHub's limit
+            found += [it for machine in prove_crates.machines(asked) for it in machine]
+        self.assertEqual(sorted(found), sorted(crates))
+
     def test_a_forks_commit_gets_commands_that_do_not_run_on_main(self):
         out = self.judged([], fork=True)[1]
         lines = out.strip().split("%0A  ")[1:]
