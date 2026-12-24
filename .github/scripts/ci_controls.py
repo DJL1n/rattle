@@ -515,8 +515,14 @@ CONTROLS = [
     # A workflow that the clock starts is on nobody's list.
     ("workflows/nightly.yml", "slow-kernel, ", "", "test_nightly", "test_every_workflow_that_runs_by_the_clock_is_watched"),
     # The long daily job runs whatever the question's answer is.
-    ("workflows/windows-tests.yml", " && needs.ready.outputs.go == 'true')", ")",
+    ("workflows/windows-tests.yml", " && needs.ready.outputs.go != 'false')", ")",
      "test_nightly", "test_a_long_daily_job_asks_whether_it_is_needed"),
+    # No answer skips the long job, and the scheduled run is green.
+    ("workflows/windows-tests.yml", "needs.ready.outputs.go != 'false'", "needs.ready.outputs.go == 'true'",
+     "test_nightly", "test_a_question_that_crashes_is_red_and_only_a_no_skips_the_job"),
+    # A crash of the question is hidden by the program that prints its answer.
+    ("workflows/crypto-proofs.yml", "        shell: bash   # with pipefail, so a crash of the question is red\n", "",
+     "test_nightly", "test_a_question_that_crashes_is_red_and_only_a_no_skips_the_job"),
     # A compiler is found under sources that it was not built from.
     ("scripts/compiler_key.py", 'FOLDERS = ("antt", "rattle", "x86-model")', 'FOLDERS = ("antt", "rattle")',
      "test_compiler_key.Key", "test_the_key_changes_with_a_source_and_not_with_a_page"),

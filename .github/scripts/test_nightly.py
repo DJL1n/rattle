@@ -134,17 +134,29 @@ class Workflows(unittest.TestCase):
         self.assertEqual(N.by_the_clock({"a": text("3-59/10 * * * *"), "b": text("43 2 * * *"), "c": text("17 4 * * 1"),
                                          "d": "on:\n  push:\n"}), {"b": True, "c": False})
 
-    def test_a_long_daily_job_asks_whether_it_is_needed(self):
+    @staticmethod
+    def long_daily_jobs():
+        """(workflow, its jobs, the long job's condition) for each job that asks first."""
         light = S.load_budget(S.BUDGET.read_text(encoding="utf-8"))[0]["light_minutes"]
-        asked = 0
         for name, daily in N.by_the_clock(TEXTS).items():
             blocks = S.job_blocks(TEXTS[name])
-            for job_id, block in blocks.items():
+            for block in blocks.values():
                 if daily and (S.job_minutes(block) or 0) > light:
-                    asked += 1
-                    self.assertIn("needs.ready.outputs.go == 'true'", S.job_key(block, "if") or "", f"{name}: {job_id}")
-                    self.assertIn(f"nightly.py needed {name} | tee -a \"$GITHUB_OUTPUT\"\n", blocks["ready"])
-        self.assertGreater(asked, 1)
+                    yield name, blocks, S.job_key(block, "if") or ""
+
+    def test_a_long_daily_job_asks_whether_it_is_needed(self):
+        found = list(self.long_daily_jobs())
+        self.assertGreater(len(found), 1)
+        for name, blocks, condition in found:
+            self.assertIn("needs.ready.outputs.go", condition, name)
+            self.assertIn(f"nightly.py needed {name} | tee -a \"$GITHUB_OUTPUT\"\n", blocks["ready"])
+
+    def test_a_question_that_crashes_is_red_and_only_a_no_skips_the_job(self):
+        """Without pipefail, which GitHub sets only for a named bash, tee would hide the crash."""
+        for name, blocks, condition in self.long_daily_jobs():
+            if "needs.ready.outputs.go" in condition:
+                self.assertIn("needs.ready.outputs.go != 'false'", condition, name)
+            self.assertRegex(blocks["ready"], r"\n        shell: bash( .*)?\n        run: python3 -B \.github/scripts/nightly\.py needed ", name)
 
     def test_the_watcher_acts_on_scheduled_runs_with_mains_own_script(self):
         text = TEXTS["nightly.yml"]
