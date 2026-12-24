@@ -44,6 +44,11 @@ class Box(unittest.TestCase):
             line = B.receipt(SHA[:12]).replace("check.py", f"check.py {option}")
             self.assertIn("only a part of the checks", self.held(line + NO_LLM) or "", option)
 
+    def test_the_author_may_add_what_else_ran(self):
+        for before_ci in (False, True):
+            line = B.receipt(SHA[:12], before_ci) + " (I also ran cargo test --release)"
+            self.assertIsNone(self.held(line + NO_LLM))
+
     def test_the_agent_declares_it_too(self):
         line = B.receipt(SHA[:12])
         agent = B.agent_line("Claude Code (claude-opus-5-5)")

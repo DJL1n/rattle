@@ -66,9 +66,10 @@ QUESTION = """query($owner: String!, $name: String!, $number: Int!) {
     comments(last: 100) { nodes { body author { login } } }
     reviews(last: 100, states: APPROVED) { nodes { author { login } } } } } }"""
 BEFORE_CI = "--before-ci"
-# Any other option of the command runs only a part, or nothing.
+# Any other option of the command runs only a part, or nothing. The command ends at its
+# backtick: what the author adds after it may name options of other commands.
 LINE = re.compile(r"^\s*[-*+]\s+\[[xX]\]\s(?![^\n]*\b(?:red|not|failed|fails)\b)[^\n]*" + re.escape(COMMAND)
-                  + rf"(?![^\n]*\s--(?!{BEFORE_CI[2:]}\b)[a-z])" + r"[^\n]*?\bpassed at `?([0-9a-f]{12,40})\b", re.M)
+                  + rf"(?![^\n`]*\s--(?!{BEFORE_CI[2:]}\b)[a-z])" + r"[^\n]*?\bpassed at `?([0-9a-f]{12,40})\b", re.M)
 
 # The box in any state: not ticked, ticked with no commit, or answered with a failure.
 ANSWER = re.compile(r"^\s*[-*+]\s+\[[ xX]\]\s[^\n]*" + re.escape(COMMAND), re.M)

@@ -178,6 +178,9 @@ CONTROLS = [
     # A run of the quick checks alone counts as the whole check.
     ("scripts/pr_box.py", '(?!{BEFORE_CI[2:]}\\b)[a-z]', '(?!{BEFORE_CI[2:]}\\b)[A-Z]',
      "test_pr_box", "test_a_run_of_only_a_part_does_not_count"),
+    # A true line is sent back for an option of another command in the author's own words after it.
+    ("scripts/pr_box.py", '(?![^\\n`]*\\s--', '(?![^\\n]*\\s--',
+     "test_pr_box", "test_the_author_may_add_what_else_ran"),
     # A cfg(windows) change no longer counts, so a pull request that can break Windows skips the lane.
     ("scripts/platform_lanes.py", "(windows|unix|target_os", "(unix|target_os",
      "test_platform_lanes", "test_a_changed_line_that_names_a_platform_builds"),
