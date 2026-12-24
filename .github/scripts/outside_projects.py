@@ -311,7 +311,8 @@ def say(data, results, new):
                      f"keeps this compiler. If a project's log shows a failed download or lost memory, re-run the job of that "
                      f"project within two days, while this run still has both compilers.")
     elif not ran:
-        lines.append("**The release waits.** No project ran with both compilers, so this says nothing about the new one.")
+        lines.append("**The release waits.** No project ran with both compilers, so this says nothing about the new one. "
+                     "Start the release again on the same tag.")
     else:
         lines.append("No project is worse with the new compiler, or somebody has looked at each that is. "
                      "A project that was not run says nothing.")

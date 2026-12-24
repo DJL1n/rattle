@@ -153,12 +153,12 @@ jobs:
           python3 -B .github/scripts/outside_projects.py run "$NAME" "$SIDE" "$COMMIT" "compilers/$SIDE/rattle" "result/$NAME-$SIDE.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: result-${{ matrix.name }}-${{ matrix.side }}
+          # A re-run keeps the upload of the attempt before it. With one name for
+          # both, the download below could take the old one. "say" reads them in
+          # the order of their names, and the last one counts.
+          name: result-${{ matrix.name }}-${{ matrix.side }}-${{ github.run_attempt }}
           path: result
           retention-days: 30
-          # A re-run keeps the upload of the attempt before it, and the download
-          # below can take either of the two.
-          overwrite: true
 
   result:
     name: no project is worse

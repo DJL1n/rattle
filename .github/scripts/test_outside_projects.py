@@ -240,6 +240,18 @@ class TheResult(unittest.TestCase):
         self.assertFalse(may_go_on)
         self.assertIn(f"one at {PROJECT['commit']}", text)
 
+    def test_the_result_of_the_last_attempt_counts(self):
+        self.assertIn("name: result-${{ matrix.name }}-${{ matrix.side }}-${{ github.run_attempt }}\n", WORKFLOW)
+        with tempfile.TemporaryDirectory() as folder:
+            for side, attempt, passed, end in (("last", 1, 2, "passed"), ("new", 1, 1, "failed"), ("new", 2, 2, "passed")):
+                path = Path(folder) / f"result-one-{side}-{attempt}" / f"one-{side}.json"
+                path.parent.mkdir()
+                path.write_text(json.dumps(result(side, passed, end)))
+            (Path(folder) / "list").write_text("{}")
+            with mock.patch.object(op, "load", listed), contextlib.redirect_stdout(io.StringIO()) as said:
+                op.main(["say", folder, NEW, str(Path(folder) / "list")])
+            self.assertIn("| one | same |", said.getvalue())
+
     def test_the_lines_of_another_list_count_only_when_they_say_why(self):
         good = {"name": "one", "commit": PROJECT["commit"], "new": NEW, "because": "their proof was wrong"}
         with tempfile.TemporaryDirectory() as folder:
