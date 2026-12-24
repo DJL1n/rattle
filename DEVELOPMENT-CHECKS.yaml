@@ -36,6 +36,7 @@ scripts:
   naming.py: Enforces NAMING.yaml (Rust or plain names only).
   outside_projects.py: Builds public projects with the last compiler and the new one before a release, and holds it when one is worse (outside-projects.yml).
   plan.py: Fails a second order of work, and an open row, goal or chore left on a closed issue.
+  landing_proofs.py: Says which crates' proofs a pull request needs before it lands, which of them have passed, and which are due on main at night.
   nightly.py: Keeps one issue for each scheduled workflow while its newest run on main is red, and tells a long daily job whether main has a commit it has not passed on (nightly.yml).
   no_secrets.py: Refuses a change that adds a key, token or key file.
   platform_lanes.py: Decides whether a pull request builds the Linux arm64 and Windows lanes (main always does).
@@ -58,7 +59,7 @@ scripts:
   table_svg.py: Draws one table as an SVG that shrinks with the page (support_matrix.py uses it).
   tracked_binaries.py: Refuses an executable build output or a file over 8 MB in the index.
   tree_checks.py: Holds the one list of the quick checks of the whole tree, and runs it on a checkout or on the tree that a merge would make.
-  trusted_base.py: Fails a trusted-base change with no soundness section, and any pull request that a request for changes still holds.
+  trusted_base.py: Fails a trusted-base change with no soundness section, and any pull request that a request for changes or a missing proof run still holds.
   unsafe_owners.py: Fails when a Cargo package that is built into a program with trusted code has no owner and does not forbid unsafe code.
   windows_paths.py: Refuses paths Git for Windows cannot check out.
   workflow_limits.py: Fails a workflow job with no time limit, a workflow with no concurrency group, and a missing codeql.yml or one that runs on pull requests, and a gate in trusted-base.yml that an earlier gate's failure would skip.
