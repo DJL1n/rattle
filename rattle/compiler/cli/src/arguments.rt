@@ -10,6 +10,18 @@ use runtime::RuntimeConfig;
 
 pub const USAGE: &str = "\
 usage: rattle STEP --crate-name NAME --output FILE [OPTION]... INPUT...
+       rattle --print target-list | compiler-path
+       rattle --print cfg [--crate-name NAME] [OPTION]...
+       rattle --explain [CODE]
+
+--explain tells more of the errors that are printed as `error[CODE]`, with an example of each, or
+lists their codes.
+
+--print answers a question about the compiler, and runs no step:
+  target-list      each name that --target takes, with the default first
+  compiler-path    the file that this compiler runs from
+  cfg              each condition that holds in a crate's `.rs` files, as `cfg(..)` takes it; it
+                   reads --feature, --no-debug-assertions and --tests as a step does
 
 steps:
   build NAME=ROOT[,DEPENDENCY]...
@@ -28,6 +40,9 @@ steps:
                           linker; foreign code that the crate calls has to be linked beside it
   interpret MIR...        interpret the crate's main, print its output and write how it ended
   expand ROOT             write what the crate's macros write outside its bodies, for a reader
+  lint ROOT               warn about variables and private items that the crate never uses, print the
+                          warnings and write them too; `#[allow(..)]`, `#[deny(..)]` and the like
+                          set each lint, and a denied one fails the step
   logic                   check the logic into a folder, for the steps below
   contracts ROOT          check the crate's specs/, and write what other crates' proofs rely on
   theorem ROOT            check the crate's proofs/ and any --spec, and write its theorem
@@ -188,6 +203,7 @@ pub enum Step {
     Archive,
     Interpret,
     Expand,
+    Lint,
     Logic,
     Contracts,
     Theorem,
@@ -579,6 +595,7 @@ impl<'a> Arguments<'a> {
             | Step::Mir
             | Step::Bodies
             | Step::Expand
+            | Step::Lint
             | Step::Contracts
             | Step::Theorem
             | Step::TestList => true,
@@ -607,6 +624,7 @@ impl<'a> Arguments<'a> {
             | Step::Mir
             | Step::Bodies
             | Step::Expand
+            | Step::Lint
             | Step::TestList => true,
             Step::Object => matches!(self.level(), Level::Baseline | Level::O3),
             Step::Export
@@ -909,6 +927,7 @@ fn writes_unproved(step: Step) -> bool {
         | Step::Export
         | Step::Interpret
         | Step::Expand
+        | Step::Lint
         | Step::Logic
         | Step::Contracts
         | Step::Theorem
@@ -944,6 +963,7 @@ fn parse_step(word: &str) -> Result<Step, String> {
         "archive" => Ok(Step::Archive),
         "interpret" => Ok(Step::Interpret),
         "expand" => Ok(Step::Expand),
+        "lint" => Ok(Step::Lint),
         "logic" => Ok(Step::Logic),
         "contracts" => Ok(Step::Contracts),
         "theorem" => Ok(Step::Theorem),
@@ -989,7 +1009,7 @@ pub fn has_name(names: &[&str], name: &str) -> bool {
     false
 }
 
-fn parse_feature(word: &str) -> Result<(&str, &str), String> {
+pub(crate) fn parse_feature(word: &str) -> Result<(&str, &str), String> {
     match word.split_once('/') {
         Some((krate, name)) => Ok((parse_name(krate)?, name)),
         None => Err(format!("error: expected CRATE/NAME, and found `{word}`")),
@@ -1071,13 +1091,17 @@ fn parse_processor(word: &str) -> Result<bool, String> {
     }
 }
 
-/// Whether it is Windows. The only other target is Linux, which is the default.
+/// Each target's name, and whether it is Windows. The first is the default.
+pub(crate) const TARGETS: &[(&str, bool)] = &[("x86_64-linux", false), ("x86_64-windows", true)];
+
+/// Whether it is Windows.
 fn parse_target(word: &str) -> Result<bool, String> {
-    match word {
-        "x86_64-linux" => Ok(false),
-        "x86_64-windows" => Ok(true),
-        _ => Err(format!("error: unknown target `{word}`")),
+    for &(name, is_windows) in TARGETS {
+        if name == word {
+            return Ok(is_windows);
+        }
     }
+    Err(format!("error: unknown target `{word}`"))
 }
 
 fn parse_size(word: &str) -> Result<u64, String> {
