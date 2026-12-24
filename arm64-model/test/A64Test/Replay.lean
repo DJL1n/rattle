@@ -41,8 +41,8 @@ def registers (s : String) : Check (List (String × Nat)) := do
 def get (regs : List (String × Nat)) (name : String) : Nat :=
   (regs.lookup name).getD (if name == "sp" then 0x300000001080 else 0)
 
--- The model indexes 64-bit words by byte address. All accesses in this
--- subset are aligned and stay in the same 256-byte window.
+-- The model keys 64-bit words by aligned address. All accesses stay in the
+-- same 256-byte window.
 def base : Nat := 0x300000001000
 
 def memory (s : String) : Check (Array Word) := do

@@ -7,7 +7,8 @@
 
 The output is the same each time. Where the architecture lets a processor choose, or where the access
 would fault, there is no case: a pair that loads one register twice or writes back to a register that it
-transfers, a stack pointer that isn't a multiple of 16 under a load or store, and unaligned addresses.
+transfers, a stack pointer that isn't a multiple of 16 under a load or store, and an atomic instruction at
+an unaligned address.
 """
 import random
 import sys
@@ -52,21 +53,25 @@ class Case:
         if a in self.x and b in self.x and self.r.randrange(8) == 0:
             self.x[a] = self.x[b]
 
-    def base(self, offset, reach, but=()):
+    def base(self, offset, reach, align=1, but=()):
         """A base register from which `offset` leads into the window, to `reach` bytes there."""
-        at = WINDOW + 8 * self.r.randrange((WINDOW_BYTES - reach) // 8 + 1)
         self.memory = [self.value() for _ in range(WINDOW_BYTES // 8)]
         n = 31 if self.r.randrange(4) == 0 else self.r.choice([i for i in range(31) if i not in but])
-        address = at - offset
+        self.at = self.r.choice([at for at in range(0, WINDOW_BYTES - reach + 1, align)
+                                 if n != 31 or (at - offset) % 16 == 0])
+        address = WINDOW + self.at - offset
         if n == 31:
-            if address % 16:
-                address += 8 if at + 8 + reach <= WINDOW + WINDOW_BYTES else -8
             self.sp = address
             return n
         if self.r.randrange(4) == 0:  # a tag, which Linux lets the processor ignore
             address = (address & ~(0xFF << 56)) | self.r.getrandbits(8) << 56
         self.x[n] = address & MASK
         return n
+
+    def there(self, count):
+        """The number that `count` bytes of memory hold where the instruction goes."""
+        data = b"".join(w.to_bytes(8, "little") for w in self.memory)
+        return int.from_bytes(data[self.at:self.at + count], "little")
 
     def target(self, bits):
         """A distance in words: to near by, or as far as the field reaches, where nothing is mapped."""
@@ -123,12 +128,41 @@ def logical_immediate(base, flags):
     return make
 
 
-def one(base):
+def one(base, sizes):
     def make(c):
+        size = c.r.choice(sizes)
         imm = c.r.choice([0, 1, 31, 0x7FF, 0x800, 0xFFF, c.r.getrandbits(12)])
-        rn = c.base(8 * imm, 8)
+        rn = c.base(imm << size, 1 << size)
         rt = c.reg()
-        return base | imm << 10 | rn << 5 | rt
+        return base | size << 30 | imm << 10 | rn << 5 | rt
+    return make
+
+
+def unscaled(base):
+    def make(c):
+        size = c.r.randrange(4)
+        imm = c.r.choice([-256, -1, 0, 1, 255, c.r.randrange(-256, 256)])
+        rn = c.base(imm, 1 << size)
+        return base | size << 30 | (imm & 0x1FF) << 12 | rn << 5 | c.reg()
+    return make
+
+
+def ordered(base):
+    def make(c):
+        size = c.r.randrange(4)
+        rn = c.base(0, 1 << size, align=1 << size)
+        return base | size << 30 | rn << 5 | c.reg()
+    return make
+
+
+def atomic(base, compares=False):
+    def make(c):
+        size = c.r.randrange(4)
+        rs, rt = c.reg(), c.reg()
+        rn = c.base(0, 1 << size, align=1 << size)
+        if compares and rs not in (31, rn) and c.r.randrange(2):  # equal, but for the bits above the width
+            c.x[rs] = (c.r.getrandbits(64) << (8 << size) | c.there(1 << size)) & MASK
+        return base | size << 30 | rs << 16 | rn << 5 | rt
     return make
 
 
@@ -160,12 +194,47 @@ def bit_branch(base):
     return make
 
 
-def ret(c):
-    rn = c.r.randrange(31)
-    c.x[rn] = PAGE + 4 * c.r.choice([i for i in range(1024) if PAGE + 4 * i != SLOT])
-    if c.r.randrange(2):
-        c.x[rn] |= c.r.getrandbits(8) << 56
-    return 0xD65F0000 | rn << 5
+def register_branch(base):
+    def make(c):
+        rn = c.r.randrange(31)
+        c.x[rn] = PAGE + 4 * c.r.choice([i for i in range(1024) if PAGE + 4 * i != SLOT])
+        if c.r.randrange(2):
+            c.x[rn] |= c.r.getrandbits(8) << 56
+        return base | rn << 5
+    return make
+
+
+def three(base):
+    def make(c):
+        rd, rn, rm = c.reg(), c.reg(), c.reg()
+        c.same(rn, rm)
+        return base | rm << 16 | rn << 5 | rd
+    return make
+
+
+def divide(base):
+    def make(c):
+        word = three(base)(c)
+        if c.r.randrange(8) == 0:  # the one signed quotient that doesn't fit
+            c.x.update({n: v for n, v in ((word >> 5 & 31, 1 << 63), (word >> 16 & 31, MASK)) if n != 31})
+        return word
+    return make
+
+
+def two(base):
+    return lambda c: base | c.reg() << 5 | c.reg()
+
+
+def bitfield(base):
+    return lambda c: base | c.r.randrange(64) << 16 | c.r.randrange(64) << 10 | c.reg() << 5 | c.reg()
+
+
+def multiply_add(base):
+    return lambda c: base | c.reg() << 16 | c.reg() << 10 | c.reg() << 5 | c.reg()
+
+
+def select(base):
+    return lambda c: base | c.reg() << 16 | c.r.randrange(16) << 12 | c.reg() << 5 | c.reg()
 
 
 # By the names of the model's constructors; A64Compare.lean refuses a recording that lacks one.
@@ -176,11 +245,11 @@ FORMS = {
     "subReg": shifted(0xCB000000),
     "movZ": move(0xD2800000),
     "movK": move(0xF2800000),
-    "ldr": one(0xF9400000),
-    "str": one(0xF9000000),
+    "ldr": one(0x39400000, [3]),
+    "str": one(0x39000000, [3]),
     "b": lambda c: 0x14000000 | c.target(26),
     "bl": lambda c: 0x94000000 | c.target(26),
-    "ret": ret,
+    "ret": register_branch(0xD65F0000),
     "addsImm": arithmetic_immediate(0xB1000000, True),
     "subsImm": arithmetic_immediate(0xF1000000, True),
     "addsReg": shifted(0xAB000000),
@@ -204,8 +273,58 @@ FORMS = {
     "andsImm": logical_immediate(0xF2000000, True),
     "stp": pair(0xA8000000, False),
     "ldp": pair(0xA8400000, True),
+    "movN": move(0x92800000),
+    "addImmHigh": arithmetic_immediate(0x91400000, False),
+    "subImmHigh": arithmetic_immediate(0xD1400000, False),
+    "adr": lambda c: 0x10000000 | c.r.randrange(4) << 29 | c.r.getrandbits(19) << 5 | c.reg(),
+    "ornReg": shifted(0xAA200000),
+    "adc": three(0x9A000000),
+    "adcs": three(0xBA000000),
+    "sbc": three(0xDA000000),
+    "sbcs": three(0xFA000000),
+    "udiv": divide(0x9AC00800),
+    "sdiv": divide(0x9AC00C00),
+    "lslv": three(0x9AC02000),
+    "lsrv": three(0x9AC02400),
+    "asrv": three(0x9AC02800),
+    "rorv": three(0x9AC02C00),
+    "rorvW": three(0x1AC02C00),
+    "umulh": three(0x9BC07C00),
+    "smulh": three(0x9B407C00),
+    "rbit": two(0xDAC00000),
+    "rev": two(0xDAC00C00),
+    "clz": two(0xDAC01000),
+    "rev16W": two(0x5AC00400),
+    "revW": two(0x5AC00800),
+    "ubfm": bitfield(0xD3400000),
+    "sbfm": bitfield(0x93400000),
+    "madd": multiply_add(0x9B000000),
+    "msub": multiply_add(0x9B008000),
+    "csel": select(0x9A800000),
+    "csinc": select(0x9A800400),
+    "ldrPart": one(0x39400000, [0, 1, 2]),
+    "strPart": one(0x39000000, [0, 1, 2]),
+    "ldur": unscaled(0x38400000),
+    "stur": unscaled(0x38000000),
+    "ldar": ordered(0x08DFFC00),
+    "stlr": ordered(0x089FFC00),
+    "ldaddal": atomic(0x38E00000),
+    "ldclral": atomic(0x38E01000),
+    "ldeoral": atomic(0x38E02000),
+    "ldsetal": atomic(0x38E03000),
+    "ldsmaxal": atomic(0x38E04000),
+    "ldsminal": atomic(0x38E05000),
+    "ldumaxal": atomic(0x38E06000),
+    "lduminal": atomic(0x38E07000),
+    "swpal": atomic(0x38E08000),
+    "casal": atomic(0x08E0FC00, compares=True),
+    "br": register_branch(0xD61F0000),
+    "blr": register_branch(0xD63F0000),
+    "nop": lambda c: 0xD503201F,
+    "yield": lambda c: 0xD503203F,
+    "dmbIsh": lambda c: 0xD5033BBF,
 }
-BRANCHES = {"b", "bl", "ret", "bCond", "cbz", "cbnz", "tbz", "tbnz"}
+BRANCHES = {"b", "bl", "ret", "br", "blr", "bCond", "cbz", "cbnz", "tbz", "tbnz"}
 
 
 def case(name, number):
