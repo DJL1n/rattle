@@ -111,6 +111,10 @@ CONTROLS = [
      "test_stack_controls", "test_a_program_that_takes_too_long_is_stopped_with_what_it_started"),
     # A planted bug that is built with Rattle rebuilt every library of the stack (7 seconds of each control, 24 Dec 2026).
     # test.sh and rattle.sh make one choice of what to build (stack/reach.sh), so a test of each watches it.
+    ("CODEOWNERS", "/stack/test.sh                 @noler-projects @openrattleorg/core-maintainers\n", "",
+     "test_trusted_base", "test_what_decides_which_tests_of_the_stack_run_is_trusted"),
+    ("CODEOWNERS", "/stack/reach.sh                @noler-projects @openrattleorg/core-maintainers\n", "",
+     "test_trusted_base", "test_what_decides_which_tests_of_the_stack_run_is_trusted"),
     ("../stack/reach.sh", 'if [ -z "${STACK_REUSE:-}" ] || [ "$folder" = "${STACK_DIRTY:-}" ]; then', "if true; then",
      "test_stack_controls", ("test_only_the_changed_crate_and_what_uses_it_are_rebuilt",
                              "test_only_the_changed_crate_and_what_the_named_crate_uses_of_it_are_rebuilt",
