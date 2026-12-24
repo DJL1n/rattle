@@ -63,7 +63,7 @@ verified.leaf_spki();      // the key that signs the handshake
 
 **Decisions**, each tested: a certificate that says it is a CA is not a server's certificate (as in `webpki`), and one without that flag is, even if its key usage also has `keyCertSign`; a certificate without key usage and extended key usage is allowed; RSA under 2048 bits is refused with no way to turn that off; the common name is never read; the time is a number of seconds that the caller reads once for each handshake.
 
-**The chain of a client**, for a server that asks who its clients are: `Verifier::verify_client` is the same check with the same budgets, without a name to match, with `clientAuth` for `serverAuth` (in the client's certificate and in the CAs above it), and with every name constraint applied as if critical, so that a CA that may only issue for one e-mail domain, a kind that is not compared here, fails the chain and is not taken for one without a limit. The verdict says that a root vouches for the certificate, not what its holder may do.
+**The chain of a client**, for a server that asks who its clients are: `Verifier::verify_client` is the same check without a name to match, with `clientAuth` for `serverAuth` (in the client's certificate and in the CAs above it), and with every name constraint applied as if critical, so that a CA that may only issue for one e-mail domain, a kind that is not compared here, fails the chain and is not taken for one without a limit. It makes at most 32 signature checks and tries 16 certificates as an issuer, since anybody can be a client. The verdict says that a root vouches for the certificate, not what its holder may do.
 
 **Not here:** the roots themselves (reading them is the job of a crate that reads files), the TLS handshake's own signature (`CertificateVerify`), and revocation. A key that is revoked is refused only if the caller puts its hash on the list.
 
@@ -122,7 +122,7 @@ Certificate (`certificate`, `extensions`, `name`, `algorithm`, `time`):
 - **Built chains.** Chains of P-256 certificates, made and signed in the test, break one rule at a time: a CA flag, a key usage, a path length, a purpose, a limit.
 - **Clients.** `tests/client.rs` has chains of a client, made in the test: good, expired, not valid yet, another root, a hole in the chain, another key's signature, each wrong purpose and name constraints. `client/src/tests/client_auth.rs` connects `openssl s_client` with certificates that OpenSSL made to a server with `ClientRootVerifier`.
 - **x509-limbo.** `src/testdata/limbo.txt` has 127 cases of [x509-limbo](https://github.com/C2SP/x509-limbo) (Apache-2.0), made by `limbo.py`: the rules and decisions below, name constraints and path building included. `X509_LIMBO=FILE x509-tests --ignored the_whole_limbo` runs the 9,769 cases of the whole suite that a server check can run (`limbo.py` writes the file), in about 4 seconds. Of those, 9,715 agree and 54 differ **for a reason that the test names**; a difference without a reason fails the test. All 9,572 BetterTLS cases agree (2,117 of the cases agree by a name constraint that refuses them, and 915 by being accepted). The 54 are choices: key identifiers are not required, the common name is not read, a root's own extensions are not read, no list of public suffixes, ML-DSA, and the like.
-- **Controls.** `controls.py` plants 179 bugs, one at a time, and requires that exactly the named tests fail.
+- **Controls.** `controls.py` plants 180 bugs, one at a time, and requires that exactly the named tests fail.
 
 ## Run
 

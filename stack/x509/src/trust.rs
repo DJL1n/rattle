@@ -41,12 +41,21 @@
 //!
 //! # Clients
 //!
-//! `ClientRootVerifier` differs in what `Verifier::verify_client` differs in: no name, `clientAuth` for `serverAuth`, and
-//! every name constraint critical. The roots, the clock, the schemes and the names of the refusals are the same. It
+//! `ClientRootVerifier` differs in what `Verifier::verify_client` differs in: no name, `clientAuth` for `serverAuth`,
+//! every name constraint critical, and less work at most. The roots, the clock, the schemes and the names of the refusals are the same. It
 //! says that one of the roots vouches for the client and that the client holds the key; **whether this client may do
 //! what it asks for is the application's to decide**, from `ServerConnection::client_certificate`, which
 //! `Certificate::parse` reads. So give it the roots of the authority that issues to your clients and no others: with the
-//! roots of the public web everybody with a certificate for client use is let in. Nothing here looks at a revocation: a
+//! roots of the public web everybody with a certificate for client use is let in.
+//!
+//! **Each root may vouch for any name.** The verdict does not say which one did, and the issuer that the client's
+//! certificate names does not either: an authority can make a CA with another's name. So if two authorities must not
+//! speak for each other's clients (one for each customer, say), give each its own `ServerConfig`. And a root may issue,
+//! whatever its certificate says, so the certificate of a single client is not a root: its holder could sign one with
+//! somebody else's name. To let in certain certificates only, compare `client_certificate` with them, whole. Which kinds
+//! of names a CA's constraints limit is in `verify`, "The chain of a client".
+//!
+//! Nothing here looks at a revocation: a
 //! certificate whose key was stolen is good until it expires, unless the application refuses it.
 //!
 //! Everything here handles public data (certificates, signatures, names), so nothing claims constant time.

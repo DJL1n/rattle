@@ -4,7 +4,7 @@ use super::verify::{anchor_of, ca, ca_exts, key, sign, spki, NOT_AFTER, NOT_BEFO
 use super::*;
 use crate::oid;
 use crate::trust::{ClientRootVerifier, Roots, CERTIFICATE_SCHEMES, SCHEMES};
-use crate::verify::{Verifier, VerifyError};
+use crate::verify::{Verifier, VerifyError, MAX_CLIENT_CANDIDATES, MAX_CLIENT_SIGNATURE_CHECKS};
 use std::sync::Arc;
 use tls::client::CertError;
 use tls::client_auth::{ClientCertVerifier, PresentedByClient};
@@ -152,5 +152,30 @@ fn a_name_constraint_that_is_not_applied_fails_the_chain_of_a_client() {
         assert_eq!(check(host("a.corp.example"), limit(critical, dns("corp.example"))), Ok(()));
         let outside = check(host("a.other.example"), limit(critical, dns("corp.example")));
         assert_eq!(outside, Err(VerifyError::ConstraintViolated));
+        // And they limit host names alone (which the module doc of `verify` warns of).
+        assert_eq!(check(client(client_exts()), limit(critical, dns("corp.example"))), Ok(()));
     }
+}
+
+#[test]
+fn a_client_may_cause_less_work_than_a_server() {
+    let (root, leaf) = (root(), client(client_exts()));
+    // Certificates of the right name and another key, and then the right one.
+    let sent = |wrong: usize| {
+        let wrong = (0..wrong).map(|i| ca("Inter", "Root", &key(20 + i as u8), &key(1), ca_exts(Some(0))));
+        let chain: Vec<Vec<u8>> = std::iter::once(leaf.clone()).chain(wrong).chain([inter(vec![])]).collect();
+        let refs: Vec<&[u8]> = chain.iter().map(|c| c.as_slice()).collect();
+        Verifier::new(&[anchor_of(&root)], &[]).verify_client(&refs, NOW).map(|_| ())
+    };
+    assert_eq!(sent(MAX_CLIENT_CANDIDATES - 1), Ok(()));
+    assert_eq!(sent(MAX_CLIENT_CANDIDATES), Err(VerifyError::TooMuchWork));
+    // Roots of the right name and another key.
+    let given = |wrong: usize| {
+        let wrong: Vec<Vec<u8>> =
+            (0..wrong).map(|i| ca("Inter", "Inter", &key(20 + i as u8), &key(20 + i as u8), ca_exts(None))).collect();
+        let anchors: Vec<_> = wrong.iter().map(|c| anchor_of(c)).collect();
+        Verifier::new(&anchors, &[]).verify_client(&[&leaf], NOW).map(|_| ())
+    };
+    assert_eq!(given(MAX_CLIENT_SIGNATURE_CHECKS), Err(VerifyError::BadSignature));
+    assert_eq!(given(MAX_CLIENT_SIGNATURE_CHECKS + 1), Err(VerifyError::TooMuchWork));
 }

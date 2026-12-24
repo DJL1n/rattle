@@ -53,8 +53,8 @@
 //!
 //! # The chain of a client
 //!
-//! [`Verifier::verify_client`] is the same check with the same code and the same budgets, and three differences, each
-//! with its test in `tests/client.rs`:
+//! [`Verifier::verify_client`] is the same check with the same code, and four differences, each with its test in
+//! `tests/client.rs`:
 //!
 //! - There is no name to match: the verdict is "one of these authorities vouches for this certificate", and who that
 //!   is, is what the certificate says.
@@ -63,8 +63,12 @@
 //! - The name constraints of a CA count as critical, whatever the certificate says. A server is known by a host name or
 //!   an address, which are the kinds that are applied; a client may be known by an e-mail name, a URI or its subject, so
 //!   a constraint of such a kind is not left out here (`a_name_constraint_that_is_not_applied_fails_the_chain_of_a_client`).
-//!   What a constraint on host names says about a common name is nothing (`constraints`): under a CA that is limited
-//!   that way, take the client's name from the `subjectAltName`.
+//!   A constraint on host names or addresses limits those alone (RFC 5280 section 4.2.1.10): a CA that may only issue
+//!   for `corp.example` can still put any e-mail address, URI, directory name or common name into a certificate, and
+//!   the chain is good. So under a CA that is limited that way, take only a `dNSName` or an `iPAddress` for who the
+//!   client is.
+//! - 32 signature checks and 16 certificates tried as an issuer, not 100 and 64: a client chooses its server, and
+//!   anybody can be a client (`a_client_may_cause_less_work_than_a_server`). A P-384 check takes milliseconds.
 //!
 //! Everything here handles public data (certificates, names, public keys), so the code is
 //! plain and makes no claim to take constant time.
@@ -86,6 +90,9 @@ pub const MAX_INTERMEDIATES: usize = 6;
 pub const MAX_SIGNATURE_CHECKS: usize = 100;
 /// The most certificates of the pool that one call tries as an issuer, all paths together.
 pub const MAX_CANDIDATES: usize = 64;
+/// The same two for the chain of a client. Here a stranger chooses the work that a server does.
+pub const MAX_CLIENT_SIGNATURE_CHECKS: usize = 32;
+pub const MAX_CLIENT_CANDIDATES: usize = 16;
 /// The most comparisons of a name with a name constraint that one call makes.
 pub const MAX_NAME_COMPARISONS: usize = 250_000;
 /// The most certificates a server may send besides its own (more is `TooMuchWork`).
@@ -283,17 +290,26 @@ impl Purpose<'_> {
 }
 
 /// What one call has used of its budgets.
-#[derive(Default)]
 struct Work {
     signatures: usize,
     names: usize,
     candidates: usize,
+    most_signatures: usize,
+    most_candidates: usize,
 }
 
 impl Work {
+    fn new(purpose: Purpose<'_>) -> Work {
+        let (most_signatures, most_candidates) = match purpose {
+            Purpose::Server(_) => (MAX_SIGNATURE_CHECKS, MAX_CANDIDATES),
+            Purpose::Client => (MAX_CLIENT_SIGNATURE_CHECKS, MAX_CLIENT_CANDIDATES),
+        };
+        Work { signatures: 0, names: 0, candidates: 0, most_signatures, most_candidates }
+    }
+
     fn signature(&mut self) -> Result<(), VerifyError> {
         self.signatures += 1;
-        if self.signatures > MAX_SIGNATURE_CHECKS {
+        if self.signatures > self.most_signatures {
             return Err(VerifyError::TooMuchWork);
         }
         Ok(())
@@ -301,7 +317,7 @@ impl Work {
 
     fn candidate(&mut self) -> Result<(), VerifyError> {
         self.candidates += 1;
-        if self.candidates > MAX_CANDIDATES {
+        if self.candidates > self.most_candidates {
             return Err(VerifyError::TooMuchWork);
         }
         Ok(())
@@ -319,7 +335,6 @@ struct Search<'v, 'a> {
 }
 
 /// What a search finds out on the way: the budgets, and the error of the path that got furthest.
-#[derive(Default)]
 struct Found {
     work: Work,
     best: Option<(usize, VerifyError)>,
@@ -379,7 +394,7 @@ impl<'a> Verifier<'a> {
         }
         let leaf_spki = leaf.public_key.der;
         let search = Search { anchors: self.anchors, denied: self.denied, leaf, pool, purpose, now };
-        let mut found = Found::default();
+        let mut found = Found { work: Work::new(purpose), best: None };
         if extend(&search, &mut found, &mut Vec::new(), 0)? {
             return Ok(Verified { leaf_spki: leaf_spki.to_vec() });
         }
