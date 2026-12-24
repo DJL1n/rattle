@@ -55,7 +55,7 @@ rattle build --unproved --crate-name hello --output hello \
 
 Keep your own files outside the package folder. The script writes `.rattle-install` there and replaces the whole folder on an upgrade. If a file or an unmarked folder already occupies that path, move it or choose another `--home`. Keep `--bin-dir` outside the package, even through links. The script can replace existing links for the two commands. It leaves ordinary files at those paths alone and asks for another location.
 
-The script checks that both commands can run from the destination filesystem. It stages the links in the bin folder, saving any links it replaces until the new package is in place. A failed rename or a trapped signal during the swap restores the old package and links. A power loss or a process killed with SIGKILL can interrupt that recovery.
+The script checks that both commands can run from the destination filesystem. It stages the links in the bin folder, saving any links it replaces until the new package is in place. If a rename fails or a signal interrupts the swap, the script tries to restore the old package and links. If the package cannot move back, it prints the path of the saved copy. Further attempts leave that copy alone until an install succeeds. A power loss or a process killed with SIGKILL can interrupt that recovery.
 
 Run one install at a time in a given home or bin folder. There is no lock between the two renames that replace the package. Cleanup checks for a live process by its number, which only works on the same host and in the same PID namespace.
 

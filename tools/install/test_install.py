@@ -581,6 +581,29 @@ class InstallTest(unittest.TestCase):
         # The two renames of the swap, and the one that put the old package back.
         self.assertEqual(len(calls.read_text().splitlines()), 3)
 
+    def test_a_failed_restore_keeps_the_backup_until_an_install_succeeds(self):
+        self.assert_installed(self.run_script())
+        # Neither the new package nor the old one can move into place.
+        move = self.fake_bin / "mv"
+        move.write_text('#!/bin/sh\n[ "$2" != "$HOME/.rattle/%s" ] || exit 1\nexec "%s" "$@"\n'
+                        % (PACKAGE, shutil.which("mv")))
+        move.chmod(0o755)
+        done = self.run_script()
+        self.assertNotEqual(done.returncode, 0)
+        backup, = self.home.glob(".%s.old.*" % PACKAGE)
+        with self.subTest("the warning says where the old package went"):
+            self.assertIn("could not restore the package", done.stderr)
+            self.assertIn(str(backup), done.stderr)
+        # A second failed install must not sweep away the only remaining copy.
+        retry = self.run_script()
+        self.assertNotEqual(retry.returncode, 0)
+        self.assertFalse((self.home / PACKAGE).exists())
+        self.assertTrue((backup / "rattle").is_file(), retry.stderr)
+        self.assertEqual((backup / "rattle").read_text(), FAKE_RATTLE)
+        move.unlink()
+        self.assert_installed(self.run_script())
+        self.assertFalse(backup.exists())
+
     def test_failure_to_make_either_link_leaves_the_old_links_and_package(self):
         self.assert_installed(self.run_script())
         self.publish(tar_gz(good_entries(rattle="#!/bin/sh\necho 'new rattle'\n")))

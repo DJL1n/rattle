@@ -173,7 +173,11 @@ pending=''
 cleanup() {
   trap '' HUP INT QUIT PIPE TERM
   if [ -n "$old" ] && { [ -e "$old" ] || [ -L "$old" ]; }; then
-    if [ -e "$home/$package" ] || [ -L "$home/$package" ]; then rm -rf "$old" || :; else mv "$old" "$home/$package" || :; fi
+    if [ -e "$home/$package" ] || [ -L "$home/$package" ]; then
+      rm -rf "$old" || :
+    elif ! mv "$old" "$home/$package"; then
+      say "warning: could not restore the package. The old package remains in $old" || :
+    fi
   fi
   if [ -n "$pending" ]; then
     if [ -d "$pending/old" ] && [ -d "$staged" ] && ! restore_links; then
@@ -368,18 +372,6 @@ main() {
     fi
   done
   mkdir -p "$home" "$bin_dir"
-  # What an earlier run left when it was stopped too hard to clean up. Each
-  # name ends in the number of the process that made it. Leave its files
-  # alone while that process is visible. This does not lock the two renames
-  # below or see processes on another host that shares this home.
-  for left in "$home/.$package.new."* "$home/.$package.old."*; do
-    suffix=${left#"$home/.$package."}
-    pid=${suffix#*.}
-    case $pid in ''|0*|*[!0-9]*) continue ;; esac
-    managed "$left" || continue
-    if [ "$pid" = "$$" ] || kill -0 "$pid" 2>/dev/null || [ -e "/proc/$pid" ]; then continue; fi
-    rm -rf "$left" || say "warning: could not remove $left, which an earlier run left behind (rm's own words are above)"
-  done
   # Moved within $home, so each step is a rename: a broken download never
   # leaves half a package where the old one was. Between the two renames no
   # package is there, so `cleanup` puts the old one back if the script stops
@@ -424,6 +416,20 @@ main() {
   staged=''
   [ -z "$old" ] || rm -rf "$old" || say "warning: the new package is in place, but the old one could not be removed from $old (rm's own words are above)"
   old=''
+
+  # What an earlier run left when it was stopped too hard to clean up. Each
+  # name ends in the number of the process that made it. Leave its files
+  # alone while that process is visible. This cannot see other hosts.
+  # Wait for a successful swap. After a failed restore, an old folder
+  # may be the only copy left.
+  for left in "$home/.$package.new."* "$home/.$package.old."*; do
+    suffix=${left#"$home/.$package."}
+    pid=${suffix#*.}
+    case $pid in ''|0*|*[!0-9]*) continue ;; esac
+    managed "$left" || continue
+    if [ "$pid" = "$$" ] || kill -0 "$pid" 2>/dev/null || [ -e "/proc/$pid" ]; then continue; fi
+    rm -rf "$left" || say "warning: could not remove $left, which an earlier run left behind (rm's own words are above)"
+  done
 
   if [ -f "$home/$package/VERSION" ]; then
     say "installed $(head -n 1 "$home/$package/VERSION") in $home/$package"
