@@ -33,6 +33,28 @@ fn is_refused(outcome: Result<bool, String>, reason: &str) {
     }
 }
 
+/// `std`'s allocator and the backend count on a module that has one thread.
+#[test]
+fn a_target_with_threads_is_unknown() {
+    let is_refused = |more: &[&str], reason: String| {
+        let mut all = vec!["mir", "--crate-name", "app", "--output", "o"];
+        all.extend_from_slice(more);
+        all.push("main.rt");
+        let all: Vec<String> = all.into_iter().map(String::from).collect();
+        match Arguments::parse(&all) {
+            Err(message) => assert!(message.starts_with(&*reason), "{message}"),
+            Ok(_) => panic!("it has to be refused: {reason}"),
+        }
+    };
+    for target in ["wasm32-wasip1-threads", "wasm32-wasi-threads", "wasm64-unknown-unknown"] {
+        is_refused(&["--target", target], format!("error: unknown target `{target}`"));
+    }
+    for option in ["--target-feature", "--shared-memory"] {
+        let line = ["--target", "wasm32-unknown-unknown", option, "+atomics"];
+        is_refused(&line, format!("error: unknown option `{option}`"));
+    }
+}
+
 #[test]
 fn the_steps_that_write_x86_code_refuse_it() {
     let reason = "writes x86-64 code, so it takes no `--target wasm32-unknown-unknown`";
