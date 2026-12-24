@@ -7,7 +7,7 @@
 //! same at the place of the reader. Results that nothing reads are dropped, if the instruction does nothing else.
 
 use ids::Label;
-use mid::{Func, Inst, Reg, Term};
+use mid::{Func, Inst, Operand, Reg};
 use mid_flow::graph::Graph;
 use mid_flow::live::Live;
 use mid_func::regs::{self, Regs};
@@ -44,20 +44,26 @@ pub fn end_row(f: &Func, block: Label) -> u32 {
 }
 
 /// The registers whose values an instruction needs on the stack. One that it needs twice is there twice.
-fn inputs(f: &Func, callees: &[Callee], inst: &Inst, out: &mut Regs) {
+fn inputs(f: &Func, inst: &Inst, out: &mut Regs) {
     // The value is known, so that nothing has to be read.
     if let Inst::AssumeIs { .. } = inst {
         out.len = 0;
         return;
     }
     regs::reads(f, inst, out);
-    if let Inst::Call { callee, .. } = inst
+}
+
+/// The descriptor of a call through one, which the call needs once more than `inputs` says: it is the last argument,
+/// and it holds the code. The lists of registers have no room for it beside the most arguments.
+fn descriptor(f: &Func, callees: &[Callee], inst: &Inst) -> Option<Reg> {
+    if let Inst::Call { callee, args, .. } = *inst
         && let Target::Descriptor = callees[callee.id as usize].target
-        && out.len > 0
+        && args.len > 0
+        && let Operand::Reg { reg } = f.operands[(args.first + args.len - 1) as usize]
     {
-        // The descriptor is an argument, and holds the code.
-        out.regs[out.len] = out.regs[out.len - 1];
-        out.len += 1;
+        Some(reg)
+    } else {
+        None
     }
 }
 
@@ -133,11 +139,10 @@ impl Folds {
         let term = &f.blocks[block.id as usize].term;
         let end = end_row(f, block);
         regs::term_reads(f, term, regs);
-        let times: u32 = if let Term::Switch { .. } = term { 2 } else { 1 };
         for at in 0..regs.len {
             let reg = regs.regs[at];
             let old = state(later, reg);
-            later[reg.id as usize] = Later { reads: old.reads + times, reader: end, ..old };
+            later[reg.id as usize] = Later { reads: old.reads + 1, reader: end, ..old };
         }
 
         // The next row that changes memory.
@@ -154,7 +159,7 @@ impl Folds {
                     self.dropped[row as usize] = true;
                     continue;
                 }
-                inputs(f, callees, inst, regs);
+                inputs(f, inst, regs);
                 if result.reads == 1 && result.reader != NONE {
                     let root = self.root[result.reader as usize];
                     let mut stays = !matches!(inst, Inst::Load { .. }) || change >= root;
@@ -179,12 +184,17 @@ impl Folds {
                 if regs::writes_memory(inst) {
                     change = row;
                 }
-                inputs(f, callees, inst, regs);
+                inputs(f, inst, regs);
             }
-            for at in 0..regs.len {
-                let reg = regs.regs[at];
+            let read = |later: &mut Vec<Later>, reg: Reg| {
                 let old = state(later, reg);
                 later[reg.id as usize] = Later { reads: old.reads + 1, reader: row, ..old };
+            };
+            for at in 0..regs.len {
+                read(later, regs.regs[at]);
+            }
+            if let Some(reg) = descriptor(f, callees, inst) {
+                read(later, reg);
             }
         }
     }

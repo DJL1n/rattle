@@ -80,7 +80,8 @@ function reports() {
     exports.stops(4);
     check("the page can empty the report", report(exports), "a warning");
 
-    check("endless recursion", ends(() => start().stops(5)), "stops");
+    check("endless recursion", ends(() => start().stops(6)), "stops");
+    check("a wait that nothing ends", ends(() => start().stops(5)), "stops");
 }
 
 // The memory has its greatest size, so that the last address is 2^32 - 1.

@@ -114,6 +114,197 @@ pub fn saturating(seed: u64) -> u64 {
     sum
 }
 
+/// A `match` is written as a table when its keys are close together, and else as a comparison for each key.
+pub fn switches(seed: u64) -> u64 {
+    let (mut state, mut sum) = (seed, 0);
+    for _ in 0..500 {
+        let a = edge(&mut state);
+        let few = next(&mut state) as u32 >> 29;
+        for number in [a, few as u64, few as u64 + 0xffff_fffe] {
+            dense(&mut sum, number);
+            sparse(&mut sum, number);
+            above_32_bits(&mut sum, number);
+        }
+        // The upper 32 bits of these are clear, so that no key above them can be theirs.
+        for number in [a as u32, few] {
+            dense(&mut sum, number as u64);
+            sparse(&mut sum, number as u64);
+            above_32_bits(&mut sum, number as u64);
+            without_otherwise(&mut sum, number as u64 % 8);
+        }
+        negative(&mut sum, a as i64);
+        negative(&mut sum, -(few as i64));
+        negative_half(&mut sum, a as i32);
+        negative_half(&mut sum, few as i32 - 5);
+        negative_byte(&mut sum, a as i8);
+        negative_byte(&mut sum, few as i8 - 5);
+    }
+    sum
+}
+
+/// A call, so that a `match` stays one and doesn't become a table of numbers.
+#[inline(never)]
+fn note(sum: &mut u64, number: u64) {
+    mix(sum, number);
+}
+
+#[inline(always)]
+fn dense(sum: &mut u64, number: u64) {
+    match number {
+        1 => note(sum, 11),
+        2 => {
+            note(sum, number);
+            note(sum, 12)
+        }
+        3 => note(sum, 13),
+        5 => {
+            note(sum, number);
+            note(sum, 14)
+        }
+        6 => note(sum, 15),
+        _ => note(sum, number),
+    }
+}
+
+#[inline(always)]
+fn sparse(sum: &mut u64, number: u64) {
+    match number {
+        0 => note(sum, 21),
+        5 => {
+            note(sum, number);
+            note(sum, 22)
+        }
+        1000 => note(sum, 23),
+        0xffff_ffff => {
+            note(sum, number);
+            note(sum, 24)
+        }
+        0x7_0000_0005 => note(sum, 25),
+        u64::MAX => {
+            note(sum, number);
+            note(sum, 26)
+        }
+        _ => note(sum, number),
+    }
+}
+
+#[inline(always)]
+fn above_32_bits(sum: &mut u64, number: u64) {
+    match number {
+        0x1_0000_0000 => note(sum, 31),
+        0x1_0000_0001 => {
+            note(sum, number);
+            note(sum, 32)
+        }
+        0x1_0000_0002 => note(sum, 33),
+        0x1_0000_0003 => {
+            note(sum, number);
+            note(sum, 34)
+        }
+        0x1_0000_0004 => note(sum, 35),
+        0x1_0000_0006 => {
+            note(sum, number);
+            note(sum, 36)
+        }
+        _ => note(sum, number),
+    }
+}
+
+#[inline(always)]
+fn without_otherwise(sum: &mut u64, number: u64) {
+    match number {
+        0 => note(sum, 41),
+        1 => {
+            note(sum, number);
+            note(sum, 42)
+        }
+        2 => note(sum, 43),
+        3 => {
+            note(sum, number);
+            note(sum, 44)
+        }
+        4 => note(sum, 45),
+        5 => {
+            note(sum, number);
+            note(sum, 46)
+        }
+        6 => note(sum, 47),
+        7 => {
+            note(sum, number);
+            note(sum, 48)
+        }
+        0x1_0000_0000 => note(sum, 49),
+        // SAFETY: the caller gives a remainder by 8.
+        _ => unsafe { std::hint::unreachable_unchecked() },
+    }
+}
+
+#[inline(always)]
+fn negative(sum: &mut u64, number: i64) {
+    match number {
+        -1 => note(sum, 51),
+        -2 => {
+            note(sum, number as u64);
+            note(sum, 52)
+        }
+        -3 => note(sum, 53),
+        -5 => {
+            note(sum, number as u64);
+            note(sum, 54)
+        }
+        -6 => note(sum, 55),
+        i64::MIN => {
+            note(sum, number as u64);
+            note(sum, 56)
+        }
+        _ => note(sum, number as u64),
+    }
+}
+
+#[inline(always)]
+fn negative_half(sum: &mut u64, number: i32) {
+    match number {
+        -1 => note(sum, 71),
+        -2 => {
+            note(sum, number as u64);
+            note(sum, 72)
+        }
+        -3 => note(sum, 73),
+        -5 => {
+            note(sum, number as u64);
+            note(sum, 74)
+        }
+        -6 => note(sum, 75),
+        i32::MIN => {
+            note(sum, number as u64);
+            note(sum, 76)
+        }
+        _ => note(sum, number as u64),
+    }
+}
+
+#[inline(always)]
+fn negative_byte(sum: &mut u64, number: i8) {
+    match number {
+        -1 => note(sum, 61),
+        -2 => {
+            note(sum, number as u64);
+            note(sum, 62)
+        }
+        -3 => note(sum, 63),
+        -5 => {
+            note(sum, number as u64);
+            note(sum, 64)
+        }
+        -6 => note(sum, 65),
+        i8::MIN => {
+            note(sum, number as u64);
+            note(sum, 66)
+        }
+        _ => note(sum, number as u64),
+    }
+}
+
 pub fn bits(seed: u64) -> u64 {
     let (mut state, mut sum) = (seed, 0);
     for _ in 0..500 {

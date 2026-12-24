@@ -17,6 +17,7 @@ const CASES: [(&str, fn(u64) -> u64); 18] = [
     ("comparisons", integers::comparisons),
     ("saturating", integers::saturating),
     ("bits", integers::bits),
+    ("switches", integers::switches),
     ("float to integer", numbers::to_integers),
     ("integer to float", numbers::from_integers),
     ("float math", numbers::math),
@@ -79,6 +80,12 @@ pub fn stops(how: u32) -> u32 {
         4 => {
             println!("nobody reads this");
             eprint!("a warning");
+            0
+        }
+        // Nothing wakes the only thread.
+        5 => {
+            std::thread::park();
+            std::thread::park();
             0
         }
         _ => deeper(how) as u32,
