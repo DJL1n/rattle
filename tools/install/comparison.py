@@ -98,7 +98,7 @@ def pair(repo, number, commit, api=gh):
     for run in sorted(candidates, key=lambda r: (r["created_at"], r["id"]), reverse=True):
         last = baseline(repo, run, api)
         if last:
-            return {"last": last, "new": {"run": new["id"], "commit": commit}}
+            return {"last": last, "new": {"run": new["id"], "commit": commit, "artifact": "rattle-" + commit}}
     raise ValueError("no earlier source build of a different commit on main still has its compiler")
 
 

@@ -96,7 +96,7 @@ class Selection(unittest.TestCase):
         self.manual = [run(1, OLD), run(14, OLD), run(10, NEW), run(8, OLD), run(7, OLD)]
         self.files[8] = [{"name": "compiler", "expired": False}]
         self.files[7] = [{"name": "rattle-" + OLD, "expired": True}]
-        self.assertEqual(self.choose(), {"new": {"run": 12, "commit": NEW},
+        self.assertEqual(self.choose(), {"new": {"run": 12, "commit": NEW, "artifact": "rattle-" + NEW},
                                          "last": {"run": 5, "commit": OLD, "artifact": 91, "sha256": DIGEST}})
 
     def test_an_earlier_manual_run_can_win_on_the_next_page(self):
