@@ -267,9 +267,9 @@ fn a_body_reads_the_request_and_shapes_the_answer() {
 
 fn sample_values() -> Vec<Value> {
     let numbers = [
-        0.0, 1.0, 23.0, 24.0, 255.0, 256.0, 65_535.0, 65_536.0, 4_294_967_295.0, 4_294_967_296.0, 9_007_199_254_740_992.0,
+        0.0, 1.0, 23.0, 24.0, 255.0, 256.0, 65_535.0, 65_536.0, 4_294_967_295.0, 4_294_967_296.0, 9_007_199_254_740_991.0,
         -1.0, -24.0, -25.0, -32.0, -33.0, -128.0, -129.0, -32_768.0, -32_769.0, -2_147_483_648.0, -2_147_483_649.0,
-        -9_007_199_254_740_992.0, 0.5, -1.5, 1e300, 5e-324, 9_007_199_254_740_994.0, f64::MAX,
+        -9_007_199_254_740_991.0, 9_007_199_254_740_992.0, -9_007_199_254_740_992.0, 0.5, -1.5, 1e300, 5e-324, 9_007_199_254_740_994.0, f64::MAX,
     ];
     let mut values: Vec<Value> = numbers.iter().map(|n| Value::Number(*n)).collect();
     values.extend([Value::Null, Value::Bool(true), Value::Bool(false)]);
@@ -346,10 +346,10 @@ fn binary_formats_write_the_bytes_of_their_specifications() {
         (Format::Cbor, "f90001", 5.960464477539063e-8),
         (Format::Cbor, "f9c400", -4.0),
         (Format::Cbor, "fa47c35000", 100_000.0),
-        (Format::Cbor, "1b0020000000000000", 9_007_199_254_740_992.0),
-        (Format::Cbor, "3b001fffffffffffff", -9_007_199_254_740_992.0),
+        (Format::Cbor, "1b001fffffffffffff", 9_007_199_254_740_991.0),
+        (Format::Cbor, "3b001ffffffffffffe", -9_007_199_254_740_991.0),
         (Format::MessagePack, "ca3fc00000", 1.5),
-        (Format::MessagePack, "d3ffe0000000000000", -9_007_199_254_740_992.0),
+        (Format::MessagePack, "d3ffe0000000000001", -9_007_199_254_740_991.0),
         (Format::MessagePack, "cd0001", 1.0),
     ];
     for (format, bytes, number) in read {
@@ -414,8 +414,8 @@ fn decoders_refuse_what_is_not_one_value() {
         (Format::Cbor, "1c", "a reserved head"),
         (Format::Cbor, "a10101", "a map key that is not text"),
         (Format::Cbor, "a2616101616102", "a key twice in one map"),
-        (Format::Cbor, "1b0020000000000001", "an integer beyond 2^53"),
-        (Format::Cbor, "3b0020000000000000", "an integer beyond 2^53"),
+        (Format::Cbor, "1b0020000000000000", "an integer beyond 2^53 - 1"),
+        (Format::Cbor, "3b001fffffffffffff", "an integer beyond 2^53 - 1"),
         (Format::Cbor, "62c328", "a string that is not UTF-8"),
         (Format::MessagePack, "", "truncated"),
         (Format::MessagePack, "c0c0", "bytes after the value"),
@@ -427,8 +427,8 @@ fn decoders_refuse_what_is_not_one_value() {
         (Format::MessagePack, "c1", "ext or a byte MessagePack does not use"),
         (Format::MessagePack, "810101", "a map key that is not a string"),
         (Format::MessagePack, "82a16101a16102", "a key twice in one map"),
-        (Format::MessagePack, "cf0020000000000001", "an integer beyond 2^53"),
-        (Format::MessagePack, "d3ffdfffffffffffff", "an integer beyond 2^53"),
+        (Format::MessagePack, "cf0020000000000000", "an integer beyond 2^53 - 1"),
+        (Format::MessagePack, "d3ffe0000000000000", "an integer beyond 2^53 - 1"),
         (Format::MessagePack, "a2c328", "a string that is not UTF-8"),
     ];
     for (format, bytes, why) in refused {
@@ -455,7 +455,7 @@ fn wire_types_refuse_values_of_another_shape() {
     assert!(u8::from_value(&n(256.0)).is_err());
     assert!(u32::from_value(&n(-1.0)).is_err());
     assert!(i32::from_value(&n(1.5)).is_err());
-    assert_eq!(i64::from_value(&n(-9_007_199_254_740_992.0)), Ok(-9_007_199_254_740_992));
+    assert_eq!(i64::from_value(&n(-9_007_199_254_740_992.0)), Err(Mismatch("a whole number beyond 2^53 - 1, which a JSON number may round")));
     assert!(u64::from_value(&n(9_007_199_254_740_994.0)).is_err());
     assert!(String::from_value(&n(1.0)).is_err());
     assert_eq!(Option::<u8>::from_value(&Value::Null), Ok(None));
