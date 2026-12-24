@@ -423,6 +423,12 @@ CONTROLS = [
     # A fork's commit writes the cache that every branch reads.
     ("scripts/prove_crates.py", "if ref == MAIN and not git(", "if False and not git(",
      "test_prove_crates.Plan", "test_a_forks_commit_never_runs_on_main"),
+    # A file that a fork's pull request made is taken for the commit's compiler.
+    ("scripts/source_build.py", "if not own or run", "if run",
+     "test_source_build.Find", "test_a_run_that_does_not_count_is_passed_over"),
+    # The compiler that was found is built over by the last one's.
+    ("workflows/last-compiler.yml", "        if: steps.source.outputs.run == ''\n", "",
+     "test_source_build.Workflow", "test_the_cache_and_the_build_are_only_for_a_commit_without_one"),
 ]
 
 

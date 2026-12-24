@@ -6,8 +6,9 @@
 #
 # A crate is named by its folder in rattle/. A comma starts another machine; the
 # crates of one machine are proved one after another and share what they have in
-# common. The compiler that checks them is built from the same commit's sources
-# (last-compiler.yml).
+# common. The compiler that checks them is of the same commit (last-compiler.yml). If
+# the last one can't build it, let bootstrap.yml build it from source first, and
+# start this when that run has passed.
 #
 # The last job lists every crate that was asked for as passed, failed or NOT RUN,
 # with the commit, and is red unless all passed. It proves the crate itself, given
@@ -63,6 +64,7 @@ jobs:
     needs: plan
     uses: ./.github/workflows/last-compiler.yml
     permissions:
+      actions: read
       contents: read
     with:
       commit: ${{ inputs.commit }}

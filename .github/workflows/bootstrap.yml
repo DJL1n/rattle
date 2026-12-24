@@ -64,6 +64,7 @@ jobs:
     if: inputs.from == 'last' || (github.event_name == 'push' && github.repository == 'openrattleorg/rattle')
     uses: ./.github/workflows/last-compiler.yml
     permissions:
+      actions: read
       contents: read
     with:
       commit: ${{ github.sha }}
