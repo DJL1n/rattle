@@ -339,7 +339,8 @@ main() {
   done < "$work/names"
 
   mkdir "$work/unpacked"
-  tar -xzf "$work/$archive" -C "$work/unpacked"
+  # Not `tar -C`: GNU tar reads a backslash in that folder's name as an escape.
+  (CDPATH='' cd -- "$work/unpacked" && tar -xzf -) < "$work/$archive"
   # The same again on what came out, however this tar lists a link: files and
   # folders only, and each file under one name.
   odd=$(find "$work/unpacked" ! -type f ! -type d && find "$work/unpacked" -type f -links +1) ||

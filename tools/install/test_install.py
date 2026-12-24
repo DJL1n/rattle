@@ -760,7 +760,7 @@ class InstallTest(unittest.TestCase):
                            ("hard link", 'ln "$into/%s/rattle" "$into/%s/std/twin"' % (PACKAGE, PACKAGE))):
             with self.subTest(kind=kind):
                 fake = self.fake_bin / "tar"
-                fake.write_text('#!/bin/sh\n"%s" "$@" || exit\ncase $1 in -xzf) into=$4; %s ;; esac\n' % (real, make))
+                fake.write_text('#!/bin/sh\n"%s" "$@" || exit\ncase $1 in -xzf) into=$(pwd); %s ;; esac\n' % (real, make))
                 fake.chmod(0o755)
                 self.assert_refused(self.run_script(), "unpacked into something other than files and folders")
 
