@@ -5,9 +5,9 @@
 ghost { from Rattle.syntax.specs.Input use size };
 ghost {
   from Rattle.syntax.specs.Internal.Productions use
-    after_primary, after_primary_up_to, binary, binary_end, borrow, cast_end, condition, expression,
-    expression_list, expressions_up_to, member, method_arguments, no_suffix, operator,
-    operators_up_to, optional_operand, range, range_end, suffix, unary
+    after_primary, after_primary_up_to, at_infix_only, binary, binary_end, borrow, cast_end,
+    condition, expression, expression_list, expressions_up_to, member, method_arguments, no_suffix,
+    operator, operators_up_to, optional_operand, range, range_end, suffix, unary
 };
 ghost {
   from Rattle.syntax.specs.Internal.State use
