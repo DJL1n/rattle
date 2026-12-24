@@ -358,10 +358,25 @@ CONTROLS = [
     # A run that only waits for a Mac lets the next one in, and the sweep then cancels that one.
     (S, 'over = over_share(going, now, limits)', 'over = over_share(tests, now, limits)',
      "test_ci_slots", "test_the_sweep_leaves_a_run_with_machines_while_no_contributor_waits"),
-    # A run that has only a Mac to wait for keeps a slot while GitHub has no Mac.
-    (S, 'return bool(left) and all(', 'return False and all(',
-     "test_ci_slots", ("test_runs_that_only_wait_for_a_mac_take_no_slot",
+    # A run with only a Mac job left keeps a slot as soon as the Mac starts, though it uses none of our machines.
+    (S, 'left = [j for j in jobs if j.get("status") != "completed"]\n    return bool(left) and all(',
+     'left = [j for j in jobs if j.get("status") != "completed"]\n'
+     '    return bool(left) and all(j.get("status") == "queued" for j in left) and all(',
+     "test_ci_slots", ("test_a_run_with_only_mac_jobs_left_takes_no_slot",
+                       "test_the_pump_fills_the_slot_of_a_run_with_only_a_mac_left",
                        "test_the_sweep_leaves_a_run_with_machines_while_no_contributor_waits")),
+    # One Mac job gives a run its slot back while its Linux jobs still hold machines.
+    (S, 'return bool(left) and all(', 'return bool(left) and any(',
+     "test_ci_slots", ("test_a_mac_job_beside_a_linux_job_takes_a_slot",
+                       "test_the_pump_fills_the_slot_of_a_run_with_only_a_mac_left")),
+    # A run whose jobs GitHub does not tell passes for one that takes no slot.
+    (S, 'return bool(left) and all(', 'return all(',
+     "test_ci_slots", ("test_a_run_whose_jobs_cannot_be_read_takes_a_slot",
+                       "test_a_mac_job_beside_a_linux_job_takes_a_slot",
+                       "test_the_pump_fills_the_slot_of_a_run_with_only_a_mac_left")),
+    # The admit step counts by a rule of its own.
+    (S, 'in_the_way(runs["workflow_runs"], jobs_of), limits)', 'runs["workflow_runs"], limits)',
+     "test_ci_slots", "test_a_run_with_only_mac_jobs_left_takes_no_slot"),
     # A cancelled job beside a failed one makes the pump start failed tests again, for ever.
     (S, 'return "no-machine" if cancelled and not failed else "real"', 'return "no-machine" if cancelled else "real"',
      "test_ci_slots", "test_a_run_that_waits_is_told_from_one_that_failed"),
