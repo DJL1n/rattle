@@ -123,6 +123,27 @@ class Roots(unittest.TestCase):
                 got = Small(kernel=(SAFE,)).add("crates/tools", doc, files).verdicts()
                 self.assertEqual(got["crates/tools"], "UNOWNED" if odd else "safe")
 
+    def test_a_build_script_counts(self):
+        for said, script, verdict in ((None, "build.rs", "UNOWNED"), (True, "build.rs", "UNOWNED"),
+                                      ("tools/make.rs", "tools/make.rs", "UNOWNED"),
+                                      (["a.rs", "tools/make.rs"], "tools/make.rs", "UNOWNED"),
+                                      (False, "build.rs", "safe"), ("a.rs", "build.rs", "safe")):
+            for text in (OPEN, SAFE):
+                with self.subTest(build=said, script=script, text=text):
+                    doc = manifest("store")
+                    if said is not None:
+                        doc["package"]["build"] = said
+                    files = {"src/lib.rs": SAFE, "a.rs": SAFE, script: text}
+                    got = Small(kernel=(SAFE, "store")).add("crates/store", doc, files).verdicts()
+                    self.assertEqual(got["crates/store"], verdict if text == OPEN else "safe")
+
+    def test_a_build_script_that_is_not_in_the_tree_is_not_called_safe(self):
+        for said in (True, "made.rs"):
+            doc = manifest("store")
+            doc["package"]["build"] = said
+            got = Small(kernel=(SAFE, "store")).add("crates/store", doc, {"src/lib.rs": SAFE}).verdicts()
+            self.assertEqual(got["crates/store"], "UNOWNED", said)
+
     def test_a_root_in_another_folder_needs_an_owner_too(self):
         small = Small(open=(OPEN,)).add("crates/kernel", manifest("kernel", lib={"path": "../open/src/lib.rs"}), {})
         self.assertEqual(small.verdicts()["crates/kernel"], "UNOWNED")

@@ -14,8 +14,8 @@ lists the crate roots that may hold unsafe code and asks for no owner, and
 three of the six had none until #1541. So:
 
     A package that is built into a program together with an owned package
-    has an owner for each of its files, unless its library and each of its
-    programs forbid unsafe code.
+    has an owner for each of its files, unless its library, each of its
+    programs and its build script forbid unsafe code.
 
 Two packages are built into one program when one depends on the other, or a
 third one on both. The dependencies are the `path` ones of a Cargo.toml, a
@@ -127,12 +127,24 @@ def moved(doc):
     return [name for table in tables for name, said in table.items() if isinstance(said, dict) and "path" in said]
 
 
+def build_scripts(folder, doc, files):
+    """The files that Cargo runs before it compiles a package: `build.rs`, unless `build` says otherwise."""
+    said = doc.get("package", {}).get("build")
+    if isinstance(said, str):
+        said = [said]
+    if isinstance(said, list):
+        return {joined(folder, path) for path in said if isinstance(path, str)}
+    usual = joined(folder, "build.rs")
+    return {usual} if said is True or (said is None and usual in files) else set()
+
+
 def roots(folder, doc, files, programs):
-    """The files that a package's library and its programs begin with."""
+    """The files that a package's library, its programs and its build script begin with."""
     here = folder + "/" if folder else ""
     usual = {here + "src/lib.rs", here + "src/main.rs"} & files
     usual |= {f for f in programs if f.startswith(here) and PROGRAM.fullmatch(f[len(here):])}
-    return sorted(usual | {joined(folder, t["path"]) for t in (doc.get("lib", {}), *doc.get("bin", [])) if "path" in t})
+    return sorted(usual | build_scripts(folder, doc, files)
+                  | {joined(folder, t["path"]) for t in (doc.get("lib", {}), *doc.get("bin", [])) if "path" in t})
 
 
 def files_by_package(files, folders):
