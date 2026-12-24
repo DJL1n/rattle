@@ -83,6 +83,10 @@ class Tree(unittest.TestCase):
         for folder in {it.split(":")[0] for it in seen} | set(libraries):
             self.assertTrue(K.counts(f"rattle/{folder}/src/lib.rt"), folder)
 
+    def test_a_workflow_reads_both_names(self):
+        said = subprocess.run([sys.executable, "-B", K.__file__], check=True, capture_output=True, text=True).stdout
+        self.assertRegex(said, r"^key=compiler-Linux-([0-9a-f]{64})\ntrial=trial-compiler-\1\n$")
+
 
 class Workflows(unittest.TestCase):
     def test_a_push_starts_the_build_for_exactly_the_sources(self):
@@ -119,10 +123,6 @@ class Workflows(unittest.TestCase):
                                         path.read_text()))}
         self.assertEqual(names, {"bootstrap.yml": "key", "prove-crates.yml": "trial"})
         self.assertFalse(K.TRIAL.startswith(K.PREFIX))
-
-    def test_a_workflow_reads_both_names(self):
-        said = subprocess.run([sys.executable, "-B", K.__file__], check=True, capture_output=True, text=True).stdout
-        self.assertRegex(said, r"^key=compiler-Linux-([0-9a-f]{64})\ntrial=trial-compiler-\1\n$")
 
 
 if __name__ == "__main__":
