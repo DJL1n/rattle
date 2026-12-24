@@ -107,22 +107,12 @@ fn bad_paths_do_not_match_and_parameters_decode_once() {
             anchor: Some("step?x=%2f".into()),
         })
     );
-}
-
-#[test]
-fn a_decoded_control_is_not_text() {
+    // Controls are refused even when escaped, in paths and fragments.
     for raw in ["%00", "%0A", "%0D%0A", "%1f", "%7f", "a%0Ab"] {
         assert_eq!(path_text(raw), None, "{raw:?}");
     }
     assert_eq!(path_text("a%20b"), Some("a b".into()));
-    // The query and the fragment decode the same way.
     for value in ["%00", "%0A", "%0D%0A", "%7F"] {
-        let query = format!("/search?q={value}");
-        assert_eq!(
-            Location::<Page>::try_parse(&query),
-            Err(ParamError::Query("q".into())),
-            "{query:?}"
-        );
         let fragment = format!("/search#{value}");
         assert_eq!(
             Location::<Page>::try_parse(&fragment),
@@ -199,6 +189,15 @@ fn bad_query_values_report_the_field() {
         Location::<Page>::try_parse("/search?q=ok#%ff"),
         Err(ParamError::Fragment)
     );
+    // Controls are refused in a decoded query value, and the field is named.
+    for value in ["%00", "%0A", "%0D%0A", "%7F"] {
+        let url = format!("/search?q={value}");
+        assert_eq!(
+            Location::<Page>::try_parse(&url),
+            Err(ParamError::Query("q".into())),
+            "{url:?}"
+        );
+    }
     // Only routes that read the fields validate them.
     assert_eq!(
         Location::<Page>::try_parse("/unknown?page=abc#%ff"),
