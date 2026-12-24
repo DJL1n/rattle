@@ -294,7 +294,8 @@ fn reads_the_ellipsis_that_ends_a_variadic_import() {
 fn names_the_foreign_forms_that_it_lacks() {
     let ellipsis = Error::Unsupported(Feature::Ellipsis);
     check_error("extern \"C\" { fn f(a: u8, rest: ...); }", ellipsis);
-    check_error("extern \"C\" { fn f(a: u8, .. .); }", ellipsis);
+    // Dots that don't touch are a pattern and one dot too many.
+    check_error("extern \"C\" { fn f(a: u8, .. .); }", Error::Expected(TokenKind::CloseParen));
 
     check_error("impl A fn f() {}", Error::Expected(TokenKind::OpenBrace));
 }
