@@ -152,7 +152,7 @@ jobs:
           { echo; echo "rattle/tests/unproved: $(tail -n 1 unproved.txt)."; } >> "$GITHUB_STEP_SUMMARY"
       # The program that writes a module reads what the compiler wrote, so both have to be of the same sources.
       - name: Run the WebAssembly cases
-        if: ${{ !cancelled() && steps.compiler_state.outcome == 'success' && steps.compiler_state.outputs.cold != 'true' }}
+        if: ${{ !cancelled() && steps.compiler.outcome == 'success' }}
         env:
           EXACT: ${{ steps.compiler.outputs.cache-hit }}
         run: |
