@@ -127,7 +127,7 @@ impl Given {
             && tokens.is(first, TokenKind::Identifier)
             && tokens.is(first + 1, TokenKind::Eq);
         let (name, first) = if is_named {
-            (tokens.spelling(first), tokens.at(first + 2))
+            (syntax::unraw(tokens.spelling(first)), tokens.at(first + 2))
         } else {
             ("", value.first)
         };

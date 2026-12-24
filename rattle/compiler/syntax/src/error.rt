@@ -3,6 +3,7 @@
 
 //! Syntax errors.
 
+use crate::scan;
 use crate::token::TokenKind;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,6 +49,8 @@ pub enum Feature {
     Keyword,
     /// `r#` before a word that can't be a raw name: `_`, `crate`, `self`, `Self` or `super`.
     RawName,
+    /// A lifetime such as `'r#a`, which only a `.rs` file may have.
+    RawLifetime,
 }
 
 impl Error {
@@ -84,6 +87,7 @@ impl Error {
 
             (_, DotDot) if rest.starts_with(b"...") => Feature::Ellipsis,
             (_, Dot) if touches && before.ends_with(b"..") => Feature::Ellipsis,
+            (_, TokenKind::Pound) if touches && is_raw_lifetime(before, rest) => Feature::RawLifetime,
             (_, TokenKind::Pound) if before.ends_with(b"r") => Feature::RawName,
 
             _ => return self,
@@ -99,4 +103,12 @@ impl Error {
                 | Error::ExpectedType
         )
     }
+}
+
+/// Whether the `'r` that one text ends with and the `#a` that the other starts with are a raw lifetime.
+fn is_raw_lifetime(before: &[u8], rest: &[u8]) -> bool {
+    let word = rest.get(1..).unwrap_or(&[]);
+    before.ends_with(b"'r")
+        && scan::is_word(scan::byte_at(word, 0))
+        && scan::may_be_raw(scan::token(word).0)
 }

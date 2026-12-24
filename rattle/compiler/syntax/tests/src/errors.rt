@@ -44,4 +44,9 @@ fn block_comments_nest() {
 #[test]
 fn unsupported_features() {
     check("{ yield }", "yield", Error::Unsupported(Feature::Keyword));
+    check("{ let r#self = 1; }", "#", Error::Unsupported(Feature::RawName));
+    for text in ["{ 'r#a: loop {} }", "{ let a: &'r#a u8 = b; }", "{ let a: &'r#type u8 = b; }"] {
+        check(text, "#", Error::Unsupported(Feature::RawLifetime));
+    }
+    check("{ let a: &'r#self u8 = b; }", "#", Error::Unsupported(Feature::RawName));
 }

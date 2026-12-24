@@ -1,0 +1,32 @@
+# Copyright 2026 Open Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+
+files:
+  - {"path": "rattle/compiler/cli/src/messages/compile.rt", "change": "edited", "why": "syntax: name the real reason for more items in a body and for other scripts (anthropics/rattle#331)"}
+  - {"path": "rattle/compiler/syntax/specs/Grammar/Items.antt", "change": "edited", "why": "syntax: name the real reason for more items in a body and for other scripts (anthropics/rattle#331)"}
+  - {"path": "rattle/compiler/syntax/specs/Internal/Tests.antt", "change": "edited", "why": "syntax: name the real reason for more items in a body and for other scripts (anthropics/rattle#331)"}
+  - {"path": "rattle/compiler/syntax/src/error.rt", "change": "edited", "why": "syntax: name the real reason for more items in a body and for other scripts (anthropics/rattle#331)"}
+  - {"path": "rattle/compiler/syntax/src/parser/items.rt", "change": "edited", "why": "syntax: name the real reason for more items in a body and for other scripts (anthropics/rattle#331)"}
+  - {"path": "rattle/compiler/syntax/src/view/blocks.rt", "change": "edited", "why": "syntax: name the real reason for more items in a body and for other scripts (anthropics/rattle#331)"}
+  - {"path": "rattle/compiler/syntax/tests/src/errors.rt", "change": "edited", "why": "syntax: name the real reason for more items in a body and for other scripts (anthropics/rattle#331)"}
+  - {"path": "rattle/compiler/syntax/tests/src/items.rt", "change": "edited", "why": "syntax: name the real reason for more items in a body and for other scripts (anthropics/rattle#331)"}
+  - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "syntax: name the real reason for more items in a body and for other scripts (anthropics/rattle#331)"}
+  - {"path": "rattle/third_party/rust/compiler/syntax/specs/Grammar/Expressions.antt", "change": "edited", "why": "syntax: name the real reason for more items in a body and for other scripts (anthropics/rattle#331)"}
+  - {"path": "rattle/compiler/cli/src/messages/compile.rt", "change": "edited", "why": "syntax: a plain name after `r#` and a raw lifetime read as the name itself, by one rule"}
+  - {"path": "rattle/compiler/syntax/expand/src/built_in/format.rt", "change": "edited", "why": "syntax: a plain name after `r#` and a raw lifetime read as the name itself, by one rule"}
+  - {"path": "rattle/compiler/syntax/expand/src/rs_text.rt", "change": "edited", "why": "syntax: a plain name after `r#` and a raw lifetime read as the name itself, by one rule"}
+  - {"path": "rattle/compiler/syntax/expand/src/writers.rt", "change": "edited", "why": "syntax: a plain name after `r#` and a raw lifetime read as the name itself, by one rule"}
+  - {"path": "rattle/compiler/syntax/expand/tests/src/eased_words.rt", "change": "edited", "why": "syntax: a plain name after `r#` and a raw lifetime read as the name itself, by one rule"}
+  - {"path": "rattle/compiler/syntax/proofs/Answers/Scan.antt", "change": "edited", "why": "syntax: a plain name after `r#` and a raw lifetime read as the name itself, by one rule"}
+  - {"path": "rattle/compiler/syntax/src/error.rt", "change": "edited", "why": "syntax: a plain name after `r#` and a raw lifetime read as the name itself, by one rule"}
+  - {"path": "rattle/compiler/syntax/src/lib.rt", "change": "edited", "why": "syntax: a plain name after `r#` and a raw lifetime read as the name itself, by one rule"}
+  - {"path": "rattle/compiler/syntax/src/scan.rt", "change": "edited", "why": "syntax: a plain name after `r#` and a raw lifetime read as the name itself, by one rule"}
+  - {"path": "rattle/compiler/syntax/src/view.rt", "change": "edited", "why": "syntax: a plain name after `r#` and a raw lifetime read as the name itself, by one rule"}
+  - {"path": "rattle/compiler/syntax/tests/src/errors.rt", "change": "edited", "why": "syntax: a plain name after `r#` and a raw lifetime read as the name itself, by one rule"}
+  - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "syntax: a plain name after `r#` and a raw lifetime read as the name itself, by one rule"}
+  - {"path": "rattle/tests/dialect/README.md", "change": "edited", "why": "syntax: a plain name after `r#` and a raw lifetime read as the name itself, by one rule"}
+  - {"path": "rattle/tests/language/lexical/raw_files/src/main.rt", "change": "edited", "why": "syntax: a plain name after `r#` and a raw lifetime read as the name itself, by one rule"}
+  - {"path": "rattle/tests/language/lexical/raw_names/main.rt", "change": "edited", "why": "syntax: a plain name after `r#` and a raw lifetime read as the name itself, by one rule"}
+  - {"path": "rattle/tests/language/lexical/raw_names/main.stdout", "change": "edited", "why": "syntax: a plain name after `r#` and a raw lifetime read as the name itself, by one rule"}
+  - {"path": "rattle/third_party/rust/compiler/syntax/expand/src/built_in/template.rt", "change": "edited", "why": "syntax: a plain name after `r#` and a raw lifetime read as the name itself, by one rule"}
+  - {"path": "rattle/third_party/rust/compiler/syntax/specs/Tokens.antt", "change": "edited", "why": "syntax: a plain name after `r#` and a raw lifetime read as the name itself, by one rule"}

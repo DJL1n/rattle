@@ -200,6 +200,8 @@ fn syntax_error(error: syntax::Error) -> String {
         Error::Unsupported(Feature::Keyword) => "this keyword isn't supported yet",
         Error::Unsupported(Feature::RawName) =>
             "`r#` can't come before `_`, `crate`, `self`, `Self` or `super`",
+        Error::Unsupported(Feature::RawLifetime) =>
+            "a lifetime can't have `r#` in a `.rt` file; write `'a` for `'r#a`",
     })
 }
 

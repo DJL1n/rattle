@@ -488,7 +488,7 @@ pub(crate) fn declared_files(items: Input<'_>) -> Vec<(String, bool)> {
         for (_, token) in list {
             let word = token.spelling();
             if latest.0 == "mod" && word == ";" {
-                files.push((String::from(latest.1), is_marked));
+                files.push((String::from(syntax::unraw(latest.1)), is_marked));
             }
             is_marked = word == "macro_use" || (is_marked && word != ";");
             latest = (latest.1, word);

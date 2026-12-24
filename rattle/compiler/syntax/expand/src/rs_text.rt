@@ -4,16 +4,17 @@
 //! How a `.rs` file is read. It can't hold a contract, so two rules that protect contracts are eased.
 
 use crate::docs;
-use syntax::{Input, Token, TokenBuf, TokenKind};
+use syntax::{Input, Origin, Token, TokenBuf, TokenKind};
 
 /// The same text, in which each `ensures`, `gen`, `ghost` and `requires` is a token that counts as a name.
-/// A name has one spelling, so `r#gen` becomes `gen` and two spaces. It is `None` if the text has none of
-/// them and no invisible character, and so is read as a `.rt` file's is.
+/// A name has one spelling, so `r#gen` becomes `gen` and two spaces, and so does `'r#a` become `'a`. It is
+/// `None` if the text has none of them and no invisible character, and so is read as a `.rt` file's is.
 pub fn rs_tokens(text: &str) -> Option<TokenBuf> {
     let may_change = has_around(text, "ens", 'u', "res")
         || has_around(text, "g", 'h', "ost")
         || has_around(text, "re", 'q', "uires")
         || has_gen(text)
+        || has_around(text, "'r", '#', "")
         || syntax::find_forbidden(text.as_bytes()).is_some();
     if !may_change {
         return None;
@@ -28,23 +29,18 @@ pub fn rs_tokens(text: &str) -> Option<TokenBuf> {
             break;
         }
 
-        // A word just before a quote or a `#` would be a prefix, and no name.
-        let end = start.saturating_add(len);
-        let spelling = text.get(start..end).unwrap_or("");
-        let is_raw = spelling == "r#gen";
-        let is_name = kind.is_name_in_rs(spelling)
-            && !matches!(byte_at(text.as_bytes(), end), b'"' | b'#' | b'\'');
-        if (is_raw || is_name)
-            && let Some(word) = Token::after(text, start.saturating_add(2 * is_raw as usize)).1
-        {
+        let mut end = start.saturating_add(len);
+        if let Some((token, len)) = eased(text, start, kind, len) {
             // No token looks past its stretch of source, so one that ended in `1.` would end in a float.
             let cut = position.saturating_sub((previous == TokenKind::Dot) as usize);
             append(text, copied, cut, &mut out);
             append(text, cut, start, &mut out);
-            out.push(&word.into_name());
-            if is_raw {
+            out.push(&token);
+            if len > token.spelling().len() {
+                // In place of the `r#`.
                 out.append(Input::source("  "));
             }
+            end = start.saturating_add(len);
             copied = end;
         }
         (position, previous) = (end, kind);
@@ -55,6 +51,38 @@ pub fn rs_tokens(text: &str) -> Option<TokenBuf> {
     }
     append(text, copied, text.len(), &mut out);
     Some(out)
+}
+
+/// The token that a `.rs` file has at `start` where a `.rt` file has another, and how much of the text it is.
+fn eased(text: &str, start: usize, kind: TokenKind, len: usize) -> Option<(Token, usize)> {
+    let end = start.saturating_add(len);
+    let spelling = text.get(start..end)?;
+    let next = byte_at(text.as_bytes(), end);
+
+    if let Some(bare) = spelling.strip_prefix("r#") {
+        if !syntax::first_token(bare.as_bytes()).0.is_name_in_rs(bare) {
+            return None;
+        }
+        return Some((Token::after(text, start.saturating_add(2)).1?.into_name(), len));
+    }
+    if spelling == "'r" && next == b'#' {
+        let (raw, raw_len) = syntax::first_token(rest_of(text, start.saturating_add(1)));
+        // `r#self` can't be a raw name, so there the first token is `r`.
+        if raw != TokenKind::Identifier || raw_len <= 2 {
+            return None;
+        }
+        let word = Token::after(text, start.saturating_add(3)).1?;
+        let lifetime = Token::first(&format!("'{}", word.spelling()))?;
+        return Some((
+            lifetime.with(Origin::Source, word.is_joint()),
+            raw_len.saturating_add(1),
+        ));
+    }
+    // A word just before a quote or a `#` would be a prefix, and no name.
+    if !kind.is_name_in_rs(spelling) || matches!(next, b'"' | b'#' | b'\'') {
+        return None;
+    }
+    Some((Token::after(text, start).1?.into_name(), len))
 }
 
 fn rest_of(text: &str, position: usize) -> &[u8] {

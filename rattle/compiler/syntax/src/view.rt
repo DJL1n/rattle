@@ -628,7 +628,7 @@ impl<'a> Ident<'a> {
         self.node().span()
     }
 
-    /// `r#a` is spelled `a`, so the two are one name.
+    /// Its one spelling, which `r#a` shares with `a`.
     #[inline]
     pub fn as_str(self) -> &'a str
         ensures { result.now ≡ ident_of self }

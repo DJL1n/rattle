@@ -112,10 +112,42 @@ fn slashes_in_a_string_or_a_block_start_no_comment() {
 
 #[test]
 fn the_raw_form_is_respelled_in_as_many_bytes() {
-    assert_eq!(marked("r#gen"), Some("<gen>  ".to_string()));
-    assert_eq!(marked("a.r#gen(gen)"), Some("a.<gen>  (<gen>)".to_string()));
-    assert_eq!(kinds("r#gen"), vec![TokenKind::Identifier]);
-    assert_eq!(marked("r#general"), None);
+    for word in ["ensures", "gen", "ghost", "requires"] {
+        let raw = format!("r#{word}");
+        assert_eq!(marked(&raw), Some(format!("<{word}>  ")));
+        assert_eq!(marked(&format!("a.{raw}({word})")), Some(format!("a.<{word}>  (<{word}>)")));
+        assert_eq!(kinds(&raw), vec![TokenKind::Identifier]);
+        assert_eq!(marked(&format!("{raw}s")), None);
+    }
+}
+
+#[test]
+fn a_raw_lifetime_is_respelled_in_as_many_bytes() {
+    assert_eq!(marked("&'r#a u8"), Some("&<'a>   u8".to_string()));
+    assert_eq!(marked("<'r#type>"), Some("<<'type>  >".to_string()));
+    assert_eq!(marked("'r#static"), Some("<'static>  ".to_string()));
+    assert_eq!(marked("'r#gen: loop"), Some("<'gen>  : loop".to_string()));
+    assert_eq!(kinds("'r#a 'r#ghost"), vec![TokenKind::Lifetime; 2]);
+}
+
+#[test]
+fn what_is_no_raw_lifetime_changes_nothing() {
+    for text in [
+        "'r",
+        "'r #a",
+        "'r# a",
+        "'ra#a",
+        "'r'#a",
+        "'r#self",
+        "'r#Self",
+        "'r#super",
+        "'r#crate",
+        "'r#_",
+        "\"'r#a\"",
+        "// 'r#a",
+    ] {
+        assert_eq!(marked(text), None);
+    }
 }
 
 #[test]
