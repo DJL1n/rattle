@@ -476,12 +476,17 @@ def _bad_path(path, tree_lower):
     return False
 
 
+# Marks that draw nothing, so they can carry hidden data: the variation selectors (text, emoji, supplement and
+# Mongolian) and the combining grapheme joiner. crate_index._BAD_TEXT refuses the same characters.
+_HIDDEN_MARKS = re.compile("[\u034f\u180b-\u180f\ufe00-\ufe0f\U000e0100-\U000e01ef]")
+
+
 def _invisible(line):
     for c in line:
         if c == "\t":
             continue
         cat = unicodedata.category(c)
-        if cat in ("Cf", "Co", "Cs", "Cc") or c in "\u2028\u2029":
+        if cat in ("Cf", "Co", "Cs", "Cc") or c in "\u2028\u2029" or _HIDDEN_MARKS.match(c):
             return True
     return False
 
@@ -731,9 +736,7 @@ def ci_reasons(pr, files, ctx):
         return reasons | {"size"}
     for f in files:
         r = file_reasons(f, ctx)
-        if f["path"].startswith(".github/"):
-            reasons.add("owned")
-        reasons |= r & {"mode", "binary", "invisible", "opaque", "path", "size"}
+        reasons |= r & {"owned", "mode", "binary", "invisible", "opaque", "path", "size"}
     if ctx.get("author_ci_today", 0) >= policy["first_time_ci_per_author_per_day"] \
             or ctx.get("repo_ci_today", 0) >= policy["first_time_ci_per_day"]:
         reasons.add("rate")
