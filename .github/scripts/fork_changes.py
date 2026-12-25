@@ -40,15 +40,19 @@ PARTS = "fork-changes"
 
 
 def changed_files(upstream, cwd=ROOT):
-    """Upstream paths the fork changed, each with M, T or D.
+    """Upstream paths the fork changed, each with M, T or D; None if the merge conflicts.
 
     Judge the merge itself: a three-dot diff reads from one merge base and,
     with two (a criss-cross history), can hide a file the real merge changes.
-    A conflict still writes the tree, so it over-reports rather than hides.
+    A conflicted merge writes a tree too, but not the merge's result: on a
+    delete/modify conflict it keeps the file upstream modified, so a diff
+    against it hides the fork's deletion. Such a tree is refused, not read.
     """
     tree = subprocess.run(["git", "merge-tree", "--write-tree", "--no-messages", upstream, "HEAD"],
                           cwd=cwd, capture_output=True, text=True)
-    if tree.returncode not in (0, 1) or not tree.stdout.split():
+    if tree.returncode == 1:
+        return None
+    if tree.returncode != 0 or not tree.stdout.split():
         raise subprocess.CalledProcessError(tree.returncode, tree.args, tree.stdout, tree.stderr)
     out = subprocess.run(
         ["git", "diff", "--name-status", "-z", "--no-renames", "--diff-filter=MDT", upstream, tree.stdout.split()[0]],
@@ -222,6 +226,10 @@ def run(arg, root):
         print(f"fork-changes: removed {removed} rows that only repeated a reason")
         return 0
     changed = changed_files(arg, cwd=root)
+    if changed is None:
+        print(f"::error file={LIST}::the merge with {arg} conflicts, so the fork's changes cannot be compared: "
+              "a conflicted merge tree is not the merge's result. Resolve the conflict and run the check again")
+        return 1
     listed = rows(text)
     shape = [m for name, part in found[1:] for m in part_problems(name, part)]
     messages = shape + row_problems(text, where(found)) + problems(changed, listed)

@@ -1,4 +1,6 @@
 """Tests for fork_changes.py, on a throwaway Git repository."""
+import contextlib
+import io
 import subprocess
 import tempfile
 import unittest
@@ -48,6 +50,29 @@ class OnARepo(unittest.TestCase):
     def test_untouched_fork_has_nothing(self):
         (self.dir / "added.txt").write_text("x\n")
         self.assertEqual(self.commit(), {})
+
+    def test_a_clean_merge_is_compared_and_a_conflict_is_refused(self):
+        # Upstream edits a.txt while the fork deletes it: a delete/modify conflict.
+        git(self.dir, "checkout", "-q", "-b", "up")
+        (self.dir / "a.txt").write_text("upstream changed\n")
+        git(self.dir, "commit", "-qam", "upstream edits a.txt")
+        git(self.dir, "checkout", "-q", "main")
+        (self.dir / "a.txt").unlink()
+        git(self.dir, "add", "-A")
+        git(self.dir, "commit", "-qm", "fork deletes a.txt")
+        # A clean merge still gives the diff.
+        self.assertEqual(F.changed_files("upstream", cwd=self.dir), {"a.txt": "D"})
+        # The conflicted tree keeps upstream's a.txt, so a diff against it would
+        # hide the deletion: changed_files refuses it.
+        self.assertIsNone(F.changed_files("up", cwd=self.dir))
+        (self.dir / "FORK-CHANGES.yaml").write_text("files:\n")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(F.run("up", self.dir), 1)
+        printed = out.getvalue()
+        self.assertIn("::error file=FORK-CHANGES.yaml::", printed)
+        self.assertIn("conflicts", printed)
+        self.assertNotIn("differs from upstream", printed)
 
 
 class CrissCross(unittest.TestCase):
