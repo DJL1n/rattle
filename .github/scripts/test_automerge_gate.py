@@ -253,8 +253,12 @@ class Gate(Judging):
 
     def test_each_invisible_class_is_held(self):
         for ch in ("\u202e", "\u2066", "\u200b", "\u200d", "\ufeff", "\U000e0041", "\ue000", "\x1b",
-                   "\ufe0f", "\ufe00", "\U000e0100", "\u034f", "\u180b"):
+                   "\ufe0f", "\ufe00", "\U000e0100", "\U000e01ef", "\u034f", "\u180b"):
             self.held("invisible", edits={"docs/a.md": f"safe{ch}text\n"})
+
+    def test_a_decomposed_accent_is_no_invisible_mark(self):
+        # U+0301 is a combining mark (Mn) like the hidden ones, but it draws: it is the acute accent on e.
+        self.assertEqual(self.judge({"docs/a.md": "cafe\u0301\n"}), ("auto", []))
 
     def test_non_ascii_in_code_is_held(self):
         self.held("non-ascii", edits={"rattle/examples/x.rt": "let \u0430 = 1\n"})

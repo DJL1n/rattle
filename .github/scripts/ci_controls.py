@@ -919,6 +919,12 @@ CONTROLS = [
     # The compiler that was found is built over by the last one's.
     ("workflows/last-compiler.yml", "        if: steps.source.outputs.run == ''\n", "",
      "test_source_build.Workflow", "test_the_cache_and_the_build_are_only_for_a_commit_without_one"),
+    # The owned reason of a file is dropped again, so a first-time contributor's CI run is approved
+    # for a workflow or another owned path.
+    (G, 'reasons |= r & {"owned", "mode", "binary", "invisible", "opaque", "path", "size"}',
+        'reasons |= r & {"mode", "binary", "invisible", "opaque", "path", "size"}',
+     "test_automerge_gate", ("test_ci_approval_refused_for_a_workflow_edit",
+                             "test_ci_approval_refused_for_every_owned_path")),
 ]
 
 
