@@ -596,6 +596,101 @@ class Build(Base):
         for argv in (("build",), ("build", "--release"), ("check",)):
             self.assertEqual(self.ran(moved, *argv), (0, []))
 
+    def test_a_file_saved_while_a_command_runs_counts_for_the_crates_above_too(self):
+        both = ["interface", "bodies"]
+        for number, (argv, steps) in enumerate(((("check",), both * 3), (("build", "--lib"), [*both, "object"] * 2))):
+            with self.subTest(argv=argv):
+                folder, saved = self.two_crates("app%d" % number), []
+
+                def compile_and_save(command, cwd):
+                    done = self.fake(command, cwd)
+                    if command[1] == "bodies" and not saved:  # app_a's: app_b, above it, comes next
+                        saved.append(write(folder / "crates/app_a/src/lib.rt", "pub fn a(x: u64) {}\n"))
+                    return done
+                with mock.patch.object(cargo_rattle, "run_compiler", compile_and_save):
+                    self.assertEqual(self.ran(folder, *argv), (0, steps))
+                self.assertEqual(self.ran(folder, *argv), (0, steps))  # app_b was built against the old app_a
+                self.assertEqual(self.ran(folder, *argv), (0, []))
+
+    def test_a_file_saved_while_a_command_runs_and_put_back_counts_as_well(self):
+        both = ["interface", "bodies"]
+        for number, (argv, steps) in enumerate(((("build",), ["build"] * 2 + [*both, "object"] * 2),
+                                                (("check",), both * 4))):
+            with self.subTest(argv=argv):
+                folder, saved = self.two_crates("app%d" % number), []
+                write(folder / "crates/two/src/main.rt", "fn main() {}\n")  # a second program above app_a
+                self.change(folder, lambda crates: crates.update(two={"path": "crates/two", "deps": ["std", "app_a"]}))
+                library, old = folder / "crates/app_a/src/lib.rt", "pub fn a(x: u8) {}\n"
+
+                def compile_and_save(command, cwd):
+                    done = self.fake(command, cwd)
+                    if not saved:
+                        saved.append(write(library, "pub fn a(x: u64) {}\n"))
+                    return done
+                self.assertEqual(self.ran(folder, *argv), (0, steps))
+                write(library, old)
+                with mock.patch.object(cargo_rattle, "run_compiler", compile_and_save):
+                    self.assertEqual(self.ran(folder, *argv), (0, steps))
+                write(library, old)
+                self.assertEqual(self.ran(folder, *argv), (0, steps))  # `two` was built from the other text
+                self.assertEqual(self.ran(folder, *argv), (0, []))
+
+    def built(self, folder, *argv):
+        """The crates that one command compiled, in order."""
+        self.assertEqual(self.ran(folder, *argv)[0], 0)
+        return list(dict.fromkeys(command[command.index("--crate-name") + 1] for command, _ in self.fake.calls))
+
+    def test_a_file_that_is_put_back_during_a_later_step_counts_as_well(self):
+        for number, (argv, saved_in, put_back_in, again) in enumerate((
+                (("check",), "app_a", "app_b", ["app_a", "app_b", "app0", "two"]),
+                (("check",), "three", "two", ["two"]),  # `three` doesn't use app_a
+                (("build",), "three", "two", ["two", "app_a", "app_b"]))):
+            with self.subTest(argv=argv):
+                folder, seen = self.two_crates("app%d" % number), []
+                for program in ("three", "two"):
+                    write(folder / "crates" / program / "src/main.rt", "fn main() {}\n")
+                self.change(folder, lambda crates: crates.update(
+                    three={"path": "crates/three", "deps": ["std"]},
+                    two={"path": "crates/two", "deps": ["std", "app_a"]}))
+                library = folder / "crates/app_a/src/lib.rt"
+                texts = {saved_in: "pub fn a(x: u64) {}\n", put_back_in: library.read_text(encoding="utf-8")}
+
+                def save_and_put_back(command, cwd):
+                    crate = command[command.index("--crate-name") + 1]
+                    if crate in texts and crate not in seen:
+                        write(library, texts[crate])
+                    seen.append(crate)
+                    return self.fake(command, cwd)
+                with mock.patch.object(cargo_rattle, "run_compiler", save_and_put_back):
+                    self.built(folder, *argv)
+                self.assertEqual(library.read_text(encoding="utf-8"), texts[put_back_in])
+                self.assertEqual(self.built(folder, *argv), again)
+                self.assertEqual(self.built(folder, *argv), [])
+
+    def test_an_output_that_changes_while_a_command_runs_is_made_again(self):
+        folder, changed = self.two_crates(), []
+        write(folder / "crates/app_c/src/lib.rt", "pub fn c() {}\n")
+        self.change(folder, lambda crates: crates.update(app_c={"path": "crates/app_c", "deps": ["std", "app_a"]}))
+
+        def compile_and_change(command, cwd):
+            if command[command.index("--crate-name") + 1] == "app_b" and not changed:
+                changed.append(folder / "target/debug/app_a.rti")
+                changed[0].write_bytes(b"from another command")
+            return self.fake(command, cwd)
+        with mock.patch.object(cargo_rattle, "run_compiler", compile_and_change):
+            self.assertEqual(self.ran(folder, "build", "--lib"), (0, ["interface", "bodies", "object"] * 4))
+        self.assertNotEqual(changed[0].read_bytes(), b"from another command")
+
+    def test_a_command_reads_each_source_once(self):
+        folder = self.two_crates()
+        for argv in (("build",), ("build", "--lib"), ("check",)):
+            self.ran(folder, *argv)
+            with mock.patch.object(cargo_rattle, "sha256_file", side_effect=cargo_rattle.sha256_file) as read:
+                self.assertEqual(self.ran(folder, *argv), (0, []))
+            sources = [call.args[0].relative_to(folder).as_posix() for call in read.call_args_list
+                       if call.args[0].suffix == ".rt"]
+            self.assertEqual(len(sources), len(set(sources)), (argv, sources))
+
     def test_a_missing_output_builds_again(self):
         folder = self.project()
         self.build(folder)
@@ -860,6 +955,67 @@ class Build(Base):
         manifest["crates"]["hello"]["deps"] = ["std", "extra"]
         write(folder / "Rattle.json", json.dumps(manifest))
         return folder
+
+    def test_archives_holds_the_archive_of_an_https_package_and_offline_then_asks_no_server(self):
+        entry = self.packed("1.2.3", "pub fn good() {}\n")
+        entry["url"] = "https://example.com/extra-1.2.3.zip"
+        folder = self.with_package(entry)
+        shelf = self.work / "shelf"
+        with mock.patch.object(cargo_rattle.urllib.request, "urlopen", side_effect=AssertionError("network")):
+            code, _, err = self.build(folder, "--offline")
+            self.assertEqual(code, 1)
+            self.assertIn("its archive is not here", err)
+            # other bytes under the archive's name are refused, and nothing is built
+            write(shelf / "extra-1.2.3.zip", "not the archive")
+            code, _, err = self.build(folder, "--offline", "--archives", str(shelf))
+            self.assertEqual(code, 1)
+            self.assertIn("sha256", err)
+            self.assertEqual(self.fake.calls, [])
+            shutil.copy(self.tmp / "extra-1.2.3.zip", shelf / "extra-1.2.3.zip")
+            code, _, err = self.build(folder, "--offline", "--archives", str(shelf))
+            self.assertEqual(code, 0, err)
+            self.assertEqual((folder / "target/packages/extra-1.2.3/src/lib.rt").read_text(), "pub fn good() {}\n")
+            command, = self.fake.commands("build")
+            self.assertIn("extra=target/packages/extra-1.2.3/src/lib.rt,core,alloc,std", command)
+            self.assertIn("Unpacking extra v1.2.3", err)
+            self.assertNotIn("Downloading", err)
+            # `test` has no such option: it uses what that build left in `target`, and asks no server
+            write(folder / "tests/api.rt", "fn main() {}\n")
+            code, out, err = self.run_in(folder, "test", "--no-run", "--compiler", str(self.compiler))
+            self.assertEqual(code, 0, out + err)
+
+    def test_check_run_and_coverage_take_archives_too_and_a_path_from_the_folder_you_are_in(self):
+        entry = self.packed("1.2.3", "pub fn good() {}\n")
+        entry["url"] = "https://example.com/extra-1.2.3.zip"
+        folder = self.with_package(entry)
+        with mock.patch.object(cargo_rattle.urllib.request, "urlopen", side_effect=AssertionError("network")):
+            # the stand-in's program is a shell script, which Windows cannot start
+            for command in ("check",) + (("run", "coverage") if os.name != "nt" else ()):
+                shutil.rmtree(folder / "target", ignore_errors=True)
+                code, out, err = self.run_in(folder, command, "--compiler", str(self.compiler), "--offline",
+                                             "--archives", os.path.relpath(self.tmp, folder))
+                self.assertEqual(code, 0, out + err)
+                self.assertTrue((folder / "target/packages/extra-1.2.3/src/lib.rt").is_file())
+
+    def test_an_archive_from_archives_has_to_pass_the_checks_of_a_downloaded_one(self):
+        entry = self.packed("1.2.3", "pub fn good() {}\n")
+        entry["url"] = "https://example.com/extra-1.2.3.zip"
+        shelf = self.work / "shelf"
+        # its sha256 is the entry's, and inside is another version
+        other = self.packed("1.2.4", "pub fn other() {}\n")
+        shelf.mkdir()
+        shutil.copy(self.tmp / "extra-1.2.4.zip", shelf / "extra-1.2.3.zip")
+        folder = self.with_package({**entry, "sha256": other["sha256"]})
+        code, _, err = self.build(folder, "--offline", "--archives", str(shelf))
+        self.assertEqual(code, 1)
+        self.assertIn("its manifest says", err)
+        self.assertFalse((folder / "target/packages").exists())
+        # a folder that is not there, and a file in its place, hold no archive
+        for nothing in (self.work / "missing", write(self.work / "file")):
+            code, _, err = self.build(folder, "--offline", "--archives", str(nothing))
+            self.assertEqual(code, 1)
+            self.assertIn("its archive is not here", err)
+        self.assertEqual(self.fake.calls, [])
 
     def test_a_package_folder_in_target_is_never_trusted(self):
         # As a cloned project could ship it: the right name and version, and other code.
