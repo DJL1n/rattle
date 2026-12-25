@@ -2,7 +2,7 @@
 # Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
 
-# Compiles the kernels of kernels/lib.rt to PTX with `emit_ptx` (the last argument), and checks that it refuses the
+# Compiles the kernels of kernels/ to PTX with `emit_ptx` (the last argument), and checks that it refuses the
 # crates of refused/. CI has no GPU, so it doesn't run them: see run.py, which does.
 set -euo pipefail
 
@@ -60,6 +60,7 @@ refused builtin "with types other than its own"
 refused win64 "extern \"win64\""
 refused twice "two kernels have this name"
 refused half "with types other than its own"
+refused half_arity "with types other than its own"
 
 # A module with BF16 must opt into Ampere. Refusing it must leave no old PTX behind.
 "$rattle" bodies "${options[@]}" --crate-name narrow --output narrow.bodies "$here/kernels/narrow.rt"
@@ -84,3 +85,18 @@ grep -q '^\.target sm_80$' narrow.ptx
 grep -Fq "cvt.rn.f16.f32" narrow.ptx
 grep -Fq "cvt.f32.f16" narrow.ptx
 grep -Fq "cvt.rn.bf16.f32" narrow.ptx
+
+"$emit_ptx" --target sm_90 --crate-name narrow --output hopper.ptx narrow.bodies core.bodies
+grep -q '^\.target sm_90$' hopper.ptx
+for op in add sub mul fma; do
+    grep -Fq "$op.rn.f16 " narrow.ptx
+    grep -Fq "$op.rn.bf16 " hopper.ptx
+done
+# On Ampere, add, sub and mul each use one BF16 fma as well.
+[[ $(grep -Fc 'fma.rn.bf16 ' narrow.ptx) == 4 ]]
+for module in narrow.ptx hopper.ptx; do
+    if sed -n '/^\.visible \.entry native_/,/^}/p' "$module" | grep -F '.f32'; then
+        echo "native half arithmetic used f32 in $module"
+        exit 1
+    fi
+done

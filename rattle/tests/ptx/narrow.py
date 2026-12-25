@@ -47,14 +47,65 @@ def quotient(x: float, y: float) -> float:
     return math.copysign(math.inf, x) * math.copysign(1, y)
 
 
-def narrow_floats(gpu: Gpu, bf16: bool) -> int:
-    kernel = "of_bf16" if bf16 else "of_f16"
-    rng = random.Random(1445)
-    # Every encoding as the left operand. Include pairs of special values and both parities of halfway cases.
+def special_values(bf16: bool) -> list[int]:
     infinity = 0x7F80 if bf16 else 0x7C00
     normal = 0x80 if bf16 else 0x400
     edges = [0, 1, normal - 1, normal, infinity - 1, infinity, infinity + 1, 0x7FFF]
     edges += [x | 0x8000 for x in edges]
+    return edges
+
+
+def fused(x: float, y: float, z: float, bf16: bool) -> int:
+    """One rounding of x*y+z. Even binary64 can lose an addend that breaks a tie."""
+    # With a zero product or a nonfinite operand there are no significant bits to round.
+    if x == 0 or y == 0 or not (math.isfinite(x) and math.isfinite(y) and math.isfinite(z)):
+        return narrow(x * y + z, bf16)
+
+    # Count in units of the least subnormal, then in their squares for the exact product and sum.
+    fraction, shift, infinity = (7, 133, 0x7F80) if bf16 else (10, 24, 0x7C00)
+    a, b, c = (int(math.ldexp(v, shift)) for v in (x, y, z))
+    total = a * b + (c << shift)
+    magnitude = abs(total)
+    # The exponent above the subnormal range gives the extra low bits to discard.
+    extra = max(0, magnitude.bit_length() - 1 - shift - fraction)
+    step = 1 << (shift + extra)
+    kept, remainder = divmod(magnitude, step)
+    if 2 * remainder > step or (2 * remainder == step and kept & 1):
+        kept += 1
+    # The implicit leading bit contributes one to the biased exponent, including a carry at a boundary.
+    bits = min(infinity, (extra << fraction) + kept)
+    return bits | (0x8000 if total < 0 else 0)
+
+
+def native_arithmetic(gpu: Gpu, bf16: bool) -> int:
+    kernel = "native_bf16" if bf16 else "native_f16"
+    rng = random.Random(1972)
+    edges = special_values(bf16)
+    triples = [(a, b, c) for a in edges for b in edges for c in edges]
+    one = 0x3F80 if bf16 else 0x3C00
+    # Cancellation after a rounded product, and a halfway product nudged by the least subnormal.
+    one_and_half = 0x3FC0 if bf16 else 0x3E00
+    for i in range(1, 128, 2):
+        triples.append((one + i, one - 2 * i, one | 0x8000))
+        triples.append((one + i, one_and_half, 0x8001))
+    triples += [(a, rng.getrandbits(16), rng.getrandbits(16)) for a in range(1 << 16)]
+    data = b"".join(struct.pack("<HHH", *row) for row in triples)
+    size = 8 * len(triples)
+    out = gpu.buffer(size)
+    gpu.launch(kernel, [gpu.buffer(len(data), data), out], len(triples) // THREADS, THREADS)
+    for row, got in zip(triples, struct.iter_unpack("<4H", gpu.read(out, size))):
+        x, y, z = (widen(bits, bf16) for bits in row)
+        expected = (fused(x, 1, y, bf16), fused(x, 1, -y, bf16), fused(x, y, -0.0, bf16), fused(x, y, z, bf16))
+        if got != expected:
+            raise ValueError(f"{kernel}, add/sub/mul/fma for {row}: CPU {expected}, GPU {got}")
+    return 4 * len(triples)
+
+
+def narrow_floats(gpu: Gpu, bf16: bool) -> int:
+    kernel = "of_bf16" if bf16 else "of_f16"
+    rng = random.Random(1445)
+    # Every encoding as the left operand. Include pairs of special values and both parities of halfway cases.
+    edges = special_values(bf16)
     pairs = [(a, b) for a in edges for b in edges]
     pairs += [(a, rng.getrandbits(16)) for a in range(1 << 16)]
     if bf16:
@@ -93,4 +144,6 @@ if __name__ == "__main__":
         sys.exit(__doc__)
     gpu = Gpu(Path(sys.argv[1]).read_bytes() + b"\0")
     for bf16 in (False, True):
-        print(f"{gpu.name}: {'bf16' if bf16 else 'f16'}: {narrow_floats(gpu, bf16)} results match")
+        ty = "bf16" if bf16 else "f16"
+        print(f"{gpu.name}: {ty}: {narrow_floats(gpu, bf16)} results match")
+        print(f"{gpu.name}: native {ty}: {native_arithmetic(gpu, bf16)} results match")

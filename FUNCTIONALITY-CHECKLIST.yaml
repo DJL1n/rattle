@@ -4433,9 +4433,9 @@ rows:
     origin: fork
     evidence: [rattle/compiler/backend/ptx/src/builtins.rt, rattle/docs/REFERENCE.md]
     test_file: rattle/tests/ptx/narrow.py
-    test_name: narrow_floats
+    test_name: native_arithmetic
     issue: 1445
-    reason: "FP16 and BF16 bits in u16, widened for f32 operations and rounded back explicitly. BF16 requires sm_80 or newer. Tested on an RTX 3090."
+    reason: "Native FP16 and BF16 add, subtract, multiply and fused multiply-add on NVIDIA. BF16 requires sm_80 or newer. Comparisons and division use explicit widening."
     achieved_at: 2026-12-25
   - id: compute-int8
     area: compute

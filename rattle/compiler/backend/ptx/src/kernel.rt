@@ -75,7 +75,7 @@ pub struct Writer<'a, 'm, 'c> {
     labels: u32,
     /// Whether nothing reaches the next instruction, until there is a label.
     is_dead: bool,
-    /// A conversion between a float and its 16 bits needs one scratch register.
+    /// A half operation needs at most three scratch registers. Its result reuses the first.
     pub uses_half: bool,
     pub layouts: Layouts<'c>,
     /// How many bytes of the thread's memory are in use, and the most that ever are.
@@ -124,7 +124,7 @@ impl<'a, 'm, 'c> Writer<'a, 'm, 'c> {
     fn finish(self, head: &str) -> String {
         let mut declarations = self.registers.declarations();
         if self.uses_half {
-            declarations.push_str("    .reg .b16 %h;\n");
+            declarations.push_str("    .reg .b16 %h<3>;\n");
         }
         if self.storage_most > 0 {
             let (align, size) = (self.storage_align, self.storage_most);

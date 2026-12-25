@@ -20,6 +20,7 @@ use pool::Pool;
 pub enum Target {
     Sm70,
     Sm80,
+    Sm90,
 }
 
 const HEADER: &str = "\
@@ -69,7 +70,7 @@ pub fn compile(
         pool,
     );
 
-    let mut module = Module::new(names, library.declarations().items(), &program[0], &rewrite);
+    let mut module = Module::new(names, library.declarations().items(), &program[0], &rewrite, target);
     let mut texts = String::new();
     for (symbol, id) in &kernels {
         let refused = |reason: String| refused(symbol, &reason);
@@ -86,11 +87,9 @@ pub fn compile(
         String::new()
     };
     let arch = match target {
-        Target::Sm70 if module.uses_bf16 => {
-            return Err(String::from("BF16 requires sm_80 or newer. Use --target sm_80 for those GPUs."));
-        }
         Target::Sm70 => "sm_70",
         Target::Sm80 => "sm_80",
+        Target::Sm90 => "sm_90",
     };
     Ok(format!("{HEADER}.target {arch}\n.address_size 64\n{shared}{}{texts}", module.text))
 }
