@@ -34,6 +34,7 @@ from pathlib import Path
 
 import review_hold
 import trusted_base
+from red_runs import ADVISORY, PASSING, had_a_machine
 
 ROOT = Path(__file__).resolve().parents[2]
 OWNER_ALONE = "@" + review_hold.OWNER
@@ -81,13 +82,6 @@ BY_APPROVAL = {"owned", "mode", "build-file", "size", "binary", "opaque", "path"
                "identity", "rate"}
 
 REQUIRED_CHECKS = ("ci-ok", "trusted-base")
-PASSING = {"success", "skipped", "neutral"}
-# Checks that report but do not gate, exactly as ci-ok treats them: the
-# Windows lanes are known red until #16, and the landing gate joins ci-ok
-# once it has passed three times in a row (#5). Move a name out of here when
-# it joins ci-ok.
-ADVISORY = {"release build (Windows x86-64)", "release build (Windows arm64)",
-            "devloop --landing (Linux x86-64)"}
 
 BUILD_NAMES = {
     "Cargo.toml", "Cargo.lock", "build.rs", "BUILD", "BUILD.bazel", ".bazelrc", ".bazelversion",
@@ -259,7 +253,7 @@ def verdict(jobs):
         if j.get("conclusion") in ("failure", "timed_out"):
             return "red"
         if j.get("conclusion") == "cancelled":
-            if j.get("runner_name") or j.get("steps"):
+            if had_a_machine(j):
                 return "red"
             no_machine = True
     # ci-ok failed and no job explains it: red, never a guess of green.
