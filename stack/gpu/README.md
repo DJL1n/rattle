@@ -23,7 +23,7 @@ Start a worker on the second machine with its own copy of the host and PTX. This
 
 ```sh
 ssh -T -o ExitOnForwardFailure=yes -L 127.0.0.1:47001:127.0.0.1:47001 worker \
-    'cd example && out/gpu kernels.ptx --serve 0 47001 60000'
+    'cd example && exec timeout --kill-after=5s 120s out/gpu kernels.ptx --serve 0 47001 60000'
 ```
 
 The arguments after `--serve` are the device, port and maximum number of pairs. When the worker prints its listening address, run this in another terminal on the first machine.
@@ -33,6 +33,8 @@ out/gpu kernels.ptx 100003 0 @47001
 ```
 
 Here device 0 is local and `@47001` uses the forwarded port. A coordinator with only remote workers needs no CUDA driver. Use one port per worker. Start at most as many workers as there are pairs, since empty parts make no connection.
+
+The worker gives a request 60 seconds from accept through the last write. It exits with status 124 at the deadline, even if the coordinator disconnected during a GPU call. Disconnecting does not cancel a running kernel immediately. The example uses GNU `timeout` on Linux to bound the whole process too, including the wait for a connection. Before retrying on the same device, check on the worker machine that the previous process has exited.
 
 [The host library](../gpu-core/src/parts.rs) sends the starting index and count as two little-endian `u32` values, followed by the two input slices as little-endian `f32` arrays. The worker checks the count before allocating. It returns the same header and one result slice. A wrong header, a short read or a failed worker fails the calculation. The coordinator waits for every part before checking the output. This is for independent arrays, with no remote code loading, collective operations or retries.
 

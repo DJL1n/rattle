@@ -8,6 +8,7 @@ use std::time::Duration;
 
 const USAGE: &str = "usage: gpu FILE.ptx [COUNT [DEVICE|@PORT ...]]
        gpu FILE.ptx --serve DEVICE PORT LIMIT";
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args().skip(1).collect();
@@ -18,13 +19,6 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
-}
-
-fn connection(stream: TcpStream) -> io::Result<TcpStream> {
-    let timeout = Some(Duration::from_secs(60));
-    stream.set_read_timeout(timeout)?;
-    stream.set_write_timeout(timeout)?;
-    Ok(stream)
 }
 
 #[derive(Debug, PartialEq)]
@@ -43,7 +37,13 @@ fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         let listener = TcpListener::bind(("127.0.0.1", port.parse::<u16>()?))?;
         println!("listening on {}", listener.local_addr()?);
         let (stream, _) = listener.accept()?;
-        parts::serve(connection(stream)?, limit, |a, b, out| {
+        // This process serves just one request. Socket timeouts cannot stop
+        // a driver call if the coordinator goes away during a launch.
+        std::thread::spawn(|| {
+            std::thread::sleep(REQUEST_TIMEOUT);
+            std::process::exit(124);
+        });
+        parts::serve(stream, limit, |a, b, out| {
             add(&ptx, device, a, b, out).map_err(io::Error::other)
         })?;
         return Ok(());
@@ -79,9 +79,11 @@ fn check_sums(ptx: &str, count: u32, devices: &[Device]) -> Result<(), Box<dyn s
         let (a, b) = (&a[range.clone()], &b[range]);
         let result = match device {
             Device::Local(number) => add(ptx, *number, a, b, out).map_err(io::Error::other),
-            Device::Remote(port) => TcpStream::connect(("127.0.0.1", *port))
-                .and_then(connection)
-                .and_then(|stream| parts::request(stream, start as u32, a, b, out)),
+            Device::Remote(port) => TcpStream::connect(("127.0.0.1", *port)).and_then(|stream| {
+                stream.set_read_timeout(Some(REQUEST_TIMEOUT))?;
+                stream.set_write_timeout(Some(REQUEST_TIMEOUT))?;
+                parts::request(stream, start as u32, a, b, out)
+            }),
         };
         result.map_err(|error| io::Error::other(format!("{device:?} at {start}: {error}")))
     })?;
