@@ -50,7 +50,11 @@ Bindings 0 and 1 are read-only. Binding 2 receives the result.
 
 - A fixed selection checks the X index against the output's `OpArrayLength`
   before any input load. A load models `OpAccessChain` followed by `OpLoad`.
-  An invalid load fails the model run. The driver test only sends valid accesses.
+  The interpreter checks each load against the actual input and rejects invalid
+  accesses. The emitter accepts only loads indexed by `GlobalInvocationId.x`.
+  It rejects indirect and computed indices before returning any assembly.
+  Each input used by the shader must be at least as long as the output.
+  The driver test uses equal lengths.
 - `OpIAdd`, `OpISub` and `OpIMul` wrap modulo 2^32. Each active invocation
   performs one `OpStore` at its X index. All three operations are tested on Vulkan.
 - `vectorAdd_at` proves that for each in-bounds output index with both inputs

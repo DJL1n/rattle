@@ -4,19 +4,21 @@ import SPIRVModel.Kernel
 
 namespace SPIRVModel
 
+private abbrev Emitter := StateT (Array String) (Except String)
+
 /-- Each instruction defines one fresh SSA result in the guarded block. -/
-private def emit (instruction : String) : StateM (Array String) String := do
+private def emit (instruction : String) : Emitter String := do
   let id := s!"%v{(← get).size}"
   modify (·.push (id ++ " = " ++ instruction))
   return id
 
-private def emitExpr : Expr → StateM (Array String) String
+private def emitExpr : Expr → Emitter String
   | .globalX => pure "%x"
-  | .load buffer index => do
+  | .load buffer .globalX => do
     let src := match buffer with | .a => "%a" | .b => "%b"
-    let i ← emitExpr index
-    let ptr ← emit s!"OpAccessChain %wordPtr {src} %zero {i}"
+    let ptr ← emit s!"OpAccessChain %wordPtr {src} %zero %x"
     emit s!"OpLoad %uint {ptr}"
+  | .load .. => throw "shader loads require GlobalInvocationId.x as the index"
   | .binary op lhs rhs => do
     let name := match op with
       | .iadd => "OpIAdd"
@@ -26,11 +28,12 @@ private def emitExpr : Expr → StateM (Array String) String
     let r ← emitExpr rhs
     emit s!"{name} %uint {l} {r}"
 
-/-- The same expression that runs in Lean supplies the shader body. -/
-def assembly (body : Expr) : String :=
-  let (value, instructions) := (emitExpr body).run #[]
+/-- The output length guards only the invocation index. Each input used by
+the shader must have at least as many words as the output. -/
+def assembly (body : Expr) : Except String String := do
+  let (value, instructions) ← (emitExpr body).run #[]
   let code := String.intercalate "\n" instructions.toList
-  s!"OpCapability Shader
+  return s!"OpCapability Shader
 OpMemoryModel Logical GLSL450
 OpEntryPoint GLCompute %main \"main\" %gid
 OpExecutionMode %main LocalSize {localSize} 1 1

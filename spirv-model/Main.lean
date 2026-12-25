@@ -24,7 +24,7 @@ def main (args : List String) : IO Unit := do
     | "mul" => pure (elementwise .imul)
     | _ => throw usage
   match command with
-  | "emit" => IO.println (assembly body)
+  | "emit" => IO.println (← IO.ofExcept (assembly body))
   | "run" =>
     let json ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
     let cases ← IO.ofExcept (fromJson? (α := Array (Array Nat × Array Nat)) json)
