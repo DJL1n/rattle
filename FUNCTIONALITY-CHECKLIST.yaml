@@ -4103,9 +4103,14 @@ rows:
     area: compute
     feature: "Use several devices at once"
     rust: "Rust GPU and Python crates"
-    openrattle: "No"
+    openrattle: "Yes"
+    origin: fork
+    achieved_at: 2026-12-25
+    evidence: [stack/gpu-core/src/parts.rs, stack/gpu/src/main.rs]
+    test_file: stack/gpu-core/src/tests.rs
+    test_name: devices_get_balanced_parts_in_order
     issue: 1440
-    reason: "Not built yet."
+    reason: "The GPU host splits independent work across NVIDIA devices and gathers in input order. Checked against the host on one and two RTX 3090s."
   - id: compute-multi-tpu
     area: compute
     feature: "Use several TPU or Trainium chips at once"
@@ -4483,9 +4488,14 @@ rows:
     area: compute
     feature: "Use the chips of several machines together"
     rust: "Rust GPU and Python crates"
-    openrattle: "No"
+    openrattle: "Yes"
+    origin: fork
+    achieved_at: 2026-12-25
+    evidence: [stack/gpu-core/src/parts.rs, stack/gpu/src/main.rs]
+    test_file: stack/gpu-core/src/tests.rs
+    test_name: remote_parts_return_to_their_own_places
     issue: 1440
-    reason: "Not built yet."
+    reason: "The GPU host exchanges array parts with workers over TCP and checks offsets and lengths. Tested with an RTX 3090 and an RTX 5090 on separate machines."
   - id: compute-package
     area: compute
     feature: "A ready-made package for GPUs and accelerators"
