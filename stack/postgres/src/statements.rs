@@ -42,7 +42,9 @@
 //! infers the types of the parameters when it parses and keeps them, and it
 //! reads literals with the settings of that moment. A change of a column's
 //! type or of such a setting afterwards is not always seen ("Notes" of
-//! `PREPARE` in the SQL reference: "semantically almost equivalent").
+//! `PREPARE` in the SQL reference: "semantically almost equivalent"). Nor is a
+//! new table of the same name in a schema that comes earlier in the search
+//! path: the statement stays with the table it was parsed for.
 
 use crate::exchange::Stage;
 use crate::message::TxStatus;
