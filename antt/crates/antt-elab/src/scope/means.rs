@@ -913,7 +913,11 @@ impl<'a, 't> Scoper<'a, 't> {
                 {
                     (name, taken) = (first_name(&below).to_string(), 1 + more);
                     self.asked.asks_for(&name);
+                    let from = table;
                     table = self.held(&name).and_then(Result::ok).map(Arc::clone);
+                    if let Some(from) = &from {
+                        table = table.map(|it| self.behind_the_terms_of(from, it));
+                    }
                     route = name.clone();
                 }
                 while taken + 1 < names.len() {
