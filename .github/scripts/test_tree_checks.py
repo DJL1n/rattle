@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import tree_checks as T
 from test_ci_queue import jobs, workflow_texts
@@ -76,6 +77,12 @@ class Run(unittest.TestCase):
         failed, said = self.go(*fork)
         self.assertEqual((failed, said[0][:27]), ([], "NOT RUN  FORK-CHANGES.yaml:"))
         self.assertEqual(self.go(*fork, everything=True)[0], ["FORK-CHANGES.yaml"])
+
+    def test_the_check_that_reads_toml_is_not_run_on_a_python_that_cannot(self):
+        check, = (c for c in T.CHECKS if c.cmd == T.script("unsafe_owners.py"))
+        for version, why in (((3, 9, 6), "unsafe_owners.py needs Python 3.11"), ((3, 11, 0), "None")):
+            with mock.patch.object(T.sys, "version_info", version):
+                self.assertTrue(str(T.missing(check, None)).startswith(why), version)
 
     def test_a_check_compares_only_when_there_is_a_base(self):
         c = T.Check("x", ("x", "{upstream}"), ("--commits", "{base}..HEAD"))
