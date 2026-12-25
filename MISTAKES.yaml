@@ -2,6 +2,8 @@ schema: mistakes
 document: MISTAKES
 # key -> the checks that fail if the mistake returns (test:PATH::NAME, gate:PATH, lint:PATH, workflow:PATH::STEP, RT-/OPT- id)
 enforcement:
+  the-slot-step-missed-a-new-import:
+  - test:.github/scripts/test_ci_slots.py::test_the_admit_step_fetches_every_file_it_imports
   a-proof-not-tried-was-called-failed:
   - test:.github/scripts/test_prove_crates.py::test_a_program_is_proved_by_its_verdict
   - test:.github/scripts/test_prove_crates.py::test_a_proof_that_was_not_tried_is_not_called_failed
@@ -830,3 +832,7 @@ lessons:
     cause: '#1129 and the platform gate split $CRATES and $LABELS into words on purpose, unquoted; actionlint''s shellcheck runs only in the repo checks job, which nobody ran before landing, so main failed repo checks and every open pull request with it (22 Dec 2026)'
     prevention: deliberate splitting carries a shellcheck disable=SC2086 line that says why; the pre-commit hook runs actionlint on any staged workflow when actionlint is installed
     guards: [actionlint step of the repo checks job, tools/hooks/pre-commit]
+  the-slot-step-missed-a-new-import:
+    cause: 'ci_slots.py began to import red_runs.py (#1952) while the slot step of antt.yml still fetched ci_slots.py alone, so "does this touch antt" failed on every pull request based on the new main (25 Dec 2026); the pull request itself ran the old base''s copy and passed'
+    prevention: The step fetches every file its script imports, and a test imports it from those files alone
+    guards: [.github/scripts/test_ci_slots.py in the repo checks job]

@@ -10,6 +10,7 @@ import io
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import textwrap
@@ -889,6 +890,17 @@ class Wiring(unittest.TestCase):
         self.assertIn("    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'\n", bot)
         self.assertIn("    concurrency:\n      group: automerge\n      cancel-in-progress: false\n", bot)
 
+
+class TheSlotStepRunsFromItsOwnFiles(unittest.TestCase):
+    def test_the_admit_step_fetches_every_file_it_imports(self):
+        files = re.search(r"for f in (scripts/ci_slots\.py [^;]*); do", (WF / "antt.yml").read_text(encoding="utf-8")).group(1).split()
+        with tempfile.TemporaryDirectory() as tmp:
+            for f in files:
+                (Path(tmp) / f).parent.mkdir(exist_ok=True)
+                (Path(tmp) / f).write_bytes((ROOT / ".github" / f).read_bytes())
+            done = subprocess.run([sys.executable, "-E", "-B", "-c", "import ci_slots"], cwd=Path(tmp) / "scripts",
+                                  capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
 
 if __name__ == "__main__":
     unittest.main()
