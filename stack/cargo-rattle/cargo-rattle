@@ -6472,7 +6472,8 @@ class Build:
         self.announced = []
         self.marked = set()  # the crates that have marks: see `Coverage`
         self.digests = {}  # of the crates' sources: see `digest`
-        self.finished = {}  # the key of each step that this command ran, recorded or not: see `remember`
+        self.moved = set()  # the crates with a source that was saved since its digest: see `unchanged`
+        self.finished = {}  # the key and the outputs of each step that this command ran: see `remember`
         self.secret = _build_secret()
 
     # the options that every step of one build shares
@@ -6546,28 +6547,29 @@ class Build:
             return None
         return hmac.new(self.secret, json.dumps(parts).encode("utf-8"), "sha256").hexdigest()
 
-    def record(self, name, key, outputs):
-        """The record of a finished step: its key and the bytes of all that it wrote."""
-        return self.seal("made", name, key, [[p.name, sha256_file(p)] for p in outputs])
+    def written(self, outputs):
+        """What a finished step wrote: the name of each file and the hash of its bytes."""
+        return [[p.name, sha256_file(p)] for p in outputs]
 
     def is_fresh(self, name, key, outputs):
         """Whether this command or an earlier build of this user made `outputs` from the same key, and
         they are unchanged. A `target` that someone else filled passes for nothing."""
-        if self.finished.get(name) == key:
-            return True
         try:
+            if name in self.finished:
+                return self.finished[name] == (key, self.written(outputs))
             kept = self.key_file(name).read_bytes()
-            made = self.record(name, key, outputs)
+            made = self.seal("made", name, key, self.written(outputs))
         except OSError:
             return False
         return made is not None and hmac.compare_digest(kept, made.encode("ascii"))
 
     def remember(self, name, key, outputs, order):
         """Keep the record of a finished step, unless a source of the crates `order` was saved since
-        its digest was taken: the step may have read the new text, and the key stands for the old.
-        Then the next command runs the step again, and this one doesn't."""
-        self.finished[name] = key
-        made = self.record(name, key, outputs)
+        its digest was taken: the step may have read the new text, or what a step below made of it,
+        and the key stands for the old. Then the next command runs the step again, and this one doesn't."""
+        written = self.written(outputs)
+        self.finished[name] = key, written
+        made = self.seal("made", name, key, written)
         if made is not None and self.unchanged(order):
             write_own(self.key_file(name), self.root, made)
 
@@ -6582,11 +6584,17 @@ class Build:
         return self.digests[at]
 
     def unchanged(self, order):
-        """Whether the sources of these crates are still the ones of their digests."""
-        try:
-            return all(source_digest(self.project.crates[name]) == self.digest(name) for name in order)
-        except OSError:  # a file that is being replaced
-            return False
+        """Whether the sources of these crates are the ones of their digests, and were each time that
+        this command looked: before a step and after it. A crate whose old text was put back does not
+        count, since a step may have read the other one, and the steps above use what it made."""
+        for name in order:
+            try:
+                if source_digest(self.project.crates[name]) == self.digest(name):
+                    continue
+            except OSError:  # a file that is being replaced
+                pass
+            self.moved.add(name)
+        return self.moved.isdisjoint(order)
 
     def key(self, order, commands, text=""):
         """What a step is made from: the compiler, the sources of the crates `order` and which of them
@@ -6618,6 +6626,7 @@ class Build:
                 die("the path %s has a comma, which the compiler reads as the end of a name" % root)
         command = self.program_command(crate, order, part, self.path) + self.threads()
         self.announce(order)
+        self.unchanged(order)  # notes a source that was saved before the compiler reads it
         foreign = self.known_foreign(crate, key)
         try:
             if foreign is None:
@@ -6767,6 +6776,7 @@ class Build:
             return True
         if own:
             self.announce(own)
+        self.unchanged(list(below) + own)
         for command in commands(self.path):
             if not self.compile(command):
                 return False

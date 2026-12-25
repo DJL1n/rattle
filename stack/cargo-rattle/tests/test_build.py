@@ -635,6 +635,52 @@ class Build(Base):
                 self.assertEqual(self.ran(folder, *argv), (0, steps))  # `two` was built from the other text
                 self.assertEqual(self.ran(folder, *argv), (0, []))
 
+    def built(self, folder, *argv):
+        """The crates that one command compiled, in order."""
+        self.assertEqual(self.ran(folder, *argv)[0], 0)
+        return list(dict.fromkeys(command[command.index("--crate-name") + 1] for command, _ in self.fake.calls))
+
+    def test_a_file_that_is_put_back_during_a_later_step_counts_as_well(self):
+        for number, (argv, saved_in, put_back_in, again) in enumerate((
+                (("check",), "app_a", "app_b", ["app_a", "app_b", "app0", "two"]),
+                (("check",), "three", "two", ["two"]),  # `three` doesn't use app_a
+                (("build",), "three", "two", ["two", "app_a", "app_b"]))):
+            with self.subTest(argv=argv):
+                folder, seen = self.two_crates("app%d" % number), []
+                for program in ("three", "two"):
+                    write(folder / "crates" / program / "src/main.rt", "fn main() {}\n")
+                self.change(folder, lambda crates: crates.update(
+                    three={"path": "crates/three", "deps": ["std"]},
+                    two={"path": "crates/two", "deps": ["std", "app_a"]}))
+                library = folder / "crates/app_a/src/lib.rt"
+                texts = {saved_in: "pub fn a(x: u64) {}\n", put_back_in: library.read_text(encoding="utf-8")}
+
+                def save_and_put_back(command, cwd):
+                    crate = command[command.index("--crate-name") + 1]
+                    if crate in texts and crate not in seen:
+                        write(library, texts[crate])
+                    seen.append(crate)
+                    return self.fake(command, cwd)
+                with mock.patch.object(cargo_rattle, "run_compiler", save_and_put_back):
+                    self.built(folder, *argv)
+                self.assertEqual(library.read_text(encoding="utf-8"), texts[put_back_in])
+                self.assertEqual(self.built(folder, *argv), again)
+                self.assertEqual(self.built(folder, *argv), [])
+
+    def test_an_output_that_changes_while_a_command_runs_is_made_again(self):
+        folder, changed = self.two_crates(), []
+        write(folder / "crates/app_c/src/lib.rt", "pub fn c() {}\n")
+        self.change(folder, lambda crates: crates.update(app_c={"path": "crates/app_c", "deps": ["std", "app_a"]}))
+
+        def compile_and_change(command, cwd):
+            if command[command.index("--crate-name") + 1] == "app_b" and not changed:
+                changed.append(folder / "target/debug/app_a.rti")
+                changed[0].write_bytes(b"from another command")
+            return self.fake(command, cwd)
+        with mock.patch.object(cargo_rattle, "run_compiler", compile_and_change):
+            self.assertEqual(self.ran(folder, "build", "--lib"), (0, ["interface", "bodies", "object"] * 4))
+        self.assertNotEqual(changed[0].read_bytes(), b"from another command")
+
     def test_a_command_reads_each_source_once(self):
         folder = self.two_crates()
         for argv in (("build",), ("build", "--lib"), ("check",)):
