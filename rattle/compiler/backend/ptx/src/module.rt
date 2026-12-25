@@ -24,6 +24,7 @@ pub struct Module<'c> {
     pub text: String,
     /// Whether the module has to declare the shared memory.
     pub uses_shared_memory: bool,
+    pub uses_bf16: bool,
 }
 
 impl<'c> Module<'c> {
@@ -38,7 +39,15 @@ impl<'c> Module<'c> {
         for changed in rewrite.changed() {
             functions.insert(changed.id(), changed.item());
         }
-        Module { names, items, functions, written: HashMap::new(), text: String::new(), uses_shared_memory: false }
+        Module {
+            names,
+            items,
+            functions,
+            written: HashMap::new(),
+            text: String::new(),
+            uses_shared_memory: false,
+            uses_bf16: false,
+        }
     }
 
     pub fn find(&self, id: ItemId) -> Option<&'c PackedFunction> {

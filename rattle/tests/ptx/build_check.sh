@@ -59,3 +59,28 @@ refused nothing "has no kernel"
 refused builtin "with types other than its own"
 refused win64 "extern \"win64\""
 refused twice "two kernels have this name"
+refused half "with types other than its own"
+
+# A module with BF16 must opt into Ampere. Refusing it must leave no old PTX behind.
+"$rattle" bodies "${options[@]}" --crate-name narrow --output narrow.bodies "$here/kernels/narrow.rt"
+narrow=(--crate-name narrow --output narrow.ptx narrow.bodies core.bodies)
+cp kernels.ptx narrow.ptx
+if "$emit_ptx" "${narrow[@]}" 2>narrow.err; then
+    echo "emit_ptx accepted BF16 for sm_70"
+    exit 1
+fi
+grep -q "BF16 requires sm_80" narrow.err
+[[ ! -e narrow.ptx ]]
+cp kernels.ptx narrow.ptx
+if "$emit_ptx" --target sm_60 "${narrow[@]}" 2>target.err; then
+    echo "emit_ptx accepted sm_60"
+    exit 1
+fi
+grep -q 'unsupported PTX target' target.err
+[[ ! -e narrow.ptx ]]
+"$emit_ptx" --target sm_80 "${narrow[@]}"
+grep -q '^\.target sm_70$' kernels.ptx
+grep -q '^\.target sm_80$' narrow.ptx
+grep -Fq "cvt.rn.f16.f32" narrow.ptx
+grep -Fq "cvt.f32.f16" narrow.ptx
+grep -Fq "cvt.rn.bf16.f32" narrow.ptx

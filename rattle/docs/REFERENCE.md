@@ -107,7 +107,26 @@ rattle bodies --crate-name app --output app.bodies ... app.rt
 emit_ptx --crate-name app --output app.ptx app.bodies core.bodies
 ```
 
-A kernel is a `#[kernel] fn` of the first crate that returns nothing. `#[kernel]` makes a kernel with that name, with the C ABI, as `#[unsafe(no_mangle)] extern "C"` does, which makes a kernel too. In a program for the host, the symbol of a `#[kernel]` function has `rattle_kernel_` before the name, so that safe code can't take the place of a function of the C library. Two kernels of a crate can't have one name. It takes numbers, bools and pointers, and a launch passes them in the order of the source. A pointer that the host passes has to lead to the device's memory. The module is for PTX 8.0 and `sm_70`, which drivers compile for that and every later GPU.
+A kernel is a `#[kernel] fn` of the first crate that returns nothing. `#[kernel]` makes a kernel with that name, with the C ABI, as `#[unsafe(no_mangle)] extern "C"` does, which makes a kernel too. In a program for the host, the symbol of a `#[kernel]` function has `rattle_kernel_` before the name, so that safe code can't take the place of a function of the C library. Two kernels of a crate can't have one name. It takes numbers, bools and pointers, and a launch passes them in the order of the source. A pointer that the host passes has to lead to the device's memory. The module uses PTX 8.0. The default minimum GPU is `sm_70`. Pass `--target sm_80` to `emit_ptx` for kernels that use BF16. The compiler refuses BF16 at `sm_70`, and the driver cannot load a module on an older GPU than its target.
+
+Kernels use ordinary `f32`, `i8` and `u8` operations. Float addition, subtraction, multiplication and division round to nearest, ties to even, without flushing subnormals to zero. A conversion to a float rounds the same way. A conversion from a float to an integer truncates toward zero. Wrapping byte operations keep the low eight bits. Widening a signed byte extends its sign. Comparisons use the sign of the integer type. For floats either NaN makes only `!=` true, and the two zeros compare equal.
+
+FP16 and BF16 live in memory as `u16` bits. Declare the conversions you need in a kernel crate:
+
+```rust
+unsafe extern "C" {
+    safe fn rattle_gpu_f16_to_f32(bits: u16) -> f32;
+    safe fn rattle_gpu_f32_to_f16(value: f32) -> u16;
+    safe fn rattle_gpu_bf16_to_f32(bits: u16) -> f32;
+    safe fn rattle_gpu_f32_to_bf16(value: f32) -> u16;
+}
+
+fn add_f16(a: u16, b: u16) -> u16 {
+    rattle_gpu_f32_to_f16(rattle_gpu_f16_to_f32(a) + rattle_gpu_f16_to_f32(b))
+}
+```
+
+Widen before comparing or computing. Finite values widen exactly. BF16 occupies the high half of the float, even for a NaN. Arithmetic rounds first to `f32`, then back to the chosen format at each explicit conversion, again to nearest with ties to even. Overflow rounds to signed infinity. To accumulate in `f32`, convert back only after the last addition. See `tests/ptx/kernels/narrow.rt` for both formats and `tests/ptx/narrow.py` for the CPU reference.
 
 A thread learns its place in a launch from foreign functions that the crate declares, each as `safe fn NAME() -> u32` in an `unsafe extern "C"` block. The names are `rattle_gpu_thread_index_x`, `rattle_gpu_block_dim_x`, `rattle_gpu_block_index_x` and `rattle_gpu_grid_dim_x`, and the same for `y` and `z`. The threads of a block can share memory and wait for each other, and all threads can use atomic operations, through foreign functions too:
 
